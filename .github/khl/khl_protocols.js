@@ -32,12 +32,19 @@ async function main() {
   await p.goto('https://www.khl.ru/', { waitUntil: 'domcontentloaded', timeout: 90000 });
   await p.waitForTimeout(3000);
   await p.addScriptTag({ content: fs.readFileSync(path.join(__dirname, 'khl-browser.js'), 'utf8') });
-  const gs = await p.evaluate(() => zvKHLGames());
+  // номер матча — из кэша матчей лиги (его утром обновляет «Статистика клубов КХЛ»), иначе из календаря khl.ru
+  let cache = {};
+  try { cache = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'league-games.json'), 'utf8')).g } catch (e) { }
+  let gs = null;
   const ids = [];
   for (const d of need) {
-    const dm = d.slice(8, 10) + '.' + d.slice(5, 7);
-    const g = gs.find(x => x.played && x.date === dm);
-    if (g) ids.push(g.id); else console.log(`${d}: матча нет в календаре khl.ru`);
+    let id = (Object.values(cache).find(g => g.d === d && (g.h === 'Салават Юлаев' || g.a === 'Салават Юлаев')) || {}).id;
+    if (!id) {
+      if (!gs) { gs = await p.evaluate(() => zvKHLGames()); console.log('календарь khl.ru:', JSON.stringify(gs.slice(-3))) }
+      const dm = d.slice(8, 10) + '.' + d.slice(5, 7);
+      id = (gs.find(x => x.played && x.date === dm) || {}).id;
+    }
+    if (id) ids.push(String(id)); else console.log(`${d}: номер матча на khl.ru не найден`);
   }
   if (!ids.length) { await b.close(); fs.writeFileSync(out, ''); return }
   p.on('console', m => { if (m.type() === 'log') console.log(m.text()) });
