@@ -16,6 +16,12 @@ class Bad(Exception):
     pass
 
 
+def flip(s):
+    """«Фамилия Имя Е.» из протокола → «Имя Фамилия», как в приложении."""
+    w = re.sub(r'\s+[А-ЯЁA-Z][а-яёa-z]{0,2}\.$', '', s.strip()).split()
+    return ' '.join(w[1:] + w[:1]) if len(w) >= 2 else s
+
+
 def sec(t):
     a, b = t.split(':'); return int(a) * 60 + int(b)
 
@@ -65,7 +71,15 @@ def build(h, raw, D, today):
         for r in t['rows'][1:]:
             if r[c['И']] != '1': continue
             n = int(r[c['№']])
-            if n not in byn: raise Bad('номер %d (%s) не найден в RAW — новый игрок, нужно добавить вручную' % (n, r[0]))
+            if n not in byn:  # новичок: строка с номером 0 из заявки или новая строка в конце RAW
+                sur_ = r[0].split()[0].replace('ё', 'е')
+                z = [k for k, x in enumerate(RAW) if x[0] == 0 and x[1].replace('ё', 'е').split()[-1] == sur_]
+                if z:
+                    RAW[z[0]][0] = n; byn[n] = z[0]
+                    notes.append('новичок %s: номер %d взят из протокола' % (RAW[z[0]][1], n))
+                else:
+                    RAW.append([n, flip(r[0]), 'D' if t is d_t[side] else 'F', 0, 0, 0, 0, 0, '00:00']); byn[n] = len(RAW) - 1
+                    notes.append('новый игрок %s (№%d) добавлен в состав приложения' % (RAW[-1][1], n))
             i = byn[n]
             sur = r[0].split()[0].replace('ё', 'е')[:4]
             if sur not in RAW[i][1].replace('ё', 'е') and not (sur == 'Мадж' and 'Маджо' in RAW[i][1]):
@@ -143,10 +157,13 @@ def build(h, raw, D, today):
     if sum(s['sog'] for s in skaters) != sf: notes.append('броски игроков %d ≠ командные %d' % (sum(s['sog'] for s in skaters), sf))
     # --- запись ---
     gk = ['Семен Вязовой' if False else None]
+    newg = []
     def gname(g):
         for e in re.finditer(r'\{n:(\d+),name:"([^"]+)"', h):
             if int(e.group(1)) == g['n']: return e.group(2)
-        raise Bad('вратарь №%d (%s) не найден в G' % (g['n'], g['name']))
+        nm = flip(g['name']); newg.append((g['n'], nm))
+        notes.append('новый вратарь %s (№%d) добавлен' % (nm, g['n']))
+        return nm
     for g in goalies: g['app'] = gname(g)
     if len(goalies) == 1:
         gk = [goalies[0]['app'], goalies[0]['sa'], goalies[0]['sv']]
@@ -172,6 +189,15 @@ def build(h, raw, D, today):
         for k, add in enumerate([1, s['sog'], s['hit'], s['blk'], s['fo'], s['fow'], s['ppg'], s['shg']]): v[k] += add
         SE[nm] = v
     out = out[:ss] + jdump(SE) + out[se:]
+    # G (вратари): новые вратари и пустая строка сезона 26, если её ещё нет
+    if newg:
+        gi = out.find('const G=['); ge_ = out.find('\n];', gi)
+        if gi < 0 or ge_ < 0: raise Bad('не нашёл константу G')
+        out = out[:ge_] + ''.join(',\n {n:%d,name:%s,s:{}}' % (n_, jdump(nm)) for n_, nm in newg) + out[ge_:]
+    for g in goalies:
+        e0 = re.search(r'\{n:%d,name:"[^"]+",s:\{' % g['n'], out)
+        if e0 and '"26":' not in out[e0.end():out.find('}}', e0.end())]:
+            out = out[:e0.end()] + '"26":[["Салават Юлаев",0,0,0,0,0,0,"00:00"]]' + (',' if out[e0.end()] != '}' else '') + out[e0.end():]
     # G (вратари): строка сезона 26 за «Салават»
     for g in goalies:
         pat = re.compile(r'(\{n:%d,name:"[^"]+",s:\{"26":\[\["Салават Юлаев",)(\d+),(\d+),(\d+),(\d+),(\d+),(\d+),"(\d+:\d+)"\]' % g['n'])

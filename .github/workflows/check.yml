@@ -23,6 +23,8 @@ jobs:
         run: |
           git show origin/${{ github.base_ref }}:index.html > /tmp/base.html
           python3 .github/qa/version.py /tmp/base.html index.html
+      - name: Бот (без сети)
+        run: python3 .github/server/test_live.py
       - name: Сборщик матча (без сети)
         run: python3 .github/data/test_add_game.py index.html
       - name: Браузер
