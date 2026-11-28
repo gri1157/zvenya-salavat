@@ -5,14 +5,13 @@ on:
 jobs:
   dump:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: { contents: write }
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { ref: data/farm-stats }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - run: node .github/data/farm_probe.js > .github/data/farm-probe.json; wc -c .github/data/farm-probe.json
-      - run: |
-          git config user.name Claude && git config user.email noreply@anthropic.com
-          git add .github/data/farm-probe.json && git commit -m "Выгрузка протоколов для проверки [skip ci]" && git push
+      - run: cp index.html /tmp/old.html && node .github/data/farm_build.js index.html && mkdir -p out && cp index.html out/ && python3 .github/data/diff-report.py /tmp/old.html index.html || true
+      - uses: actions/upload-artifact@v4
+        with: { name: farm, path: out }
