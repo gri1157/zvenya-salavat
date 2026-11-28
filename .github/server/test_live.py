@@ -421,5 +421,32 @@ api.PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", 
 _ours = _our_surnames()
 expect("наши фамилии из страницы приложения", (len(_ours) >= 25, "Броссо" in _ours, "Галиев" in _ours), (True, True, False))
 
+# сбои GitHub: упавший запуск — одно сообщение владельцу с шагом, после успешного — «снова прошёл»
+calls = []
+api.tg = lambda method, **kw: calls.append(kw.get("text", "")) or {"ok": True}
+api._cache["owner"] = {"id": "1"}
+api._cache["sent"] = {}
+RUNS = {"workflow_runs": [
+    {"id": 11, "name": "Сборщик матча", "status": "completed", "conclusion": "failure", "event": "workflow_run", "created_at": "2026-11-29T05:05:00Z", "html_url": "https://github.com/x/actions/runs/11"},
+    {"id": 10, "name": "Сборщик матча", "status": "completed", "conclusion": "success", "event": "schedule", "created_at": "2026-11-28T05:05:00Z", "html_url": "u"},
+    {"id": 12, "name": "Таблица КХЛ", "status": "completed", "conclusion": "success", "event": "schedule", "created_at": "2026-11-29T05:00:00Z", "html_url": "u"},
+    {"id": 13, "name": "Автопроверка", "status": "completed", "conclusion": "failure", "event": "pull_request", "created_at": "2026-11-29T05:00:00Z", "html_url": "u"}]}
+JOBS = {"jobs": [{"steps": [{"name": "Браузер", "conclusion": "success"}, {"name": "Внести матчи", "conclusion": "failure"}]}]}
+fake = lambda path: JOBS if "/jobs" in path else RUNS
+api._ci["t"] = 0
+expect("GitHub: ночью не смотрим", api.ci_tick(at("2026-11-29 02:00"), fake), False)
+api._ci["t"] = 0
+api.ci_tick(at("2026-11-29 11:00"), fake)
+expect("GitHub: упавший запуск — одно сообщение с шагом", (len(calls), "«Сборщик матча»" in calls[0], "«Внести матчи»" in calls[0]), (1, True, True))
+api._ci["t"] = 0
+api.ci_tick(at("2026-11-29 12:00"), fake)
+expect("GitHub: второй раз о том же не пишем, проверки PR не считаем", len(calls), 1)
+RUNS["workflow_runs"].insert(0, {"id": 14, "name": "Сборщик матча", "status": "completed", "conclusion": "success", "event": "schedule", "created_at": "2026-11-29T08:05:00Z", "html_url": "u"})
+api._ci["t"] = 0
+api.ci_tick(at("2026-11-29 13:20"), fake)
+expect("GitHub: после успешного запуска — «снова прошёл»", calls[-1], "✅ «Сборщик матча» снова прошёл.")
+api._ci["t"] = 0
+expect("GitHub: дальше тишина", api.ci_tick(at("2026-11-29 14:00"), fake), False)
+
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)

@@ -681,6 +681,10 @@ def reminders():
             alerts_tick(time.time())
         except Exception as e:
             print("тревоги:", e, file=sys.stderr)
+        try:
+            ci_tick(time.time())
+        except Exception as e:
+            print("GitHub-запуски:", e, file=sys.stderr)
         time.sleep(60)
 
 
@@ -713,6 +717,76 @@ def alerts_tick(now):
     tg("sendMessage", chat_id=int(owner), text="⚠ Тревоги «Звеньев Салавата»\n" + "\n".join("• " + x["text"] for x in new),
        reply_markup=kb("Открыть «Форму»", "#form"))
     return True
+
+
+REPO = os.environ.get("ZV_REPO", "gri1157/zvenya-salavat")
+_ci = {"t": 0}
+
+
+def gh_json(path):
+    req = urllib.request.Request("https://api.github.com/repos/" + REPO + path,
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "zvenya-salavata"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf8"))
+
+
+def ci_tick(now, get=None):
+    """Раз в 10 минут с 8:00 до 23:00 по Уфе смотрит запуски GitHub Actions в main (репозиторий открытый, пароль не нужен).
+    Если последний запуск какой-то задачи упал — одно сообщение владельцу: что упало, на каком шаге, ссылка.
+    Когда та же задача потом проходит — короткое «снова работает». Проверки PR не считаются."""
+    if not TOKEN:
+        return False
+    t = datetime.fromtimestamp(now, UFA)
+    if t.hour < 8 or t.hour >= 23 or now - _ci["t"] < 600:
+        return False
+    _ci["t"] = now
+    get = get or gh_json
+    try:
+        runs = get("/actions/runs?branch=main&per_page=50").get("workflow_runs", [])
+    except Exception as e:
+        print("GitHub:", e, file=sys.stderr)
+        return False
+    last = {}
+    for r in runs:  # GitHub отдаёт новые первыми
+        if r.get("status") != "completed" or r.get("event") == "pull_request" or not r.get("name"):
+            continue
+        last.setdefault(r["name"], r)
+    owner = owner_id()
+    if not owner:
+        return False
+    sent = load("sent")
+    out = []
+    for name, r in last.items():
+        try:
+            age = now - datetime.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except (KeyError, ValueError):
+            continue
+        key, fk = "ci:" + str(r.get("id")), "cifail:" + name
+        if r.get("conclusion") == "failure" and age < 36 * 3600 and not sent.get(key):
+            step = ""
+            try:
+                for j in get(f"/actions/runs/{r['id']}/jobs").get("jobs", []):
+                    bad = [s_["name"] for s_ in j.get("steps", []) if s_.get("conclusion") == "failure"]
+                    if bad:
+                        step = bad[0]
+                        break
+            except Exception:
+                pass
+            when = datetime.fromtimestamp(now - age, UFA).strftime("%d.%m %H:%M")
+            out.append(f"⚠️ Не прошёл запуск «{name}» ({when} по Уфе)" + (f", шаг «{step}»" if step else "") +
+                       ". Данные не изменены.\n" + r.get("html_url", ""))
+            with LOCK:
+                sent[key] = int(now)
+                sent[fk] = int(now)
+                save("sent")
+        elif r.get("conclusion") == "success" and sent.get(fk):
+            out.append(f"✅ «{name}» снова прошёл.")
+            with LOCK:
+                sent.pop(fk, None)
+                save("sent")
+    for m in out:
+        tg("sendMessage", chat_id=int(owner), text=m, disable_web_page_preview=True)
+    return bool(out)
 
 
 def razbor_tick(now):
