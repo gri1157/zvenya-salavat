@@ -5,18 +5,31 @@ on:
 jobs:
   dump:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions: { contents: write }
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with: { ref: data/khl-protocols }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - run: |
-          git fetch -q origin data/farm-stats
-          git show FETCH_HEAD:index.html > farm-out.html
-          git show FETCH_HEAD:.github/data/farm_build.js > .github/data/farm_build_try.js
-          node .github/data/farm_build_try.js farm-out.html
-      - run: |
-          git config user.name Claude && git config user.email noreply@anthropic.com
-          git add farm-out.html && git commit -m "Проба Тороса и Толпара [skip ci]" && git push
+      - name: Проба — пересобрать протоколы 24.11 и 26.11 и сравнить
+        run: |
+          python3 - <<'P'
+          import json
+          h=open('index.html').read();d=json.JSONDecoder()
+          for k in ['KP','KG','KT']:
+              i=h.find('const %s='%k)+len('const %s='%k);v,e=d.raw_decode(h,i)
+              for x in ['2026-11-24','2026-11-26']: v.pop(x)
+              h=h[:i]+json.dumps(v,ensure_ascii=False,separators=(',',':'))+h[e:]
+          open('test.html','w').write(h)
+          P
+          node .github/khl/khl_protocols.js test.html khl.json
+          python3 .github/khl/kp_update.py test.html khl.json
+          python3 - <<'P'
+          import json
+          a=open('index.html').read();b=open('test.html').read();d=json.JSONDecoder()
+          for k in ['KP','KG','KT']:
+              va=d.raw_decode(a,a.find('const %s='%k)+len('const %s='%k))[0];vb=d.raw_decode(b,b.find('const %s='%k)+len('const %s='%k))[0]
+              for x in ['2026-11-24','2026-11-26']:
+                  print(k,x,'СОВПАЛО' if va.get(x)==vb.get(x) else 'РАЗНИЦА', json.dumps(va.get(x))[:200], '|', json.dumps(vb.get(x))[:200])
+          P
