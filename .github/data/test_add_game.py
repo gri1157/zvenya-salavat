@@ -1,0 +1,28 @@
+"""Проверка сборщика матча без сети: три сохранённых протокола khl.ru (дома в овертайме, в гостях с буллитами,
+дома с двумя вратарями) заново разбираются и должны дать те же записи GAMES и AH, что уже есть в приложении.
+Запуск: python3 .github/data/test_add_game.py index.html"""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+import add_game as A
+
+h = open(sys.argv[1] if len(sys.argv) > 1 else 'index.html', encoding='utf-8').read()
+GAMES, gs, ge = A.const(h, 'GAMES'); AH, _, _ = A.const(h, 'AH')
+bad = 0
+for D in ['2026-11-10', '2026-11-12', '2026-11-26']:
+    raw = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+    x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+    _, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+    out, summary, notes = A.build(x, raw, D, '2026-11-28')
+    ng = [g for g in A.const(out, 'GAMES')[0] if g['d'] == D][0]; og = [g for g in GAMES if g['d'] == D][0]
+    na = [a for a in A.const(out, 'AH')[0] if a[0] == D][0]; oa = [a for a in AH if a[0] == D][0]
+    ng['dr'] = sorted(ng['dr']); og = dict(og, dr=sorted(og['dr']))
+    # время на льду khl.ru иногда уточняет задним числом — допускаем расхождение до 2 минут
+    tm = lambda a: (a[:4], [(r[0], r[2], r[3]) for r in sorted(a[4])], [r[1] for r in sorted(a[4])])
+    (n1, n2, n3), (o1, o2, o3) = tm(na), tm(oa)
+    ok = ng == og and n1 == o1 and n2 == o2 and all(abs(a - b) <= 120 for a, b in zip(n3, o3))
+    bad += not ok
+    print(('ок  ' if ok else 'НЕТ ') + summary)
+    if not ok:
+        for k in og:
+            if og[k] != ng.get(k): print('   ', k, og[k], '→', ng.get(k))
+print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)

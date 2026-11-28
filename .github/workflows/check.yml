@@ -23,6 +23,8 @@ jobs:
         run: |
           git show origin/${{ github.base_ref }}:index.html > /tmp/base.html
           python3 .github/qa/version.py /tmp/base.html index.html
+      - name: Сборщик матча (без сети)
+        run: python3 .github/data/test_add_game.py index.html
       - name: Браузер
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: Проверка

@@ -1,0 +1,64 @@
+name: Сборщик матча
+
+# Без ИИ: после утренней «Статистики клубов КХЛ» (и ещё раз днём) ищет сыгранные матчи «Салавата», которых нет
+# в приложении, берёт протокол с khl.ru и вносит матч: счёт, голы, состав, время на льду, сезонные цифры игроков
+# и вратарей, травмированные, таблица. Если что-то не сходится — ничего не меняет, запуск краснеет (видно в Actions).
+on:
+  workflow_run:
+    workflows: ['Статистика клубов КХЛ']
+    types: [completed]
+  schedule:
+    - cron: '5 8 * * *'   # 13:05 по Уфе — повтор, если утром протокола ещё не было
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: league, cancel-in-progress: false }
+
+jobs:
+  match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Есть ли пропущенные матчи
+        id: todo
+        run: |
+          node -e "const m=require('./.github/data/match_fetch.js');const h=require('fs').readFileSync('index.html','utf8');const t=m.missing(h,new Date(Date.now()+5*3600e3).toISOString().slice(0,10));console.log(t.length?'нет в приложении: '+t.map(x=>x.d).join(', '):'всё на месте');require('fs').appendFileSync(process.env.GITHUB_OUTPUT,'n='+t.length+'\n')"
+      - name: Браузер
+        if: steps.todo.outputs.n != '0'
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Протоколы khl.ru
+        if: steps.todo.outputs.n != '0'
+        run: node .github/data/match_fetch.js index.html /tmp/match
+      - name: Внести матчи
+        if: steps.todo.outputs.n != '0'
+        run: |
+          cp index.html /tmp/old.html
+          for d in $(python3 -c "import json;print(' '.join(t['d'] for t in json.load(open('/tmp/match/todo.json'))))"); do
+            [ -f /tmp/match/khl-$d.json ] || { echo "$d: протокола нет — попробую в следующий раз"; break; }
+            python3 .github/data/add_game.py index.html /tmp/match/khl-$d.json $d
+          done
+          git status --porcelain index.html | grep -q . || { echo "SKIP=1" >> "$GITHUB_ENV"; echo "ничего не внесено"; }
+      - name: Защита качества
+        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        run: python3 .github/data/diff-report.py /tmp/old.html index.html
+      - name: Автопроверка
+        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        run: node .github/qa/check.js index.html qa-shots
+      - name: Сохранить
+        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add index.html
+          git commit -m "Сборщик матча: $(grep -o 'after:"[^"]*"' index.html | head -1 | cut -d'"' -f2) (khl.ru)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
+      - name: Матч не внесён
+        if: steps.todo.outputs.n != '0' && env.SKIP == '1'
+        run: echo "Сыгранный матч есть, но протокол khl.ru ещё не готов или не сошёлся — см. шаг «Внести матчи»" && exit 1
