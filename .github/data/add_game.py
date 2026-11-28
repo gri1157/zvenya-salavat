@@ -218,11 +218,14 @@ def build(h, raw, D, today):
     TEAMS, ts, te = const(out, 'TEAMS')
     ngp = len(GAMES) + 1
     tdate = None
-    if LTS['t'].get(US, {}).get('gp') == ngp:
+    older = [t[0] for t in TEAMS if LTS['t'].get(t[0], {}).get('gp', 0) < t[2]]
+    if LTS['t'].get(US, {}).get('gp') == ngp and older:
+        notes.append('таблица TEAMS не тронута: она новее статистики khl.ru у ' + ', '.join(older))
+    elif LTS['t'].get(US, {}).get('gp') == ngp:
         new = []
         for t in TEAMS:
             z = LTS['t'][t[0]]; w = z['w'] + z['otw'] + z['sow']; lo = z['otl'] + z['sol']
-            if z['pts'] != 2 * w + lo or z['gp'] != w + lo + z['l'] or z['gp'] < t[2]: raise Bad('LTS не сходится у ' + t[0])
+            if z['pts'] != 2 * w + lo or z['gp'] != w + lo + z['l']: raise Bad('LTS не сходится у ' + t[0])
             new.append([t[0], t[1], z['gp'], w, lo, z['gf'], z['ga'], z['pts'], z['otw'] + z['sow']])
         out = out[:ts] + jdump(new) + out[te:]
         y, mo, dd = map(int, LTS['d'].split('-')); tdate = '%d %s' % (dd, MON[mo - 1])
