@@ -1,0 +1,45 @@
+name: Торос и Толпар
+
+# Без ИИ: каждое утро берёт личную статистику Тороса (ВХЛ, vhlru.ru) и Толпара (МХЛ, mhl.khl.ru)
+# и обновляет раздел «Фарм и молодёжь» (TOROS_*, TOLPAR*). Если что-то не сходится — ничего не меняет, запуск краснеет.
+on:
+  schedule:
+    - cron: '20 4 * * *'   # 09:20 по Уфе
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: league, cancel-in-progress: false }
+
+jobs:
+  farm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Браузер
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Статистика Тороса и Толпара
+        run: |
+          cp index.html /tmp/old.html
+          node .github/data/farm_build.js index.html
+          git status --porcelain index.html | grep -q . || { echo "без изменений"; echo "SKIP=1" >> "$GITHUB_ENV"; }
+      - name: Защита качества
+        if: env.SKIP != '1'
+        run: python3 .github/data/diff-report.py /tmp/old.html index.html
+      - name: Автопроверка
+        if: env.SKIP != '1'
+        run: node .github/qa/check.js index.html qa-shots
+      - name: Сохранить
+        if: env.SKIP != '1'
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add index.html
+          git commit -m "Торос и Толпар (vhlru.ru, mhl.khl.ru) на $(TZ=Asia/Yekaterinburg date +%F)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
