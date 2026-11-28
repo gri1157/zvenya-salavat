@@ -25,4 +25,17 @@ for D in ['2026-11-10', '2026-11-12', '2026-11-26']:
     if not ok:
         for k in og:
             if og[k] != ng.get(k): print('   ', k, og[k], '→', ng.get(k))
+# новичок: незнакомый номер в протоколе — строка добавляется в конец RAW, матч вносится
+D = '2026-11-26'
+raw = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+for t in raw['tables']:
+    for r in t['rows']:
+        if r and r[0] == 'Кузьмин Глеб': r[0], r[1] = 'Тестов Пётр И.', '99'
+x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+_, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+out, summary, notes = A.build(x, raw, D, '2026-11-28')
+R = A.const(out, 'RAW')[0]
+ok = R[-1][:4] == [99, 'Пётр Тестов', 'F', R[-1][3]] and any('Пётр Тестов' in n for n in notes) and len(R) - 1 in [g for g in A.const(out, 'GAMES')[0] if g['d'] == D][0]['dr']
+bad += not ok
+print(('ок  ' if ok else 'НЕТ ') + 'новичок №99 добавлен в состав и в матч')
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
