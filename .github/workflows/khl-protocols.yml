@@ -1,0 +1,56 @@
+name: Протоколы КХЛ
+
+# Без ИИ и без компьютера владельца: после «Сборщика матча» (и ещё раз днём) берёт с khl.ru протоколы матчей,
+# которые уже есть в приложении, но без скорости, пробега и «кто на льду» — константы KP, KG, KT.
+# Если ничего не собралось или автопроверка не прошла — ничего не меняет, запуск краснеет.
+on:
+  workflow_run:
+    workflows: ['Сборщик матча']
+    types: [completed]
+  schedule:
+    - cron: '30 8 * * *'   # 13:30 по Уфе — повтор
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: league, cancel-in-progress: false }
+
+jobs:
+  kp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Есть ли матчи без протокола
+        id: todo
+        run: |
+          node -e "const k=require('./.github/khl/khl_protocols.js');const t=k.todo(require('fs').readFileSync('index.html','utf8'));console.log(t.length?'нет протоколов: '+t.join(', '):'всё на месте');require('fs').appendFileSync(process.env.GITHUB_OUTPUT,'n='+t.length+'\n')"
+      - name: Браузер
+        if: steps.todo.outputs.n != '0'
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Протоколы khl.ru
+        if: steps.todo.outputs.n != '0'
+        run: |
+          cp index.html /tmp/old.html
+          node .github/khl/khl_protocols.js index.html /tmp/khl.json
+          [ -s /tmp/khl.json ] && python3 .github/khl/kp_update.py index.html /tmp/khl.json
+          git status --porcelain index.html | grep -q . || { echo "SKIP=1" >> "$GITHUB_ENV"; echo "ничего не внесено"; }
+      - name: Защита качества
+        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        run: python3 .github/data/diff-report.py /tmp/old.html index.html
+      - name: Автопроверка
+        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        run: node .github/qa/check.js index.html qa-shots
+      - name: Сохранить
+        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add index.html
+          git commit -m "Протоколы КХЛ $(node -e "const k=require('./.github/khl/khl_protocols.js');console.log(k.todo(require('fs').readFileSync('/tmp/old.html','utf8')).join(', '))")"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
