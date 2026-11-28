@@ -1,0 +1,235 @@
+"""Вносит один сыгранный матч «Салавата» в index.html по протоколу khl.ru. Без ИИ и без сети.
+Запуск: python3 .github/data/add_game.py index.html протокол.json ГГГГ-ММ-ДД [--today ГГГГ-ММ-ДД] [--dry]
+протокол.json — все таблицы страницы /game/1436/<id>/protocol/ (выгружает match_fetch.js).
+Что меняет: GAMES, AH (матч), RAW и SE (сезон полевых), G (вратари), INJ (кто сыграл — уже не травмирован),
+TEAMS (по LTS, если там уже есть этот матч), UPDATED.
+Защита: если что-то не сходится (незнакомый номер игрока, счёт, число игроков, состав по голам) —
+ничего не пишет и завершается с кодом 1 и объяснением."""
+import json, re, sys, datetime as dt
+
+MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
+STR = {'РАВ': 'ev', 'БОЛ': 'pp', 'МЕН': 'sh', 'ПВ': 'en'}
+US = 'Салават Юлаев'
+
+
+class Bad(Exception):
+    pass
+
+
+def sec(t):
+    a, b = t.split(':'); return int(a) * 60 + int(b)
+
+
+def mmss(x):
+    x = round(x); return f"{x // 60:02d}:{x % 60:02d}"
+
+
+def jdump(x):
+    return json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+
+
+def const(h, name):
+    i = h.find('const %s=' % name)
+    if i < 0: raise Bad('нет константы ' + name)
+    st = i + len('const %s=' % name)
+    v, end = json.JSONDecoder().raw_decode(h, st)
+    return v, st, end
+
+
+def build(h, raw, D, today):
+    notes = []
+    T = raw['tables']
+    CAL, _, _ = const(h, 'CAL')
+    cal = [c for c in CAL if c[0] == D]
+    if not cal: raise Bad('нет матча %s в календаре CAL' % D)
+    opp, home = cal[0][2], cal[0][3] == 1
+    GAMES, gs, ge = const(h, 'GAMES')
+    if any(g['d'] == D for g in GAMES): raise Bad('матч %s уже есть в GAMES' % D)
+    if GAMES and GAMES[-1]['d'] > D: raise Bad('матч %s старше последнего в GAMES (%s)' % (D, GAMES[-1]['d']))
+    title = raw.get('title', '')
+    m = re.search(r'(\d{1,2}) ([а-я]+) (\d{4})', title)
+    if not m or '%s-%02d-%02d' % (m.group(3), MON.index(m.group(2)) + 1, int(m.group(1))) != D:
+        raise Bad('дата в заголовке протокола не %s: «%s»' % (D, title[:120]))
+    if US not in title: raise Bad('в протоколе нет «Салавата»: ' + title[:120])
+    # таблицы игроков: первая тройка — хозяева, вторая — гости
+    def grp(name):
+        return [t for t in T if t['ctx'] and t['ctx'][0] == name and t['rows'] and t['rows'][0][:2] == ['Игрок', '№']]
+    gk_t, d_t, f_t = grp('Вратари'), grp('Защитники'), grp('Нападающие')
+    if not (len(gk_t) == len(d_t) == len(f_t) == 2): raise Bad('ожидалось по 2 таблицы вратарей/защитников/нападающих')
+    side = 0 if home else 1
+    RAW, rs, re_ = const(h, 'RAW')
+    byn = {r[0]: i for i, r in enumerate(RAW)}
+    skaters = []
+    for t in (d_t[side], f_t[side]):
+        hd = t['rows'][0]; c = {k: hd.index(k) for k in hd}
+        for r in t['rows'][1:]:
+            if r[c['И']] != '1': continue
+            n = int(r[c['№']])
+            if n not in byn: raise Bad('номер %d (%s) не найден в RAW — новый игрок, нужно добавить вручную' % (n, r[0]))
+            i = byn[n]
+            sur = r[0].split()[0].replace('ё', 'е')[:4]
+            if sur not in RAW[i][1].replace('ё', 'е') and not (sur == 'Мадж' and 'Маджо' in RAW[i][1]):
+                raise Bad('номер %d: в протоколе %s, в RAW %s' % (n, r[0], RAW[i][1]))
+            num = lambda k: int(r[c[k]] or 0)
+            skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
+                                sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=sec(r[c['ВП/И']]), hit=num('СПр'), blk=num('БлБ')))
+    if not 16 <= len(skaters) <= 20: raise Bad('полевых в составе %d — подозрительно' % len(skaters))
+    hd = gk_t[side]['rows'][0]; c = {k: hd.index(k) for k in hd}
+    goalies = []
+    for r in gk_t[side]['rows'][1:]:
+        if r[c['И']] != '1' or not re.match(r'^\d+:\d+$', r[c['ВП']]): continue
+        goalies.append(dict(name=r[0], n=int(r[c['№']]), w=int(r[c['В']]), sa=int(r[c['БВ']]), ga=int(r[c['ПШ']]),
+                            sv=int(r[c['ОБ']]), so=int(r[c['И"0"']]), toi=sec(r[c['ВП']])))
+    if not goalies: raise Bad('нет нашего вратаря с временем на льду')
+    # голы
+    gt = [t for t in T if t['ctx'] and t['ctx'][0] == 'Заброшенные шайбы']
+    if not gt: raise Bad('нет таблицы голов')
+    G = []; ph = pa = 0; so_us = so_them = 0
+    for r in gt[0]['rows'][1:]:
+        if len(r) < 9 or not re.match(r'^\d+:\d+$', r[3] or ''): continue
+        per = int(r[1]) if r[1].isdigit() else 5
+        if per > 4 or sec(r[2]) >= 65 * 60:  # победный буллит
+            a, b = map(int, r[3].split(':'))
+            (so_us := so_us + 1) if (a > ph if home else b > pa) else None
+            continue
+        a, b = map(int, r[3].split(':'))
+        if a + b != ph + pa + 1: raise Bad('счёт по ходу матча скачет: %s' % r[3])
+        hs = a > ph; ph, pa = a, b
+        st = STR.get(r[4])
+        if not st: raise Bad('незнакомое обозначение гола «%s»' % r[4])
+        if hs == home:
+            au = re.match(r'№(\d+)', r[5].strip())
+            if not au or int(au.group(1)) not in byn: raise Bad('автор гола не найден: ' + r[5])
+            ass = [byn[int(x)] for x in re.findall(r'№(\d+)', r[6])]
+            if len(ass) > 2 or any(x not in [s['i'] for s in skaters] for x in ass + [byn[int(au.group(1))]]): raise Bad('гол %s: автор/передачи не в составе' % r[3])
+            ass += [-1, -1]
+            G.append([1, st, byn[int(au.group(1))], ass[0], ass[1], per])
+        else:
+            G.append([0, st, -1, -1, -1, per])
+    gf = sum(1 for g in G if g[0]); ga = len(G) - gf
+    so = any(t['ctx'] and t['ctx'][0] == 'Буллиты' for t in T) or so_us
+    x = 'Б' if (so or gf == ga) else ('ОТ' if any(g[5] == 4 for g in G) else '')
+    if x == 'Б':
+        won = goalies and max(g['w'] for g in goalies) == 1
+        gf, ga = (gf + 1, ga) if won else (gf, ga + 1)
+    if gf == ga: raise Bad('ничья после разбора — не понимаю итог')
+    res = 'W' if gf > ga else 'L'
+    # сверка с кэшем матчей лиги, если он есть
+    try:
+        LC = json.load(open(__file__.rsplit('/', 1)[0] + '/league-games.json'))['g']
+        lc = [v for v in LC.values() if v['d'] == D and US in (v['h'], v['a'])]
+        if lc:
+            s_ = lc[0]['s'] if home else lc[0]['s'][::-1]
+            if s_ != [gf, ga] or lc[0]['x'] != x: raise Bad('счёт %d:%d %s не совпал с кэшем лиги %s %s' % (gf, ga, x, s_, lc[0]['x']))
+    except FileNotFoundError:
+        pass
+    # голы ↔ личная статистика
+    if sum(s['g'] for s in skaters) != sum(1 for g in G if g[0]): raise Bad('сумма голов игроков не равна голам в протоколе')
+    # большинство и броски
+    pt = [t for t in T if t['ctx'] and t['ctx'][0] == 'В неравных составах']
+    pf = pa_ = 0
+    if pt:
+        hd = pt[0]['rows'][0]
+        for r in pt[0]['rows'][1:]:
+            if r[0] == US: pf = int(r[hd.index('Бол')])
+            else: pa_ = int(r[hd.index('Бол')])
+    sh = [t for t in T if t['ctx'] and t['ctx'][0] == 'Броски по воротам']
+    tot = []
+    for t in sh[:2]:
+        R = t['rows']; j = [k for k, r in enumerate(R) if r == ['Всего']]
+        tot.append(int(R[j[0] + 1][1]) if j else None)
+    if len(tot) != 2 or None in tot: raise Bad('нет бросков по воротам')
+    sf, sa = (tot[0], tot[1]) if home else (tot[1], tot[0])
+    if sum(s['sog'] for s in skaters) != sf: notes.append('броски игроков %d ≠ командные %d' % (sum(s['sog'] for s in skaters), sf))
+    # --- запись ---
+    gk = ['Семен Вязовой' if False else None]
+    def gname(g):
+        for e in re.finditer(r'\{n:(\d+),name:"([^"]+)"', h):
+            if int(e.group(1)) == g['n']: return e.group(2)
+        raise Bad('вратарь №%d (%s) не найден в G' % (g['n'], g['name']))
+    for g in goalies: g['app'] = gname(g)
+    if len(goalies) == 1:
+        gk = [goalies[0]['app'], goalies[0]['sa'], goalies[0]['sv']]
+    else:
+        gk = ['?', sum(g['sa'] for g in goalies), None]
+    if sum(g['sa'] for g in goalies) != sa: notes.append('броски по вратарям %d ≠ броски соперника %d' % (sum(g['sa'] for g in goalies), sa))
+    game = {"d": D, "o": opp, "h": 1 if home else 0, "gf": gf, "ga": ga, "r": res, "x": x, "pf": pf, "pa": pa_,
+            "dr": sorted(s['i'] for s in skaters), "gk": gk, "est": 0, "g": G}
+    ah = [D, sf, sa, [[g['app'], g['toi'], g['sa'], g['sv']] for g in goalies], [[s['i'], s['toi'], s['pm'], s['sog']] for s in skaters]]
+    # RAW
+    for s in skaters:
+        r = RAW[s['i']]; gp = r[3]
+        r[8] = mmss((sec(r[8]) * gp + s['toi']) / (gp + 1)); r[3] = gp + 1
+        r[4] += s['g']; r[5] += s['a']; r[6] += s['pm']; r[7] += s['pim']
+    out = h[:rs] + '[' + ',\n '.join(jdump(r) for r in RAW) + ']' + h[re_:]
+    # GAMES, AH
+    _, gs, ge = const(out, 'GAMES'); out = out[:ge - 1] + ',' + jdump(game) + out[ge - 1:]
+    _, as_, ae = const(out, 'AH'); out = out[:ae - 1] + ',' + jdump(ah) + out[ae - 1:]
+    # SE
+    SE, ss, se = const(out, 'SE')
+    for s in skaters:
+        nm = RAW[s['i']][1]; v = SE.get(nm, [0] * 8)
+        for k, add in enumerate([1, s['sog'], s['hit'], s['blk'], s['fo'], s['fow'], s['ppg'], s['shg']]): v[k] += add
+        SE[nm] = v
+    out = out[:ss] + jdump(SE) + out[se:]
+    # G (вратари): строка сезона 26 за «Салават»
+    for g in goalies:
+        pat = re.compile(r'(\{n:%d,name:"[^"]+",s:\{"26":\[\["Салават Юлаев",)(\d+),(\d+),(\d+),(\d+),(\d+),(\d+),"(\d+:\d+)"\]' % g['n'])
+        mm = pat.search(out)
+        if not mm: raise Bad('у вратаря %s нет строки сезона 26' % g['app'])
+        gp, w, gaa, sa_, sv, sho, avg = int(mm[2]), int(mm[3]), int(mm[4]), int(mm[5]), int(mm[6]), int(mm[7]), mm[8]
+        new = '%s%d,%d,%d,%d,%d,%d,"%s"]' % (mm[1], gp + 1, w + g['w'], gaa + g['ga'], sa_ + g['sa'], sv + g['sv'], sho + g['so'], mmss((sec(avg) * gp + g['toi']) / (gp + 1)))
+        out = out[:mm.start()] + new + out[mm.end():]
+    # INJ: кто сыграл — уже в строю
+    INJ, is_, ie = const(out, 'INJ')
+    played = {RAW[s['i']][1] for s in skaters} | {g['app'] for g in goalies}
+    back = [n for n in INJ if n in played]
+    for n in back: INJ.pop(n)
+    if back: notes.append('сыграли и убраны из травмированных/«Тороса»: ' + ', '.join(back))
+    out = out[:is_] + jdump(INJ) + out[ie:]
+    # TEAMS по LTS, если там уже этот матч
+    LTS, _, _ = const(out, 'LTS')
+    TEAMS, ts, te = const(out, 'TEAMS')
+    ngp = len(GAMES) + 1
+    tdate = None
+    if LTS['t'].get(US, {}).get('gp') == ngp:
+        new = []
+        for t in TEAMS:
+            z = LTS['t'][t[0]]; w = z['w'] + z['otw'] + z['sow']; lo = z['otl'] + z['sol']
+            if z['pts'] != 2 * w + lo or z['gp'] != w + lo + z['l'] or z['gp'] < t[2]: raise Bad('LTS не сходится у ' + t[0])
+            new.append([t[0], t[1], z['gp'], w, lo, z['gf'], z['ga'], z['pts'], z['otw'] + z['sow']])
+        out = out[:ts] + jdump(new) + out[te:]
+        y, mo, dd = map(int, LTS['d'].split('-')); tdate = '%d %s' % (dd, MON[mo - 1])
+        out = re.sub(r'Таблица на \d+ [а-я]+', 'Таблица на ' + tdate, out)
+    else:
+        notes.append('таблица TEAMS не тронута: в LTS у «Салавата» %s матчей, а с этим матчем %d' % (LTS['t'].get(US, {}).get('gp'), ngp))
+    # UPDATED
+    mu = re.search(r'const UPDATED=\{n:(\d+),date:"[^"]*",table:"([^"]*)",after:"[^"]*"\};', out)
+    if not mu: raise Bad('не нашёл UPDATED')
+    y, mo, dd = map(int, today.split('-')); y2, mo2, dd2 = map(int, D.split('-'))
+    sc = '%d:%d%s' % (gf, ga, (' ' + x) if x else '')
+    upd = 'const UPDATED={n:%d,date:"%d %s %d",table:"%s",after:"матча с %s (%d %s, %s)"};' % (
+        int(mu[1]) + 1, dd, MON[mo - 1], y, tdate or mu[2], opp, dd2, MON[mo2 - 1], sc)
+    out = out[:mu.start()] + upd + out[mu.end():]
+    summary = '%s %s %s %s, полевых %d, вратари: %s' % (D, 'дома' if home else 'в гостях', opp, sc, len(skaters), ', '.join('%s %d/%d' % (g['app'], g['sv'], g['sa']) for g in goalies))
+    return out, summary, notes
+
+
+def main():
+    a = [x for x in sys.argv[1:] if not x.startswith('--')]
+    path, rawp, D = a[0], a[1], a[2]
+    ti = sys.argv.index('--today') if '--today' in sys.argv else -1
+    today = sys.argv[ti + 1] if ti > 0 else (dt.datetime.utcnow() + dt.timedelta(hours=5)).date().isoformat()
+    h = open(path, encoding='utf-8').read()
+    try:
+        out, summary, notes = build(h, json.load(open(rawp, encoding='utf-8')), D, today)
+    except Bad as e:
+        print('НЕ СХОДИТСЯ, ничего не пишу:', e); sys.exit(1)
+    print('Матч:', summary)
+    for n in notes: print(' •', n)
+    if '--dry' not in sys.argv:
+        open(path, 'w', encoding='utf-8').write(out); print('Записано.')
+
+
+if __name__ == '__main__':
+    main()
