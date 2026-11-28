@@ -6,12 +6,17 @@ jobs:
   dump:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
-        with: { ref: data/farm-stats }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - run: cp index.html /tmp/old.html && node .github/data/farm_build.js index.html && mkdir -p out && cp index.html out/ && python3 .github/data/diff-report.py /tmp/old.html index.html || true
-      - uses: actions/upload-artifact@v4
-        with: { name: farm, path: out }
+      - run: |
+          git fetch -q origin data/farm-stats
+          git show FETCH_HEAD:index.html > farm-out.html
+          git show FETCH_HEAD:.github/data/farm_build.js > .github/data/farm_build_try.js
+          node .github/data/farm_build_try.js farm-out.html
+      - run: |
+          git config user.name Claude && git config user.email noreply@anthropic.com
+          git add farm-out.html && git commit -m "Проба Тороса и Толпара [skip ci]" && git push
