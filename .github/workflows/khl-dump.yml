@@ -11,8 +11,6 @@ jobs:
         run: |
           mkdir -p out
           curl -sS -m 30 -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36' -o out/sm.html -w 'код %{http_code}, %{size_download} байт\n' https://sportmail.ru/hockey-khl/407/match/8129417/
-          grep -o '[^<>]\{0,200\}Голдобин[^<>]\{0,200\}' out/sm.html | head -5
-          grep -o 'https\?://[^"]*api[^"]*' out/sm.html | sort -u | head -20
       - uses: actions/upload-artifact@v4
         with:
           name: sm
