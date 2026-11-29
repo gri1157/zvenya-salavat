@@ -1313,8 +1313,16 @@ def ast_fill(d, g, st, rows, now):
     if not need or now - st.get("astchk", 0) < 60:
         return
     st["astchk"] = now
-    mid = sr_match_id(d, g["o"])
-    sr = parse_goals(fetch(f"{SR}/hockey/match/{mid}/")) if mid else []
+    sr = []
+    try:
+        mid = sr_match_id(d, g["o"])
+        sr = parse_goals(fetch(f"{SR}/hockey/match/{mid}/")) if mid else []
+    except Exception as e:
+        print("передачи для ленты (Sports.ru):", e, file=sys.stderr)
+    try:
+        sr += sm_goals(d)
+    except Exception as e:
+        print("передачи для ленты (Спорт Mail):", e, file=sys.stderr)
     for r in need:
         for st_, sw, ast in sr:
             if abs(st_ - r[1]) <= 90 and same_sur(sw, r[2]) and ast:
@@ -1353,16 +1361,75 @@ def live_set(d, g, now, us, them, period, feed, pens=None, st=None):
                 fin=bool(st.get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
 
 
+SM = "https://sportmail.ru"
+SM_TEAM = SM + "/team/534/"  # «Салават Юлаев» на Спорт Mail
+
+
+def sm_match_url(d):
+    """Страница матча на Спорт Mail: ищем на странице «Салавата» ссылку на матч с этой датой, проверяем и запоминаем.
+    Спорт Mail ведёт текстовую трансляцию с передачами, когда у Sports.ru её нет (29.11 со СКА)."""
+    ids = load("smids")
+    if d in ids:
+        return ids[d]
+    dd = f"{d[8:10]}.{d[5:7]}.{d[:4]}"
+    page = fetch(SM_TEAM)
+    urls = []
+    for m in re.finditer(r'"url":"(https://sportmail\.ru/hockey-khl/\d+/match/\d+/)"', page):
+        if f'"date":"{dd}"' in page[m.end():m.end() + 400]:
+            urls.append(m.group(1))
+    for u in list(dict.fromkeys(urls))[:5]:
+        try:
+            mp = fetch(u)
+        except Exception:
+            continue
+        if dd in mp and "/team/534/" in mp:
+            with LOCK:
+                ids[d] = u
+                save("smids")
+            return u
+    return None
+
+
+def parse_sm(page):
+    """Голы из текстовой трансляции Спорт Mail: [(секунда, автор, [ассистенты])]. Строка выглядит так:
+    5:19 «Гол! (1:0) Шайбу забросил Журавлев Ю. (Голдобин Н., Дишковский Н.)»."""
+    out = []
+    for chunk in page.split('data-qa="TranslationTableRow"')[1:]:
+        chunk = chunk.split("</article>")[0]
+        tm = re.search(r"<time[^>]*>\s*(\d{1,3}):(\d{2})\s*</time>", chunk)
+        if not tm:
+            continue
+        txt = re.sub(r"\s+", " ", _html.unescape(re.sub(r"(?s)<!--.*?-->|<[^>]+>", " ", chunk))).strip()
+        m = re.search(r"Гол!.*?Шайбу забросил\s+(.+?)(?:\s*\(([^()]*)\))?\s*$", txt)
+        if not m:
+            continue
+        who = m.group(1).strip()
+        ast = [a.strip() for a in (m.group(2) or "").split(",") if a.strip()]
+        out.append((int(tm.group(1)) * 60 + int(tm.group(2)), who, ast))
+    return sorted(out)
+
+
+def sm_goals(d):
+    u = sm_match_url(d)
+    return parse_sm(fetch(u)) if u else []
+
+
 def sr_assists(d, g, t, who):
     """Передачи к голу из трансляции Sports.ru, если она уже успела написать о нём."""
     try:
         mid = sr_match_id(d, g["o"])
         if mid:
             for st, sw, ast in parse_goals(fetch(f"{SR}/hockey/match/{mid}/")):
-                if abs(st - t) <= 90 and same_sur(sw, who):
+                if abs(st - t) <= 90 and same_sur(sw, who) and ast:
                     return ast
     except Exception as e:
         print("передачи:", e, file=sys.stderr)
+    try:
+        for st, sw, ast in sm_goals(d):
+            if abs(st - t) <= 90 and same_sur(sw, who) and ast:
+                return ast
+    except Exception as e:
+        print("передачи (Спорт Mail):", e, file=sys.stderr)
     return []
 
 
