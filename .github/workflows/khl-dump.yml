@@ -7,14 +7,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Сервер бота
+      - name: Спорт Mail
         run: |
-          for u in https://72-56-92-163.sslip.io/api/public/live https://72-56-92-163.sslip.io/api/version https://72-56-92-163.sslip.io/ ; do
-            echo "== $u"; curl -s -m 20 -o /tmp/b -w 'код %{http_code}, %{time_total} с\n' "$u" || echo "не ответил (curl $?)"; head -c 600 /tmp/b; echo
-          done
-          echo "== версия"; curl -s -m 20 https://72-56-92-163.sslip.io/ | grep -o 'APP_VERSION="[^"]*"' | head -1
-          echo "== вебхук"; curl -s -m 20 -X POST -H 'Content-Type: application/json' -d '{}' -w ' код %{http_code}\n' https://72-56-92-163.sslip.io/api/tg/hook
-          echo "== live2"; curl -s -m 20 -w ' код %{http_code}\n' https://72-56-92-163.sslip.io/api/public/live
-          echo "== порт 443"; timeout 10 bash -c '</dev/tcp/72.56.92.163/443' && echo открыт || echo закрыт
-          echo "== порт 22"; timeout 10 bash -c '</dev/tcp/72.56.92.163/22' && echo открыт || echo закрыт
-          echo "== ping"; ping -c 3 -W 3 72.56.92.163 || true
+          mkdir -p out
+          curl -sS -m 30 -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36' -o out/sm.html -w 'код %{http_code}, %{size_download} байт\n' https://sportmail.ru/hockey-khl/407/match/8129417/
+          grep -o '[^<>]\{0,200\}Голдобин[^<>]\{0,200\}' out/sm.html | head -5
+          grep -o 'https\?://[^"]*api[^"]*' out/sm.html | sort -u | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sm
+          path: out/
