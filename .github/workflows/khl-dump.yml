@@ -2,6 +2,8 @@ name: Выгрузка протокола khl.ru
 on:
   push:
     branches: [data/khl-dump]
+permissions:
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -11,7 +13,10 @@ jobs:
         run: |
           mkdir -p out
           curl -sS -m 30 -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36' -o out/sm.html -w 'код %{http_code}, %{size_download} байт\n' https://sportmail.ru/hockey-khl/407/match/8129417/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: sm
-          path: out/
+          path: repo
+      - name: В ветку
+        run: |
+          cd repo && cp ../out/sm.html sm.html && git add sm.html
+          git -c user.name=probe -c user.email=probe@local commit -qm "страница Спорт Mail" && git push -q
