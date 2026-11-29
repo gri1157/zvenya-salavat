@@ -132,6 +132,12 @@ expect("после отмены голы приходят снова", [m.split(
        [f"Салават Юлаев {s} Адмирал" for s in ("4:5", "5:5", "6:5")] + ["Ильдан Газимов, 53:50"])
 expect("/api/public/live", {k: api.LIVE[k] for k in ("on", "o", "home", "us", "them", "period", "fin")},
        {"on": True, "o": "Адмирал", "home": True, "us": 6, "them": 5, "period": 3, "fin": False})
+expect("лента: удаления в /api/public/live", [(x["who"], x["mine"]) for x in api.LIVE["pens"]][:3],
+       [("Владислав Ефремов", False), ("Артем Пименов", True), ("Илья Морозов", False)])
+expect("лента: все голы с полем передач", (len(api.LIVE["goals"]), all("a" in x for x in api.LIVE["goals"])), (11, True))
+expect("лента: дубли удаления схлопываются", [(x["t"], x["who"]) for x in api.live_pens(
+    [(0, "Брук Д.", ""), (19, "Yevgeni Prokhorov", ""), (19, "Евгений Прохоров", "подножка"), (211, "Броссо Д.", ""), (211, "Девин Броссо", "")], set())],
+    [(19, "Евгений Прохоров"), (211, "Девин Броссо")])
 state["page"] = page(3425).replace("<h3>3 период</h3>", "<h3>3 период</h3><span>6 : 5</span><h3>Овертайм</h3>")
 expect("овертайм по заголовку", tick(8400), ["⏱ Начался овертайм!\nСалават Юлаев 6:5 Адмирал"])
 expect("через 4 часа live выключен", (tick(4 * 3600 + 60), api.LIVE), ([], {"on": False}))

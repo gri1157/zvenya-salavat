@@ -1122,7 +1122,7 @@ def sr_goals_tick(d, g, now):
         if st:
             sent[d + "live"] = st
         save("sent")
-    live_set(d, g, now, us, them, LIVE.get("period", 0) if LIVE.get("d") == d else 0, feed)
+    live_set(d, g, now, us, them, LIVE.get("period", 0) if LIVE.get("d") == d else 0, feed, st=st)
 
 
 # ---------- матч онлайн: счёт и периоды со страницы матча «Спорт-Экспресса» (обычный HTML)
@@ -1303,11 +1303,35 @@ def goals_list(d, g, st, rows):
     return "Шайбы:\n" + "\n".join(out)
 
 
-def live_set(d, g, now, us, them, period, feed):
+def live_pens(raw, ours):
+    """Удаления для ленты в приложении: без нулевых минут и без дублей одного удаления (страница иногда пишет
+    игрока дважды: латиницей или «Фамилия И.» и полным именем по-русски)."""
+    cyr = lambda w: bool(re.search(r"[А-Яа-яЁё]", w))
+    out = []
+    for t, who, why in sorted(raw):
+        if t <= 0:
+            continue
+        dup = next((x for x in out if x["t"] == t and (same_sur(x["who"], who) or cyr(x["who"]) != cyr(who))), None)
+        if dup:
+            if (cyr(who), len(who)) > (cyr(dup["who"]), len(dup["who"])):
+                dup["who"] = who
+            dup["why"] = dup["why"] or why
+            continue
+        out.append({"t": t, "who": who, "why": why or "", "mine": is_ours(who, ours)})
+    return out[-40:]
+
+
+def live_set(d, g, now, us, them, period, feed, pens=None, st=None):
+    """Состояние для /api/public/live: счёт, период, все голы с передачами и удаления — лента трансляции в приложении."""
+    if pens is None:
+        pens = LIVE.get("pens", []) if LIVE.get("d") == d else []
+    st = st if st is not None else load("sent").get(d + "live", {})
+    ast = st.get("ast", {})
+    goals = [dict(f, a=ast.get(f"{f['t']}|{f['who']}", [])) for f in feed[-30:]]
     LIVE.clear()
     LIVE.update(on=True, d=d, o=g["o"], home=bool(g.get("home")), us=us, them=them, period=period,
-                goals=feed[-12:], kickoff=int(g["kickoff"]),
-                fin=bool(load("sent").get(d + "live", {}).get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
+                goals=goals, pens=pens, kickoff=int(g["kickoff"]),
+                fin=bool(st.get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
 
 
 def sr_assists(d, g, t, who):
@@ -1444,7 +1468,8 @@ def live_tick(now):
                 suffix = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
                 final_whistle(d, g, us, them, suffix, [r[2] for r in rows if r[3]], goals_list(d, g, st, rows))
         live_set(d, g, now, us, them, se["period"],
-                 [{"t": r[1], "who": r[2], "mine": r[3], "us": r[4], "them": r[5]} for r in rows])
+                 [{"t": r[1], "who": r[2], "mine": r[3], "us": r[4], "them": r[5]} for r in rows],
+                 pens=live_pens(se.get("pens", []), ours), st=st)
     elif not se and st["src"] != "se" and now > g["kickoff"] + 600:
         st["src"] = "sr"  # «Спорт-Экспресс» не отвечает с начала матча — голы берём со Sports.ru
     with LOCK:
