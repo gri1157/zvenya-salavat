@@ -3,33 +3,15 @@ on:
   push:
     branches: [data/khl-dump]
 jobs:
-  dump:
+  probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with: { ref: data/khl-protocols }
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - name: Проба — пересобрать протоколы 24.11 и 26.11 и сравнить
+      - name: Сервер бота
         run: |
-          python3 - <<'P'
-          import json
-          h=open('index.html').read();d=json.JSONDecoder()
-          for k in ['KP','KG','KT']:
-              i=h.find('const %s='%k)+len('const %s='%k);v,e=d.raw_decode(h,i)
-              for x in ['2026-11-24','2026-11-26']: v.pop(x)
-              h=h[:i]+json.dumps(v,ensure_ascii=False,separators=(',',':'))+h[e:]
-          open('test.html','w').write(h)
-          P
-          node .github/khl/khl_protocols.js test.html khl.json
-          python3 .github/khl/kp_update.py test.html khl.json
-          python3 - <<'P'
-          import json
-          a=open('index.html').read();b=open('test.html').read();d=json.JSONDecoder()
-          for k in ['KP','KG','KT']:
-              va=d.raw_decode(a,a.find('const %s='%k)+len('const %s='%k))[0];vb=d.raw_decode(b,b.find('const %s='%k)+len('const %s='%k))[0]
-              for x in ['2026-11-24','2026-11-26']:
-                  print(k,x,'СОВПАЛО' if va.get(x)==vb.get(x) else 'РАЗНИЦА', json.dumps(va.get(x))[:200], '|', json.dumps(vb.get(x))[:200])
-          P
+          for u in https://72-56-92-163.sslip.io/api/public/live https://72-56-92-163.sslip.io/api/version https://72-56-92-163.sslip.io/ ; do
+            echo "== $u"; curl -s -m 20 -o /tmp/b -w 'код %{http_code}, %{time_total} с\n' "$u" || echo "не ответил (curl $?)"; head -c 600 /tmp/b; echo
+          done
+          echo "== порт 443"; timeout 10 bash -c '</dev/tcp/72.56.92.163/443' && echo открыт || echo закрыт
+          echo "== порт 22"; timeout 10 bash -c '</dev/tcp/72.56.92.163/22' && echo открыт || echo закрыт
+          echo "== ping"; ping -c 3 -W 3 72.56.92.163 || true
