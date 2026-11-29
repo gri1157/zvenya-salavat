@@ -1104,6 +1104,8 @@ def sr_goals_tick(d, g, now):
         us, them = (us + 1, them) if mine else (us, them + 1)
         feed.append({"t": t, "who": who, "mine": mine, "us": us, "them": them})
         k = f"{t}|{who}"
+        if ast:
+            st.setdefault("ast", {})[k] = ast
         if k in done:
             continue
         done.append(k)
@@ -1303,6 +1305,23 @@ def goals_list(d, g, st, rows):
     return "Шайбы:\n" + "\n".join(out)
 
 
+def ast_fill(d, g, st, rows, now):
+    """Передачи для ленты в приложении — ко всем голам, и к тем, о которых бот не писал (подключился посреди матча).
+    Sports.ru спрашиваем не чаще раза в минуту и только если у какого-то гола передач ещё нет."""
+    known = st.setdefault("ast", {})
+    need = [r for r in rows if f"{r[1]}|{r[2]}" not in known]
+    if not need or now - st.get("astchk", 0) < 60:
+        return
+    st["astchk"] = now
+    mid = sr_match_id(d, g["o"])
+    sr = parse_goals(fetch(f"{SR}/hockey/match/{mid}/")) if mid else []
+    for r in need:
+        for st_, sw, ast in sr:
+            if abs(st_ - r[1]) <= 90 and same_sur(sw, r[2]) and ast:
+                known[f"{r[1]}|{r[2]}"] = ast
+                break
+
+
 def live_pens(raw, ours):
     """Удаления для ленты в приложении: без нулевых минут и без дублей одного удаления (страница иногда пишет
     игрока дважды: латиницей или «Фамилия И.» и полным именем по-русски)."""
@@ -1358,7 +1377,7 @@ def live_tick(now):
     st = sent.get(d + "live")
     late = st is None and now - g["kickoff"] > 900  # сервер запустили посреди матча: старое не рассылаем
     if st is None:
-        st = {"kick": False, "p": 0, "goals": [], "src": "", "down": 0}
+        st = {"kick": False, "p": 0, "goals": [], "src": "", "down": 0, "catch": not late}
     st.setdefault("pens", [])
     st.setdefault("pend", [])
     teams = f"Салават Юлаев — {g['o']}" if g.get("home") else f"{g['o']} — Салават Юлаев"
@@ -1456,7 +1475,18 @@ def live_tick(now):
             rows = [(f"{f['us']}:{f['them']}" if home else f"{f['them']}:{f['us']}", f["t"], f["who"], f["mine"], f["us"], f["them"])
                     for f in st.get("srfeed", [])]
         us, them = (rows[-1][4], rows[-1][5]) if rows else (0, 0)
+        try:
+            ast_fill(d, g, st, rows, now)
+        except Exception as e:
+            print("передачи для ленты:", e, file=sys.stderr)
         stt = se.get("state") or {}
+        if st.get("catch") is not True and not st.get("fin") and stt.get("code") != "finished":
+            # бот подключился посреди матча: старые события по одному не шлём, но одно сообщение с текущим счётом
+            # и всеми шайбами — чтобы подписчики не остались без трансляции; дальше всё как обычно
+            st["catch"] = True
+            per = PERIOD_NAME.get(se["period"], "")
+            push(f"📡 Матч онлайн подключился{(' — ' + per) if per else ''}\n{score_line(g, us, them)}"
+                 + (f"\n{goals_list(d, g, st, rows)}" if rows else ""))
         if stt.get("code") == "finished" and not st.get("fin"):
             st["fin"] = True
             if stt.get("home") is not None:
