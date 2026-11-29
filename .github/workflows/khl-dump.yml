@@ -12,6 +12,9 @@ jobs:
           for u in https://72-56-92-163.sslip.io/api/public/live https://72-56-92-163.sslip.io/api/version https://72-56-92-163.sslip.io/ ; do
             echo "== $u"; curl -s -m 20 -o /tmp/b -w 'код %{http_code}, %{time_total} с\n' "$u" || echo "не ответил (curl $?)"; head -c 600 /tmp/b; echo
           done
+          echo "== версия"; curl -s -m 20 https://72-56-92-163.sslip.io/ | grep -o 'APP_VERSION="[^"]*"' | head -1
+          echo "== вебхук"; curl -s -m 20 -X POST -H 'Content-Type: application/json' -d '{}' -w ' код %{http_code}\n' https://72-56-92-163.sslip.io/api/tg/hook
+          echo "== live2"; curl -s -m 20 -w ' код %{http_code}\n' https://72-56-92-163.sslip.io/api/public/live
           echo "== порт 443"; timeout 10 bash -c '</dev/tcp/72.56.92.163/443' && echo открыт || echo закрыт
           echo "== порт 22"; timeout 10 bash -c '</dev/tcp/72.56.92.163/22' && echo открыт || echo закрыт
           echo "== ping"; ping -c 3 -W 3 72.56.92.163 || true
