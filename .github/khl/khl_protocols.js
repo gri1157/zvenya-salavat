@@ -12,12 +12,27 @@ function keysOf(html, name) {
   const m = html.slice(i).match(/"(\d{4}-\d{2}-\d{2})":/g) || [];
   return m;
 }
-function todo(html) {
+// Протокол внесён, но неполный: сайт КХЛ сразу после матча отдаёт скорость и время на льду частично (29.11: 20 км вместо 65–75,
+// 119 смен вместо 330–400). Такие матчи за последние 5 дней собираем заново, пока данные не дополнятся.
+const MIN_KM = 40, MIN_SHIFTS = 250, RECHECK_DAYS = 5;
+function thin(html, today) {
+  const ki = html.indexOf('const KP='), ke = html.indexOf('\n', ki);
+  let KP; try { KP = JSON.parse(html.slice(ki + 9, ke).replace(/;\s*$/, '')) } catch (e) { return [] }
+  const t = today ? new Date(today) : new Date();
+  return Object.keys(KP).filter(d => {
+    if ((t - new Date(d)) / 864e5 > RECHECK_DAYS) return false;
+    const rows = KP[d] || [];
+    const km = rows.reduce((a, r) => a + (+r[10] || 0), 0), sh = rows.reduce((a, r) => a + (+r[7] || 0), 0);
+    return rows.length > 0 && (km < MIN_KM || sh < MIN_SHIFTS);
+  });
+}
+function todo(html, today) {
   const gi = html.indexOf('const GAMES='), ge = html.indexOf('\n', gi);
   const games = [...html.slice(gi, ge).matchAll(/\{"d":"(\d{4}-\d{2}-\d{2})"/g)].map(m => m[1]);
   const ki = html.indexOf('const KP='), ke = html.indexOf('\n', ki);
   const have = new Set([...html.slice(ki, ke).matchAll(/"(\d{4}-\d{2}-\d{2})":\[\[/g)].map(m => m[1]));
-  return games.filter(d => !have.has(d) && !SKIP.includes(d));
+  const miss = games.filter(d => !have.has(d) && !SKIP.includes(d));
+  return miss.concat(thin(html, today).filter(d => games.includes(d) && !miss.includes(d)));
 }
 
 async function main() {
@@ -55,5 +70,5 @@ async function main() {
   fs.writeFileSync(out, res);
   console.log(`собрано протоколов: ${j.C.length} из ${ids.length}`);
 }
-module.exports = { todo };
+module.exports = { todo, thin };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });

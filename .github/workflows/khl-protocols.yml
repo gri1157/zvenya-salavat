@@ -37,7 +37,7 @@ jobs:
         run: |
           cp index.html /tmp/old.html
           node .github/khl/khl_protocols.js index.html /tmp/khl.json
-          [ -s /tmp/khl.json ] && python3 .github/khl/kp_update.py index.html /tmp/khl.json
+          [ -s /tmp/khl.json ] && python3 .github/khl/kp_update.py index.html /tmp/khl.json --force   # в khl.json только матчи без протокола и неполные — их перезаписываем
           git status --porcelain index.html | grep -q . || { echo "SKIP=1" >> "$GITHUB_ENV"; echo "ничего не внесено"; }
       - name: Защита качества
         if: steps.todo.outputs.n != '0' && env.SKIP != '1'
