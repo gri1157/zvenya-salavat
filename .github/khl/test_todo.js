@@ -8,6 +8,10 @@ let bad = 0;
 const eq = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log(ok ? '✓' : '✗', name, ok ? '' : JSON.stringify(got) + ' ≠ ' + JSON.stringify(want)) };
 eq('неполный протокол и матч без протокола', todo(html, '2026-12-01'), ['2026-12-01', '2026-11-29']);
 eq('полный протокол не трогаем', thin(html, '2026-11-30').includes('2026-11-26'), false);
+const html2 = ['const GAMES=[{"d":"2026-11-29"}];', 'const KP=' + JSON.stringify({ '2026-11-29': mk([2.4, 13]) }) + ';'].join('\n');  // 20 игроков: 48 км, 260 смен
+eq('частично дополненный протокол (48 км, 260 смен) тоже перезабираем', thin(html2, '2026-12-01'), ['2026-11-29']);
+const html3 = ['const GAMES=[{"d":"2026-11-29"}];', 'const KP=' + JSON.stringify({ '2026-11-29': mk([2.3, 15.7]) }) + ';'].join('\n');  // 46 км, 314 смен — как самый короткий полный матч
+eq('самый короткий полный матч не трогаем', thin(html3, '2026-12-01'), []);
 eq('старый неполный (больше 5 дней) не перезапрашиваем', thin(html, '2026-12-06'), []);
 if (bad) process.exit(1);
 console.log('ВСЁ В ПОРЯДКЕ');
