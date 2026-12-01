@@ -142,6 +142,13 @@ state["page"] = page(3425).replace("<h3>3 период</h3>", "<h3>3 перио�
 expect("овертайм по заголовку", tick(8400), ["⏱ Начался овертайм!\nСалават Юлаев 6:5 Адмирал"])
 expect("через 4 часа live выключен", (tick(4 * 3600 + 60), api.LIVE), ([], {"on": False}))
 
+# напоминания: без прогноза — всем подписанным, с прогнозом — только владельцу
+subs_ = {"1": {"on": True}, "2": {"on": True}, "3": {"on": False}, "4": {"on": True}, "5": {"on": False}}
+picks_ = {"1": {"picks": {"2026-12-01": {}}}, "4": {"picks": {"2026-11-29": {}}}, "5": {"picks": {"2026-12-01": {}}}}
+expect("напоминания: владелец с прогнозом получает", api.remind_targets(subs_, picks_, "2026-12-01", "1"), [("1", True), ("2", False), ("4", False)])
+expect("напоминания: чужой прогноз пропускает", api.remind_targets(subs_, picks_, "2026-12-01", "2"), [("2", False), ("4", False)])
+expect("напоминания: отписанный владелец не получает", api.remind_targets(subs_, picks_, "2026-12-01", "3"), [("2", False), ("4", False)])
+
 # передачи из текстовой трансляции Спорт Mail (29.11 у Sports.ru трансляции не было)
 SMROW = ('<article data-qa="TranslationTableRow"><div><time class="x">%s</time></div><div><span data-qa="Text"><span>'
          '<b>Гол!<!-- --> (<!-- -->%s<!-- -->)</b> <!-- -->Шайбу забросил<!-- --> <b>%s</b> %s</span></span></div></article>')

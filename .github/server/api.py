@@ -636,8 +636,21 @@ def match_line(g):
     return f"Салават Юлаев — {g['o']}" if g.get("home") else f"{g['o']} — Салават Юлаев"
 
 
+def remind_targets(subs, picks, d, owner):
+    """Кому слать напоминания на матч d: подписанным без прогноза; владельцу — всегда (с пометкой, что прогноз уже есть)."""
+    out = []
+    for uid, sb in subs.items():
+        if not sb.get("on"):
+            continue
+        has = d in picks.get(uid, {}).get("picks", {})
+        if has and str(uid) != str(owner):
+            continue
+        out.append((uid, has))
+    return out
+
+
 def reminders():
-    """Каждую минуту: в день матча два напоминания тем, кто подписан и ещё не сделал прогноз."""
+    """Каждую минуту: в день матча два напоминания тем, кто подписан и ещё не сделал прогноз (владельцу — всегда)."""
     while True:
         try:
             now = time.time()
@@ -658,10 +671,10 @@ def reminders():
                     else:
                         text = f"⏰ Через {max(1, round(left / 60))} минут закрывается приём прогнозов на {match_line(g)} (до {dl} по Уфе). Успевай!"
                     picks = load("game")
-                    for uid, sb in list(load("subs").items()):
-                        if not sb.get("on") or d in picks.get(uid, {}).get("picks", {}):
-                            continue
-                        r = tg("sendMessage", chat_id=int(uid), text=text, reply_markup=kb("Сделать прогноз", "#game"))
+                    for uid, has in remind_targets(load("subs"), picks, d, owner_id()):
+                        r = tg("sendMessage", chat_id=int(uid),
+                               text=(text + "\n\n✅ Твой прогноз уже принят — его можно изменить до закрытия.") if has else text,
+                               reply_markup=kb("Изменить прогноз" if has else "Сделать прогноз", "#game"))
                         if r and r.get("error_code") == 403:
                             set_sub(uid, False)
                         time.sleep(0.05)
