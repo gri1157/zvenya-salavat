@@ -14,7 +14,8 @@ function keysOf(html, name) {
 }
 // Протокол внесён, но неполный: сайт КХЛ сразу после матча отдаёт скорость и время на льду частично (29.11: 20 км вместо 65–75,
 // 119 смен вместо 330–400). Такие матчи за последние 5 дней собираем заново, пока данные не дополнятся.
-const MIN_KM = 40, MIN_SHIFTS = 250, RECHECK_DAYS = 5;
+// У всех 29 полных протоколов сезона: от 45 км и от 313 смен (обычно 65–75 км и 330–400). Недособранный 29.11: 19,6 км / 119 смен, потом 47,5 км / 261 смена.
+const MIN_KM = 40, MIN_SHIFTS = 300, RECHECK_DAYS = 5;
 function thin(html, today) {
   const ki = html.indexOf('const KP='), ke = html.indexOf('\n', ki);
   let KP; try { KP = JSON.parse(html.slice(ki + 9, ke).replace(/;\s*$/, '')) } catch (e) { return [] }
