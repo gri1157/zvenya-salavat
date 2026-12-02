@@ -63,5 +63,15 @@ try:
     A.build(x, dash(6), D, '2026-11-28'); ok = False
 except A.Bad:
     ok = True
+raw = dash(0)
+for tb in raw['tables']:
+    if tb['rows'] and tb['rows'][0][:2] == ['Игрок', '№'] and 'ВП/И' in tb['rows'][0]:
+        hd = tb['rows'][0]; c = {q: hd.index(q) for q in hd}
+        r = [r for r in tb['rows'][1:] if r[c['И']] == '1'][0]; r[c['ВП/И']] = '-'; break
+try:
+    out, summary, notes = A.build(x, raw, D, '2026-11-28'); ok2 = any('записано его среднее' in q for q in notes)
+except A.Bad as e:
+    ok2 = False; print('   ', e)
+bad += not ok2; print(('ок  ' if ok2 else 'НЕТ ') + '«-» у игравшего — записано его среднее, матч вносится')
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'много «-» во времени на льду — протокол не готов, ничего не пишется')
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
