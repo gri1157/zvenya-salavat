@@ -62,6 +62,18 @@ if sum(t[8] for t in new.values()) != sum(t[4] for t in new.values()):
 if errs:
     print('НЕ СХОДИТСЯ, ничего не пишу:'); [print(' !', e) for e in errs]; sys.exit(1)
 
+# Таблица опережает приложение: матч на сайте уже сыгран, а «Сборщик матча» его ещё не внёс (он идёт утром).
+# Записывать такую таблицу нельзя — «Автопроверка» сверяет счёт по протоколам с таблицей и остановит запуск. Ждём.
+try:
+    gi = h.find('const GAMES=')
+    games = len(json.JSONDecoder().raw_decode(h, gi + 12)[0])
+    mine = new.get('Салават Юлаев')
+    if mine and mine[2] > games:
+        print('Ждём «Сборщик матча»: в таблице у Салавата %d матчей, в приложении %d. Таблицу не трогаю.' % (mine[2], games))
+        sys.exit(0)
+except ValueError:
+    pass
+
 res = [new[n] for n in known]
 changed = [(a, b) for a, b in zip(old, res) if a != b]
 print('Команд изменилось:', len(changed))
