@@ -69,6 +69,7 @@ def build(h, raw, D, today):
     RAW, rs, re_ = const(h, 'RAW')
     byn = {r[0]: i for i, r in enumerate(RAW)}
     skaters = []
+    zero = []
     for t in (d_t[side], f_t[side]):
         hd = t['rows'][0]; c = {k: hd.index(k) for k in hd}
         for r in t['rows'][1:]:
@@ -88,8 +89,17 @@ def build(h, raw, D, today):
             if sur not in RAW[i][1].replace('ё', 'е') and not (sur == 'Мадж' and 'Маджо' in RAW[i][1]):
                 raise Bad('номер %d: в протоколе %s, в RAW %s' % (n, r[0], RAW[i][1]))
             num = lambda k: int(r[c[k]] or 0)
+            def toi_of(r, c, who='%s №%s' % (r[0], r[c['№']])):
+                # «-» у игрока в заявке, который так и не вышел на лёд (01.12 Шайхлисламов): 0 минут, если вся строка пустая
+                t = (r[c['ВП/И']] or '').strip()
+                z = lambda k: (r[c[k]] or '').strip() in ('', '-', '0')
+                if t in ('', '-') and all(z(k) for k in ('Ш', 'А', '+/-', 'Штр', 'БВ', 'Вбр', 'СПр', 'БлБ')):
+                    zero.append(who); return 0
+                return sec(t, who)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
-                                sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=sec(r[c['ВП/И']], '%s №%s' % (r[0], r[c['№']])), hit=num('СПр'), blk=num('БлБ')))
+                                sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=toi_of(r, c), hit=num('СПр'), blk=num('БлБ')))
+    if len(zero) > 2: raise Bad('нет времени на льду у %d игроков (%s) — khl.ru ещё дописывает протокол' % (len(zero), ', '.join(zero)))
+    for w in zero: notes.append('%s: в протоколе «-» вместо времени на льду и пустая строка — на лёд не выходил, записан 0:00' % w)
     if not 16 <= len(skaters) <= 20: raise Bad('полевых в составе %d — подозрительно' % len(skaters))
     hd = gk_t[side]['rows'][0]; c = {k: hd.index(k) for k in hd}
     goalies = []

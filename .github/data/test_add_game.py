@@ -38,4 +38,30 @@ R = A.const(out, 'RAW')[0]
 ok = R[-1][:4] == [99, 'Пётр Тестов', 'F', R[-1][3]] and any('Пётр Тестов' in n for n in notes) and len(R) - 1 in [g for g in A.const(out, 'GAMES')[0] if g['d'] == D][0]['dr']
 bad += not ok
 print(('ок  ' if ok else 'НЕТ ') + 'новичок №99 добавлен в состав и в матч')
+# «-» вместо времени на льду: у одного игрока с пустой строкой — 0:00 и матч вносится; у трёх — протокол не готов
+import copy
+D = '2026-11-26'
+base = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+_, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+def dash(n):
+    raw = copy.deepcopy(base); k = 0
+    for t in raw['tables']:
+        if not (t['rows'] and t['rows'][0][:2] == ['Игрок', '№'] and 'ВП/И' in t['rows'][0]): continue
+        hd = t['rows'][0]; c = {q: hd.index(q) for q in hd}
+        for r in t['rows'][1:]:
+            if k < n and r[c['И']] == '1' and (r[c['Ш']] or '0') == '0' and (r[c['А']] or '0') == '0' and (r[c['Штр']] or '0') == '0':
+                for q in ('Ш', 'А', '+/-', 'Штр', 'БВ', 'Вбр', 'ВВбр', 'СПр', 'БлБ'): r[c[q]] = '0'
+                r[c['ВП/И']] = '-'; k += 1
+    return raw
+try:
+    out, summary, notes = A.build(x, dash(1), D, '2026-11-28'); ok = any('записан 0:00' in q for q in notes)
+except A.Bad as e:
+    ok = False; print('   ', e)
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'один «-» во времени на льду — 0:00, матч вносится')
+try:
+    A.build(x, dash(6), D, '2026-11-28'); ok = False
+except A.Bad:
+    ok = True
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'много «-» во времени на льду — протокол не готов, ничего не пишется')
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
