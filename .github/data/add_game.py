@@ -22,11 +22,11 @@ def flip(s):
     return ' '.join(w[1:] + w[:1]) if len(w) >= 2 else s
 
 
-def sec(t):
+def sec(t, who=''):
     try:
         a, b = t.split(':'); return int(a) * 60 + int(b)
     except ValueError:
-        raise Bad('в протоколе нет времени на льду (%r) — khl.ru ещё дописывает протокол' % t)
+        raise Bad('в протоколе нет времени на льду%s (%r) — khl.ru ещё дописывает протокол' % ((' у ' + who) if who else '', t))
 
 
 def mmss(x):
@@ -89,7 +89,7 @@ def build(h, raw, D, today):
                 raise Bad('номер %d: в протоколе %s, в RAW %s' % (n, r[0], RAW[i][1]))
             num = lambda k: int(r[c[k]] or 0)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
-                                sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=sec(r[c['ВП/И']]), hit=num('СПр'), blk=num('БлБ')))
+                                sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=sec(r[c['ВП/И']], '%s №%s' % (r[0], r[c['№']])), hit=num('СПр'), blk=num('БлБ')))
     if not 16 <= len(skaters) <= 20: raise Bad('полевых в составе %d — подозрительно' % len(skaters))
     hd = gk_t[side]['rows'][0]; c = {k: hd.index(k) for k in hd}
     goalies = []
