@@ -69,7 +69,7 @@ def build(h, raw, D, today):
     RAW, rs, re_ = const(h, 'RAW')
     byn = {r[0]: i for i, r in enumerate(RAW)}
     skaters = []
-    zero = []
+    zero = []; avgd = []
     for t in (d_t[side], f_t[side]):
         hd = t['rows'][0]; c = {k: hd.index(k) for k in hd}
         for r in t['rows'][1:]:
@@ -96,13 +96,20 @@ def build(h, raw, D, today):
                 if t in ('', '-') and all(z(k) for k in ('Ш', 'А', '+/-', 'Штр', 'БВ', 'Вбр', 'СПр', 'БлБ')):
                     zero.append(who); return 0
                 if t in ('', '-'):
-                    raise Bad('в протоколе нет времени на льду у %s (%r), но строка не пустая: %s — khl.ru ещё дописывает протокол'
-                              % (who, t, ', '.join('%s=%s' % (k, r[c[k]]) for k in c if k not in ('Игрок', '№'))))
+                    # 01.12: у Шайхлисламова 3 броска, а смен и времени нет — на сайте выпали его смены. Берём его среднее
+                    # за сезон, чтобы не портить сезонную цифру; без среднего (первый матч) — протокол не готов
+                    avg = RAW[i][8] if RAW[i][3] else ''
+                    if not avg or avg == '00:00':
+                        raise Bad('в протоколе нет времени на льду у %s (%r), а среднего за сезон нет — khl.ru ещё дописывает протокол' % (who, t))
+                    zero.append(who); avgd.append('%s: в протоколе нет времени на льду, но строка заполнена — записано его среднее %s' % (who, avg))
+                    return sec(avg)
                 return sec(t, who)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
                                 sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=toi_of(r, c), hit=num('СПр'), blk=num('БлБ')))
     if len(zero) > 2: raise Bad('нет времени на льду у %d игроков (%s) — khl.ru ещё дописывает протокол' % (len(zero), ', '.join(zero)))
-    for w in zero: notes.append('%s: в протоколе «-» вместо времени на льду и пустая строка — на лёд не выходил, записан 0:00' % w)
+    for w in zero:
+        if not any(q.startswith(w + ':') for q in avgd): notes.append('%s: в протоколе «-» вместо времени на льду и пустая строка — на лёд не выходил, записан 0:00' % w)
+    notes.extend(avgd)
     if not 16 <= len(skaters) <= 20: raise Bad('полевых в составе %d — подозрительно' % len(skaters))
     hd = gk_t[side]['rows'][0]; c = {k: hd.index(k) for k in hd}
     goalies = []
