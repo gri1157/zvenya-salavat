@@ -23,7 +23,10 @@ def flip(s):
 
 
 def sec(t):
-    a, b = t.split(':'); return int(a) * 60 + int(b)
+    try:
+        a, b = t.split(':'); return int(a) * 60 + int(b)
+    except ValueError:
+        raise Bad('в протоколе нет времени на льду (%r) — khl.ru ещё дописывает протокол' % t)
 
 
 def mmss(x):
