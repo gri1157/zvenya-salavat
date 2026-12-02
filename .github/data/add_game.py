@@ -95,6 +95,9 @@ def build(h, raw, D, today):
                 z = lambda k: (r[c[k]] or '').strip() in ('', '-', '0')
                 if t in ('', '-') and all(z(k) for k in ('Ш', 'А', '+/-', 'Штр', 'БВ', 'Вбр', 'СПр', 'БлБ')):
                     zero.append(who); return 0
+                if t in ('', '-'):
+                    raise Bad('в протоколе нет времени на льду у %s (%r), но строка не пустая: %s — khl.ru ещё дописывает протокол'
+                              % (who, t, ', '.join('%s=%s' % (k, r[c[k]]) for k in c if k not in ('Игрок', '№'))))
                 return sec(t, who)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
                                 sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=toi_of(r, c), hit=num('СПр'), blk=num('БлБ')))
