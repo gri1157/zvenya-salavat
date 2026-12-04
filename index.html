@@ -1097,7 +1097,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.122";
+const APP_VERSION="1.115.123";
 const UPDATED={n:6,date:"2 декабря 2026",table:"3 декабря",after:"матча с Ак Барс (1 декабря, 2:0)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2606,6 +2606,55 @@ function salOf(x){if(x.sal){const s=SALS[x.name];return s?s[0]:null}const sn=nor
 const ageOf=x=>x.sal&&AGE[x.name]?AGE[x.name]:null;
 // цена очка, млн ₽: зарплата за сыгранные игроком матчи (зарплата ÷ 68 × матчи) ÷ очки
 const cppOf=(s,x)=>s&&x&&x.gp&&x.pts?s/SEASON_N*x.gp/x.pts:null;
+// ===== «Стоит своих денег?» (генменеджер и агент)
+// Вклад игрока (0–1): место среди полевых своей позиции лиги (от 8 матчей) по очкам за матч — 40%, времени на льду — 30%,
+// очкам за 60 минут — 15%, плюс-минусу за матч — 15%. «По игре» — сколько он получал бы в «Салавате»: известный фонд зарплат
+// клуба делится по вкладу, а крутизна шкалы (во сколько раз лучший дороже) подобрана по самим зарплатам «Салавата».
+// Шкала лиги не берётся: в прессе только топ-50 зарплат, без дешёвых игроков она завышает всех.
+let WORTH=null;const WV={};
+function worthVal(x){if(WV[x.key]!=null)return WV[x.key];const pool=poolOf(x.pos);if(!pool.length||!x.gp)return null;
+  const g={ppg:y=>y.pts/y.gp,toi:y=>y.toi,p60:y=>y.p60,pmg:y=>y.pmg},pr=k=>{const f=g[k],v=f(x);return pool.filter(y=>f(y)<v).length/Math.max(1,pool.length-1)};
+  return WV[x.key]=.4*pr("ppg")+.3*pr("toi")+.15*pr("p60")+.15*pr("pmg")}
+function worthK(){if(WORTH)return WORTH;const S=leagueDB().filter(x=>x.sal&&x.gp>=8&&SALS[x.name]).map(x=>({x,s:SALS[x.name][0],v:worthVal(x)})).filter(o=>o.v!=null);
+  let b=2.5,r2=null;if(S.length>=6){const n=S.length,mx=S.reduce((s,o)=>s+o.v,0)/n,my=S.reduce((s,o)=>s+Math.log(o.s),0)/n,vx=S.reduce((s,o)=>s+(o.v-mx)**2,0);
+    if(vx>0){b=S.reduce((s,o)=>s+(o.v-mx)*(Math.log(o.s)-my),0)/vx;const a=my-b*mx,ss=S.reduce((s,o)=>s+(Math.log(o.s)-a-b*o.v)**2,0),st=S.reduce((s,o)=>s+(Math.log(o.s)-my)**2,0);r2=st?1-ss/st:null}}
+  b=clamp(b,1,4);const k=S.reduce((s,o)=>s+o.s,0)/Math.max(1e-9,S.reduce((s,o)=>s+Math.exp(b*o.v),0));return WORTH={b,k,n:S.length,r2,S}}
+const fairOf=x=>{const v=worthVal(x);if(v==null)return null;const W=worthK();return W.k*Math.exp(W.b*v)};
+const worthCls=(s,f)=>{const r=s/f;return r<=.8?["g","стоит больше"]:r>=1.25?["w","переплата"]:["m","по игре"]};
+const mlnF=v=>v==null?"—":v>=10?Math.round(v)+" млн":v>=1?f1(v)+" млн":Math.round(v*1000)+" тыс.";
+function worthPrices(s,x){const per=s/SEASON_N*x.gp,h=x.gp*x.toi/3600;
+  return [["Очко",x.pts?per/x.pts:null],["Гол",x.g?per/x.g:null],["Матч",s/SEASON_N],["60 минут на льду",h?per/h:null],["Бросок в створ",x.sog?per/x.sog:null]]}
+function worthText(s,f){const d=s-f,p=Math.round(Math.abs(d)/f*100);const [c]=worthCls(s,f);
+  return c==="g"?`Получает на ${Math.round(-d)} млн (${p}%) меньше, чем стоит его игра.`:c==="w"?`Получает на ${Math.round(d)} млн (${p}%) больше, чем стоит его игра.`:`Зарплата соответствует игре: разница ${d>=0?"+":"−"}${Math.round(Math.abs(d))} млн (${p}%).`}
+function worthPanel(x){const f=fairOf(x);if(f==null)return "";const W=worthK(),sal=salOf(x),fair=Math.round(f);
+  const own=!!x.sal,cls=sal?(own?worthCls(sal,f):(c=>[c[0]==="g"?"m":c[0]==="w"?"m":"m",c[0]==="g"?"дешевле шкалы «Салавата»":c[0]==="w"?"дороже шкалы «Салавата»":"как в «Салавате»"])(worthCls(sal,f))):null,low=x.gp<8;
+  const near=similar(x,30,false),pick=[...near.slice(0,4)];near.filter(o=>salOf(o.x)&&!pick.includes(o)).slice(0,3).forEach(o=>pick.push(o));
+  const simR=pick.map(({x:y,sim})=>{const s=salOf(y),fy=fairOf(y);return `<div class="lf gmc"><span class="t"><button class="nm" data-agopen="${esc(y.key)}">${esc(y.name)}</button><span> · ${esc(y.team)}</span></span><b>${s?s+" млн":fy!=null?"≈"+Math.round(fy):"—"}</b><small>${sim}% похож · ${y.gp} м · ${y.g}+${y.a} · ${mmss(y.toi)} на льду · ${s?`зарплата из прессы${fy!=null?`, по игре ≈${Math.round(fy)} млн`:""}`:"зарплата неизвестна, справа — оценка по игре"}</small></div>`}).join("");
+  const mk=similar(x,15,false).map(o=>salOf(o.x)).filter(Boolean).sort((a,b)=>a-b),med=mk.length?mk[Math.floor(mk.length/2)]:null;
+  const pr=sal?worthPrices(sal,x):[];
+  return `<div class="panel"><div class="sec-head"><h2>Стоит своих денег?</h2><span class="eyebrow">по всем цифрам сезона</span></div>
+   <div class="grid3">
+    <div class="tile"><span>Зарплата</span><b>${sal?sal+" млн":"—"}</b><small>${sal?"за сезон, по данным прессы":"нет в открытых данных"}</small></div>
+    <div class="tile"><span>Стоит по игре</span><b>≈${fair} млн</b><small>столько получал бы в «Салавате»</small></div>
+    ${sal?`<div class="tile"><span>Разница</span><b class="${own&&cls[0]==="g"?"good":own&&cls[0]==="w"?"bad":""}">${sal-fair>=0?"+":"−"}${Math.abs(sal-fair)} млн</b><small>${flagT(cls[0],cls[1])}</small></div>`:`<div class="tile"><span>Вклад в игру</span><b>${Math.round(worthVal(x)*100)} из 100</b><small>место среди ${posPl(x.pos)} лиги</small></div>`}
+   </div>
+   ${sal?`<p class="note"><b>${own?worthText(sal,f):`В «${esc(x.team)}» получает ${sal} млн; в «Салавате» такая игра стоила бы ≈${fair} млн.`}</b>${low?" Матчей мало (меньше 8) — оценка неточная.":""}</p>`:`<p class="note">Зарплата игрока не публиковалась. Оценка — сколько стоила бы такая игра в «Салавате».${low?" Матчей мало (меньше 8) — оценка неточная.":""}</p>`}
+   ${pr.length?`<h3>Сколько стоит</h3><div class="links">${pr.map(([l,v])=>`<div class="link"><span>${l}</span><b>${mlnF(v)}</b></div>`).join("")}</div><p class="legend">Зарплата за сыгранные матчи (зарплата ÷ ${SEASON_N} × матчи), делённая на очки, голы, часы на льду и броски.</p>`:""}
+   <h3>Похожие по игре в лиге</h3><div>${simR}</div>
+   <p class="note">${mk.length?`У ${mk.length} из 15 самых похожих зарплата известна: от ${mk[0]} до ${mk[mk.length-1]} млн, в середине ${med} млн.`:"У 15 самых похожих зарплаты в прессе не публиковались."} Похожесть — по очкам и броскам за 60 минут, времени на льду, плюс-минусу и штрафу.</p>
+   <p class="legend">Как считается: вклад — место игрока среди ${posPl(x.pos)} лиги (от 8 матчей) по очкам за матч (40%), времени на льду (30%), очкам за 60 минут (15%) и плюс-минусу (15%). Известный фонд зарплат «Салавата» (${W.n} полевых от 8 матчей) делится по вкладу; во сколько раз лучший дороже, подобрано по самим зарплатам клуба${W.r2!=null?` (точность подбора ${Math.round(W.r2*100)}%)`:""}. «Стоит больше» — зарплата ниже оценки на 20% и больше, «переплата» — выше на 25% и больше. Оценка не учитывает возраст, паспорт, бонусы и рынок свободных агентов; зарплаты в КХЛ официально не публикуются.</p></div>`}
+// для генменеджера: таблица по игрокам «Салавата» с известной зарплатой
+function worthGM(){const DB=leagueDB(),rows=Object.entries(SALS).map(([n,v])=>({n,s:v[0],x:DB.find(y=>y.sal&&y.name===n)})).filter(o=>o.x&&o.x.gp>=1).map(o=>({...o,f:fairOf(o.x)})).filter(o=>o.f!=null).sort((a,b)=>(a.s-a.f)-(b.s-b.f));
+  if(!rows.length)return "";const tS=rows.reduce((s,o)=>s+o.s,0),ok8=rows.filter(o=>o.x.gp>=8),under=ok8.filter(o=>worthCls(o.s,o.f)[0]==="g"),over=ok8.filter(o=>worthCls(o.s,o.f)[0]==="w").reverse();
+  const tr=rows.map(o=>{const [c,l]=worthCls(o.s,o.f),d=Math.round(o.s-o.f);return `<tr><td class="l nmc"><button class="nm" data-agopen="${esc(US+"|"+o.n)}">${esc(SUR(o.n))}</button><br><small>${o.x.gp} ${pl(o.x.gp,MATCH)} · ${o.x.g}+${o.x.a} · ${mmss(o.x.toi)}${o.x.gp<8?" · мало матчей":""}</small></td><td>${o.s}</td><td>≈${Math.round(o.f)}</td><td class="${c==="g"?"good":c==="w"?"bad":""}">${d>=0?"+":"−"}${Math.abs(d)}<br><small>${d>=0?"+":"−"}${Math.round(Math.abs(o.s-o.f)/o.f*100)}%</small></td><td>${flagT(c,l)}</td></tr>`}).join("");
+  return `<h3 class="jumpt" id="gm-worth">Стоит своих денег?</h3>
+   <div class="grid3">
+    <div class="tile"><span>Стоят больше, чем получают</span><b>${under.length}</b><small>${under.slice(0,3).map(o=>`${esc(SUR(o.n))} ${Math.round(o.s)}→≈${Math.round(o.f)}`).join(", ")||"нет"}</small></div>
+    <div class="tile"><span>Переплата</span><b>${over.length}</b><small>${over.slice(0,3).map(o=>`${esc(SUR(o.n))} ${Math.round(o.s)}→≈${Math.round(o.f)}`).join(", ")||"нет"}</small></div>
+    <div class="tile"><span>Полевых в расчёте</span><b>${rows.length}</b><small>их зарплаты — ${tS} млн; в плитках слева — от 8 матчей; вратари не оцениваются: в базе лиги их нет</small></div>
+   </div>
+   <div class="tablewrap"><table class="tight"><thead><tr><th class="l">Игрок</th><th>Зарплата</th><th>По игре</th><th>Разница</th><th>Итог</th></tr></thead><tbody>${tr}</tbody></table></div>
+   <p class="note">«По игре» — сколько игрок получал бы при той же сумме зарплат, если делить её по вкладу в игру: место среди защитников или нападающих лиги по очкам за матч, времени на льду, очкам за 60 минут и плюс-минусу. Сверху — кто стоит больше, чем получает, снизу — переплата, млн ₽ за сезон. Нажми на фамилию — в агенте будут похожие игроки лиги и их зарплаты.</p>`}
 const yrs=n=>`${n} ${pl(n,["год","года","лет"])}`,
   bioOf=n=>{const a=AGE[n];return a?[a[0]?yrs(a[0]):"",a[1]?a[1]+" см":"",a[2]?a[2]+" кг":""].filter(Boolean).join(" · "):""},
   htOf=n=>AGE[n]&&AGE[n][1]?AGE[n][1]:"—",wtOf=n=>AGE[n]&&AGE[n][2]?AGE[n][2]:"—",
@@ -2900,7 +2949,7 @@ function renderGM(){
   const ct=TEAMS.filter(t=>t[1]===conf).map(t=>S.by[t[0]]).sort((a,b)=>b.pts-a.pts);
   const cTab=ct.map((r,i)=>`<tr class="${[r.t.name===US?"win":"",i===7?"cut":""].join(" ").trim()}"><td>${i+1}</td><td class="l nmc">${esc(r.t.name)}${r.t.vs?`<br><small>${r.t.vs} ${pl(r.t.vs,MATCH)} с нами</small>`:""}</td><td>${r.t.pts}<small>/${r.t.gp}</small></td><td><b>${Math.round(r.pts)}</b></td><td>${pct(r.po)}</td></tr>`).join("");
   const remN=SEASON_N-me.t.gp,need=Math.max(0,S.cut.med-me.t.pts),needP=remN?need/(2*remN):0,nowP=me.t.gp?me.t.pts/(2*me.t.gp):0;
-  const toc=[["gm-weak","Где тонко"],["gm-farm","Фарм"],["gm-sal","Зарплаты"],["gm-tw","Время и деньги"],["gm-age","Возраст"],["gm-gk","Вратари лиги"],["gm-buy","Кем усилить"],["gm-fc","Прогноз"],["gm-cal","Календарь"]].map(([k,l])=>`<button class="chip" data-jump="${k}">${l}</button>`).join("");
+  const toc=[["gm-weak","Где тонко"],["gm-farm","Фарм"],["gm-sal","Зарплаты"],["gm-worth","Стоит денег?"],["gm-tw","Время и деньги"],["gm-age","Возраст"],["gm-gk","Вратари лиги"],["gm-buy","Кем усилить"],["gm-fc","Прогноз"],["gm-cal","Календарь"]].map(([k,l])=>`<button class="chip" data-jump="${k}">${l}</button>`).join("");
   el.innerHTML=`
   <p class="note">Сверки данных: ${chOk} из ${CH.length} пройдено. Подробно на вкладке <a href="#method">«Как считается»</a>.</p>
   <div class="actions no-print"><button class="btn" type="button" data-regopen="1">Регламент КХЛ: поиск</button></div>
@@ -2923,6 +2972,7 @@ function renderGM(){
    <div class="tablewrap"><table class="tight"><thead><tr><th class="l">Игрок</th><th>Млн</th><th>Очки</th><th>Цена очка, млн</th></tr></thead><tbody>${salT}</tbody></table></div>
    <div class="actions no-print"><button class="btn" type="button" data-regopen="1">Регламент КХЛ: поиск</button></div>
    <p class="note">Зарплата за сезон без бонусов, данные Спорт-Экспресса в июле. Цена очка — сколько зарплаты пришлось на одно очко в сыгранных игроком матчах: зарплата ÷ 68 × матчи ÷ очки. Меньше — выгоднее; считаем от 5 матчей, у вратарей вместо очков % отражённых. «Выгодно» и «дорого» — сравнение с серединой команды (${f1(cppMed)} млн). Зарплаты Маджо, Загребина, Жаровского, Кузнецова и ещё части игроков в прессе не называли. Потолок и минимум: регламент КХЛ на 2026/27.</p>
+   ${worthGM()}
    <h3 class="jumpt" id="gm-tw">Кто тянет время на льду ${T("tw","?")}</h3>
    <div class="twleg"><span><i class="t"></i>доля времени на льду</span><span><i class="s"></i>доля зарплаты</span><span>справа — разница, п.п.</span></div>
    <div>${twRows}</div>
@@ -3094,7 +3144,7 @@ function agSignals(x){if(!x.sal)return[];const p=P[x.id],a=AHS[p.id],out=[];cons
   const li=STATE.LU.model.lines.findIndex(l=>[l.lw,l.c,l.rw].includes(p)),pi=STATE.LU.model.pairs.findIndex(d=>[d.ld,d.rd].includes(p));
   if(li>=0)out.push([li<2?"g":"m",`в модели ${li+1}-е звено`]);else if(pi>=0)out.push([pi<2?"g":"m",`в модели ${pi+1}-я пара`]);else if(!INJ[p.name])out.push(["w","в модели вне состава"]);
   return out}
-function agText(x){const pool=poolOf(x.pos);return `${x.name} · ${x.team} · ${posName(x.pos)}${ageOf(x)&&ageOf(x)[0]?`, ${yrs(ageOf(x)[0])}`:""}\nЗарплата: ${salOf(x)?`${salOf(x)} млн за сезон без бонусов (данные прессы, июль 2026)`:"нет в открытых данных"}\n${x.gp} ${pl(x.gp,MATCH)}, ${x.g}+${x.a}=${x.pts}, ${x.pm>0?"+":""}${x.pm}, ${mmss(x.toi)} на льду\nОчки за 60 минут: ${f2(x.p60)} (лучше, чем ${pctRank(pool,x,"p60")}% ${posPl(x.pos)} лиги)\nБроски за 60 минут: ${f1(x.s60)} (лучше, чем ${pctRank(pool,x,"s60")}%)\nВремя на льду: лучше, чем ${pctRank(pool,x,"toi")}%\nДанные Allhockey и Sports.ru на ${UPDATED.date}`}
+function agText(x){const pool=poolOf(x.pos);return `${x.name} · ${x.team} · ${posName(x.pos)}${ageOf(x)&&ageOf(x)[0]?`, ${yrs(ageOf(x)[0])}`:""}\nЗарплата: ${salOf(x)?`${salOf(x)} млн за сезон без бонусов (данные прессы, июль 2026)`:"нет в открытых данных"}\n${fairOf(x)!=null?`Стоит по игре: ≈${Math.round(fairOf(x))} млн (оценка приложения по шкале «Салавата»)\n`:""}${x.gp} ${pl(x.gp,MATCH)}, ${x.g}+${x.a}=${x.pts}, ${x.pm>0?"+":""}${x.pm}, ${mmss(x.toi)} на льду\nОчки за 60 минут: ${f2(x.p60)} (лучше, чем ${pctRank(pool,x,"p60")}% ${posPl(x.pos)} лиги)\nБроски за 60 минут: ${f1(x.s60)} (лучше, чем ${pctRank(pool,x,"s60")}%)\nВремя на льду: лучше, чем ${pctRank(pool,x,"toi")}%\nДанные Allhockey и Sports.ru на ${UPDATED.date}`}
 function renderAgent(){
   const el=document.getElementById("agBody");if(!el||!STATE.LU)return;const DB=leagueDB();
   const x=DB.find(y=>y.key===agSel)||DB.find(y=>y.sal&&y.name==="Шелдон Ремпал")||DB[0];agSel=x.key;const pool=poolOf(x.pos);
@@ -3124,6 +3174,7 @@ function renderAgent(){
    <div class="actions no-print"><button class="btn${watched?"":" pri"}" data-watch="${esc(x.key)}">${watched?"Убрать из моих":"Следить за игроком"}</button><button class="btn" data-agexp="png">Картинка</button><button class="btn" data-agexp="pdf">PDF для клуба</button><button class="btn" data-agcopy="1">Скопировать текстом</button><button class="btn" type="button" data-regopen="1">Регламент КХЛ: поиск</button></div>
    <div id="agOut" class="no-print"></div>
   </div>
+  ${worthPanel(x)}
   <div class="panel"><div class="sec-head"><h2>Место среди ${posPl(x.pos)} лиги</h2><span class="eyebrow">${pool.length} игроков, от 8 матчей</span></div><div>${bars}</div>
    <p class="note">Процент: скольких ${posPl(x.pos)} лиги игрок обходит по этой цифре. 50% — середина, 90% — среди лучших.</p></div>
   ${lgBack(x,pool)}
