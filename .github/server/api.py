@@ -538,6 +538,13 @@ def final_whistle(d, g, us, them, suffix, scorers, glist=""):
     """Матч окончен: итог всем (со списком шайб — кто забил и кто отдал), предварительные очки участникам,
     голосование за лучшего игрока."""
     line = score_line(g, us, them) + (f" ({suffix})" if suffix else "")
+    if suffix == "Б":
+        try:
+            so = so_winner(d, g, [], us > them)
+            if so:
+                line += f"\n🎯 Победный буллит: {so['who']}"
+        except Exception as e:
+            print("победный буллит:", e, file=sys.stderr)
     mood = "Победа «Салавата»! 🎉" if us > them else "Поражение. Играем дальше."
     names = load("names")
     scored = []
@@ -1384,17 +1391,64 @@ def live_pens(raw, ours):
     return out[-40:]
 
 
-def live_set(d, g, now, us, them, period, feed, pens=None, st=None):
-    """Состояние для /api/public/live: счёт, период, все голы с передачами и удаления — лента трансляции в приложении."""
+def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None):
+    """Состояние для /api/public/live: счёт, период, все голы с передачами и удаления — лента трансляции в приложении.
+    x — как закончился матч: «Б» (буллиты), «ОТ» (овертайм) или "" (основное время)."""
     if pens is None:
         pens = LIVE.get("pens", []) if LIVE.get("d") == d else []
     st = st if st is not None else load("sent").get(d + "live", {})
     ast = st.get("ast", {})
     goals = [dict(f, a=ast.get(f"{f['t']}|{f['who']}", [])) for f in feed[-30:]]
     LIVE.clear()
-    LIVE.update(on=True, d=d, o=g["o"], home=bool(g.get("home")), us=us, them=them, period=period,
+    if x is None:
+        x = "Б" if period == 5 else "ОТ" if period == 4 else ""
+    LIVE.update(on=True, d=d, o=g["o"], home=bool(g.get("home")), us=us, them=them, period=period, x=x,
                 goals=goals, pens=pens, kickoff=int(g["kickoff"]),
                 fin=bool(st.get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
+    if LIVE["fin"] and x == "Б":
+        LIVE["so"] = load("finals").get(d, {}).get("so") or so_winner(d, g, goals, us > them)
+    if LIVE["fin"]:  # итог закрепляем: приложение показывает его, пока «Сборщик матча» не внесёт матч
+        keep = {k: v for k, v in LIVE.items() if k not in ("on", "ts")}
+        with LOCK:
+            fins = load("finals")
+            if {k: v for k, v in fins.get(d, {}).items() if k != "ts"} != keep:
+                fins[d] = dict(keep, ts=int(now))
+                save("finals")
+
+
+def so_winner(d, g, goals, won):
+    """Автор победного буллита. Трансляции пишут его голом на 65:00 («Гол! (3:2) Шайбу забросил Маджо М.»):
+    берём из ленты, иначе со Спорт Mail, иначе с Sports.ru. Не нашли — None, попробуем при следующем опросе."""
+    cands = [f["who"] for f in goals if f.get("t", 0) >= 3900]
+    if not cands:
+        try:
+            cands = [w for t, w, _ in sm_goals(d) if t >= 3900]
+        except Exception as e:
+            print("победный буллит (Спорт Mail):", e, file=sys.stderr)
+    if not cands:
+        try:
+            mid = sr_match_id(d, g["o"])
+            cands = [w for t, w, _ in parse_goals(fetch(f"{SR}/hockey/match/{mid}/")) if t >= 3900] if mid else []
+        except Exception as e:
+            print("победный буллит (Sports.ru):", e, file=sys.stderr)
+    if not cands:
+        return None
+    who = cands[-1]
+    return {"who": who, "mine": bool(won)}
+
+
+PIN_H = 48  # сколько часов после начала матча держать закреплённый итог
+
+
+def live_pinned(now):
+    """Закреплённый итог последнего матча (счёт, буллиты/овертайм, голы) — до 48 часов после начала."""
+    fins = load("finals")
+    d = max((k for k, f in fins.items() if now - f.get("kickoff", 0) < PIN_H * 3600), default=None)
+    LIVE.clear()
+    if d:
+        LIVE.update(fins[d], on=True, fin=True, kept=True)
+    else:
+        LIVE["on"] = False
 
 
 SM = "https://sportmail.ru"
@@ -1472,9 +1526,10 @@ def sr_assists(d, g, t, who):
 def live_tick(now):
     d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
     g = calendar().get(d)
-    if not (g and g["kickoff"] - 300 <= now <= g["kickoff"] + 4 * 3600):
-        LIVE.clear()
-        LIVE["on"] = False
+    # после матча следим ещё до 12 часов, пока итог не закреплён (например, сервер перезапустили после финальной сирены)
+    end = g["kickoff"] + (4 if not g or d in load("finals") else 12) * 3600 if g else 0
+    if not (g and g["kickoff"] - 300 <= now <= end):
+        live_pinned(now)
         return False
     sent = load("sent")
     st = sent.get(d + "live")
@@ -1600,9 +1655,12 @@ def live_tick(now):
             if not late and us != them:
                 suffix = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
                 final_whistle(d, g, us, them, suffix, [r[2] for r in rows if r[3]], goals_list(d, g, st, rows))
+        fx = None
+        if stt.get("code") == "finished":
+            fx = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
         live_set(d, g, now, us, them, se["period"],
                  [{"t": r[1], "who": r[2], "mine": r[3], "us": r[4], "them": r[5]} for r in rows],
-                 pens=live_pens(se.get("pens", []), ours), st=st)
+                 pens=live_pens(se.get("pens", []), ours), st=st, x=fx)
     elif not se and st["src"] != "se" and now > g["kickoff"] + 600:
         st["src"] = "sr"  # «Спорт-Экспресс» не отвечает с начала матча — голы берём со Sports.ru
     with LOCK:
