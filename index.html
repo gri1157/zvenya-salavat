@@ -1059,7 +1059,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.117";
+const APP_VERSION="1.115.118";
 const UPDATED={n:6,date:"2 декабря 2026",table:"3 декабря",after:"матча с Ак Барс (1 декабря, 2:0)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1442,7 +1442,7 @@ function renderBoard(){
   {const sel=document.getElementById("boardSel");const o=b=>`<option value="${b.id}"${board===b.id?" selected":""}>${esc(b.label)}</option>`;
    const coachLbl=c=>{const g=GAMES.find(x=>x.d===c.date);return g?`${dLong(c.date)} · ${g.h?"":"в гостях, "}${g.o} ${g.gf}:${g.ga}${g.x?" "+g.x:""}`:c.label};
    const own=boards().filter(b=>b.id==="mine"||b.id==="shared");const ppl=boards().find(b=>b.id==="people");
-   sel.innerHTML=o({id:"model",label:L?"Вероятный состав на ближайший матч":"Модель"})+`<optgroup label="Составы Козлова по матчам">${COACH.map(c=>o({id:c.id,label:coachLbl(c)})).join("")}</optgroup>`+(ppl?`<optgroup label="Болельщики">${o({id:"people",label:`Народный состав · ${VOTES.length} ${pl(VOTES.length,VOTEW)}`})}</optgroup>`:"")+(own.length?`<optgroup label="Мои">${own.map(o).join("")}</optgroup>`:"");
+   sel.innerHTML=o({id:"model",label:L?"Вероятный состав":"Модель"})+`<optgroup label="Составы Козлова по матчам">${COACH.map(c=>o({id:c.id,label:coachLbl(c)})).join("")}</optgroup>`+(ppl?`<optgroup label="Болельщики">${o({id:"people",label:`Народный состав · ${VOTES.length} ${pl(VOTES.length,VOTEW)}`})}</optgroup>`:"")+(own.length?`<optgroup label="Мои">${own.map(o).join("")}</optgroup>`:"");
    sel.value=board}
   document.getElementById("boardNote").textContent=board==="model"?(L?"Вероятный состав: так, скорее всего, выйдет команда. Приложение собрало пятёрки из здоровых игроков по их статистике, настоящий состав Козлов объявляет перед игрой. Можно выбрать состав Козлова на любой прошедший матч.":`Модель собрала состав из доступных игроков: ${mode==="stack"?"ударная первая тройка":"ровные звенья"}, ${seasonLabel()}.`):
     board==="mine"?"Мой вариант: нажми на игрока и выбери, с кем его поменять. Вариант сохраняется в этом браузере.":
@@ -1509,7 +1509,10 @@ function teamIdx(t){const k=5;const att=((t[5]+LEAGUE_G*k)/(t[2]+k))/LEAGUE_G,de
   return{name:t[0],conf:t[1],gp:t[2],gf:t[5],ga:t[6],pts:t[7],att,def,ptsPct:t[7]/(t[2]*2),rating:Math.round(clamp(50+45*Math.log(att/def),1,99))}}
 const TIDX=TEAMS.map(teamIdx).sort((a,b)=>b.rating-a.rating);
 const todayISO=(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`})();
-const nextRival=()=>RIVALS.find(r=>r.when>=todayISO)||RIVALS[RIVALS.length-1];
+// ближайший матч берём из календаря CAL: RIVALS заполняет сборщик и иногда не успевает (04.12 там не было «Амура»)
+const nextRival=()=>{const c=CAL.find(x=>x[0]>=todayISO);const r=c&&RIVALS.find(q=>q.when===c[0]&&q.name===c[2]);if(r)return r;
+  if(!c)return RIVALS.find(q=>q.when>=todayISO)||RIVALS[RIVALS.length-1];const t=TL.find(q=>q.d===c[0])||{};
+  return {name:c[2],date:dLong(c[0]),when:c[0],home:!!c[3],place:c[3]?"Уфа-Арена":(t.loc?t.loc[0]:"на выезде")}};
 let rivalName=null,rivalHome=null,useForm=true,SIM=null,VMATCH=null;
 const PLAYED={};GAMES.forEach(g=>{(PLAYED[g.o]=PLAYED[g.o]||[]).push(g)});
 // средние броски по лиге (страницы статистики команд Allhockey)
@@ -1643,7 +1646,7 @@ function renderRival(){
   const lS=LEAGUE_G*S.att*O.def*h,lO=LEAGUE_G*O.att*S.def/h;
   if(!SIM||SIM.key!==`${rivalName}|${rivalHome}|${lS.toFixed(3)}|${lO.toFixed(3)}`){SIM={key:`${rivalName}|${rivalHome}|${lS.toFixed(3)}|${lO.toFixed(3)}`,...simulate(lS,lO,20000)};VMATCH=null}
   const r=SIM.r,win=r.W+r.OTW+r.SOW,loss=r.L+r.OTL+r.SOL;
-  document.getElementById("rivalSeg").innerHTML=RIVALS.map(x=>`<button data-rv="${esc(x.name)}" data-rh="${x.home?1:0}" aria-pressed="${x.name===rivalName&&x.home===rivalHome}">${x.date} · ${esc(x.name)}</button>`).join("");
+  document.getElementById("rivalSeg").innerHTML=(RIVALS.includes(nr)?RIVALS:[...RIVALS,nr]).map(x=>`<button data-rv="${esc(x.name)}" data-rh="${x.home?1:0}" aria-pressed="${x.name===rivalName&&x.home===rivalHome}">${x.date} · ${esc(x.name)}</button>`).join("");
   const opts=TIDX.filter(x=>x.name!=="Салават Юлаев").map(x=>`<option value="${esc(x.name)}"${x.name===rivalName?" selected":""}>${esc(x.name)}</option>`).join("");
   const bar=(v,max)=>`<div class="bar"><i style="width:${clamp(v/max*100,2,100)}%"></i></div>`;
   const side=(lbl,t,rating,att,def,extra)=>`<div class="tile"><span>${lbl}</span><b>${rating}</b><small>${T("str","уровень силы из 100")}</small>${bar(rating,100)}<small>атака ×${f2(att)} · оборона ×${f2(def)}</small>${extra||""}</div>`;
