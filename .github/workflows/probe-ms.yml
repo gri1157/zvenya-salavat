@@ -1,0 +1,19 @@
+name: probe-ms
+on:
+  push:
+    branches: [probe/ms-date]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - run: |
+          for d in 2026-12-01 2026-11-29; do node .github/data/myscore.js index.html 1 --date $d --out /tmp/ms-$d.json; echo "код $?"; done
+          node .github/data/myscore.js index.html 1 --date 2026-01-01 --out /tmp/x.json || echo "код $? (ожидается 2)"
+          python3 .github/data/myscore_to_khl.py --due index.html 2026-12-01 && echo "due ок"
+          python3 .github/data/_probe.py 2026-12-01 2026-11-29
+          python3 .github/data/myscore_to_khl.py index.html /tmp/ms-2026-12-01.json 2026-12-01 /tmp/k.json && python3 -c "import json;print(json.load(open('/tmp/k.json'))['title'])"
