@@ -13,8 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - run: node .github/probe/myscore.js
+      - run: node .github/data/myscore.js index.html 3
       - name: Сохранить
         run: |
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git add -f myscore-probe*.json && git commit -qm "Проба MyScore: результат" && git push -q origin HEAD:probe/myscore
+          git add -f .github/data/myscore.json && git commit -qm "Проба MyScore: результат" && git push -q origin HEAD:probe/myscore
