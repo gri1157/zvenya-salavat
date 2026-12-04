@@ -74,4 +74,20 @@ except A.Bad as e:
     ok2 = False; print('   ', e)
 bad += not ok2; print(('ок  ' if ok2 else 'НЕТ ') + '«-» у игравшего — записано его среднее, матч вносится')
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'много «-» во времени на льду — протокол не готов, ничего не пишется')
+# запасной путь: матч по MyScore (буллиты 10.11, овертайм 26.11) даёт тот же счёт, исход, состав и голы, что протокол khl.ru
+import myscore_to_khl as M
+for D in ['2026-11-10', '2026-11-26']:
+    m = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'myscore-%s.json' % D), encoding='utf-8'))
+    og = [g for g in GAMES if g['d'] == D][0]
+    x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+    _, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+    CAL, c1, c2 = A.const(x, 'CAL')
+    if not any(c[0] == D for c in CAL): x = x[:c1] + A.jdump(sorted(CAL + [[D, '19:00', og['o'], og['h']]])) + x[c2:]
+    try:
+        out, summary, notes = A.build(x, M.convert(x, m, D), D, '2026-11-28')
+        ng = [g for g in A.const(out, 'GAMES')[0] if g['d'] == D][0]
+        ok = all(ng[k] == og[k] for k in ('gf', 'ga', 'r', 'x', 'gk')) and sorted(ng['dr']) == sorted(og['dr']) and sorted(map(tuple, ng['g'])) == sorted(map(tuple, og['g']))
+    except A.Bad as e:
+        ok = False; print('   ', e)
+    bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'MyScore → протокол %s: счёт, исход, состав и голы как у khl.ru' % D)
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
