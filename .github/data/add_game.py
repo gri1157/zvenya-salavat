@@ -69,7 +69,7 @@ def build(h, raw, D, today):
     RAW, rs, re_ = const(h, 'RAW')
     byn = {r[0]: i for i, r in enumerate(RAW)}
     skaters = []
-    zero = []; avgd = []
+    zero = []; avgd = []; avgi = []
     for t in (d_t[side], f_t[side]):
         hd = t['rows'][0]; c = {k: hd.index(k) for k in hd}
         for r in t['rows'][1:]:
@@ -101,7 +101,7 @@ def build(h, raw, D, today):
                     avg = RAW[i][8] if RAW[i][3] else ''
                     if not avg or avg == '00:00':
                         raise Bad('в протоколе нет времени на льду у %s (%r), а среднего за сезон нет — khl.ru ещё дописывает протокол' % (who, t))
-                    zero.append(who); avgd.append('%s: в протоколе нет времени на льду, но строка заполнена — записано его среднее %s' % (who, avg))
+                    zero.append(who); avgi.append(i); avgd.append('%s: в протоколе нет времени на льду, но строка заполнена — записано его среднее %s' % (who, avg))
                     return sec(avg)
                 return sec(t, who)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
@@ -263,6 +263,12 @@ def build(h, raw, D, today):
     upd = 'const UPDATED={n:%d,date:"%d %s %d",table:"%s",after:"матча с %s (%d %s, %s)"};' % (
         int(mu[1]) + 1, dd, MON[mo - 1], y, tdate or mu[2], opp, dd2, MON[mo2 - 1], sc)
     out = out[:mu.start()] + upd + out[mu.end():]
+    # игрокам без времени на льду записано их среднее — помечаем в TOI_BAD, чтобы приложение не считало его настоящим
+    if avgi and 'const TOI_BAD=' in out:
+        TB, ts, te = const(out, 'TOI_BAD')
+        if TB.get(D) != 'all':
+            TB[D] = sorted(set((TB.get(D) or []) + avgi))
+            out = out[:ts] + jdump(TB) + out[te:]
     summary = '%s %s %s %s, полевых %d, вратари: %s' % (D, 'дома' if home else 'в гостях', opp, sc, len(skaters), ', '.join('%s %d/%d' % (g['app'], g['sv'], g['sa']) for g in goalies))
     return out, summary, notes
 
