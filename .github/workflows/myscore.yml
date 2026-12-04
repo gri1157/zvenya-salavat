@@ -1,0 +1,48 @@
+name: MyScore
+
+# Без ИИ: после «Сборщика матча» и раз в день читает открытые страницы матчей «Салавата» на MyScore (как посетитель)
+# и сверяет с приложением. Расхождение счёта или авторов голов — запуск красный, бот пишет владельцу.
+on:
+  workflow_run:
+    workflows: ['Сборщик матча']
+    types: [completed]
+  schedule:
+    - cron: '40 9 * * *'   # 14:40 по Уфе
+  workflow_dispatch:
+    inputs:
+      max: { description: 'Сколько матчей собрать за раз', required: false, default: '6' }
+
+permissions:
+  contents: write
+
+concurrency: { group: league, cancel-in-progress: false }
+
+jobs:
+  myscore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Браузер
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Матчи с MyScore
+        run: node .github/data/myscore.js index.html "${{ inputs.max || '6' }}"
+      - name: Сверка с приложением
+        id: check
+        continue-on-error: true
+        run: python3 .github/data/myscore_check.py index.html --msi
+      - name: Сохранить
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add .github/data/myscore.json .github/data/myscore-check.json index.html
+          if git diff --cached --quiet; then echo "без изменений"; else
+            git commit -qm "MyScore: матчи и сверка $(date -u +%F)"
+            for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
+          fi
+      - name: Итог сверки
+        if: steps.check.outcome == 'failure'
+        run: echo "Счёт или авторы голов в приложении не совпадают с MyScore — см. шаг «Сверка с приложением»" && exit 1
