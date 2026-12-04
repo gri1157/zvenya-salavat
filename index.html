@@ -1106,7 +1106,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.129";
+const APP_VERSION="1.115.130";
 const UPDATED={n:6,date:"2 декабря 2026",table:"3 декабря",after:"матча с Ак Барс (1 декабря, 2:0)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2461,15 +2461,9 @@ function renderSched(){
    <div class="panel"><div>${calRows||`<p class="note">Ближайших матчей в календаре нет.</p>`}</div></div>
    <p class="note">Время уфимское. Отдых: полных дней без матча перед игрой. Км: перелёт по прямой из города предыдущего матча. Вратарь: играет основной, пока не случится второй матч за два дня, третий за четыре дня или 4 матча подряд против соперника не сильнее нас (после 6 подряд в любом случае).</p>
   </div>
-  <div class="grid2">
    <div class="panel"><h2>Вратари сезона</h2><div class="links">${gsum}</div><p class="note">По протоколам Allhockey, % отражённых без бросков в пустые ворота.</p></div>
-   <div class="panel"><h2>Возвращение после травм</h2><div class="trk">${inj.map(o=>`<div class="trk-row"><span>${esc(o.n)} <small>${esc(o.s[0])}</small></span><b>${o.d?dShort(o.d):"—"}</b><small>${o.g?`первый возможный матч ${dShort(o.g.d)}, ${esc(o.g.o)} · `:""}${esc(o.note)}</small></div>`).join("")||`<p class="note">Травмированных нет.</p>`}</div><p class="note">Ориентиры из слов Козлова и новостей, это не официальные сроки. В плане на матч игрок появляется в составе, когда его ориентир наступил.</p></div>
-  </div>
   <div class="sec"><div class="sec-head"><h2>Журнал вратарей</h2><span class="eyebrow">последние 10 матчей</span></div>
-   <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th class="l">Соперник</th><th>Счёт</th><th class="l">Вратарь: отражено из бросков</th><th>%</th></tr></thead><tbody>${glog}</tbody></table></div></div>
-  <div class="sec"><div class="sec-head"><h2>Нагрузка за 7 дней</h2><span class="eyebrow">до матча ${dShort(ref)}</span></div>
-   <div class="tablewrap"><table><thead><tr><th class="l">Игрок</th><th>Матчей</th><th>Минут</th><th>ИВ 3 матча</th><th>ИВ сезона</th></tr></thead><tbody>${loadRows||`<tr><td class="l" colspan="5">За последние 7 дней матчей не было</td></tr>`}</tbody></table></div>
-   <p class="note">Время на льду по протоколам Allhockey. Красным отмечены те, кто последние три матча играет заметно больше обычного.</p></div>`;
+   <div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th class="l">Соперник</th><th>Счёт</th><th class="l">Вратарь: отражено из бросков</th><th>%</th></tr></thead><tbody>${glog}</tbody></table></div></div>`;
 }
 // ----- время на льду и броски
 // ===== Разбор матча: все сработавшие выводы по официальным цифрам (протоколы khl.ru, Allhockey, KHL-скорость).

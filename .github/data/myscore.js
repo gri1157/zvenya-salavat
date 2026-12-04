@@ -51,8 +51,13 @@ async function readMatch(p, id) {
 
 (async () => {
   const src = process.argv[2] || 'index.html', max = +(process.argv[3] || 6);
-  const games = gamesOf(fs.readFileSync(src, 'utf8'));
-  const db = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
+  // --date ГГГГ-ММ-ДД --out файл: один матч из календаря CAL, которого ещё нет в GAMES (запас для «Сборщика матча»)
+  const oi = process.argv.indexOf('--date'), one = oi > 0 ? process.argv[oi + 1] : null, out1 = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : null;
+  const html = fs.readFileSync(src, 'utf8');
+  let games = gamesOf(html);
+  if (one) { const ci = html.indexOf('const CAL='), ce = html.indexOf('\n', ci); const c = JSON.parse(html.slice(ci + 10, ce).replace(/;\s*$/, '')).find(x => x[0] === one);
+    if (!c) { console.log(one + ': нет в календаре'); process.exit(2) } games = [{ d: one, o: c[2], h: c[3] }] }
+  const db = one ? {} : fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
   const b = await chromium.launch();
   const p = await (await b.newContext({ locale: 'ru-RU', timezoneId: 'Europe/Moscow' })).newPage();
   let list = [];
@@ -67,7 +72,7 @@ async function readMatch(p, id) {
     }
     list = await p.$$eval('[id^="g_4_"]', es => es.map(e => ({ id: e.id.slice(4), dm: ((e.querySelector('[class*="event__time"],[class*="dateContent"]') || {}).innerText || '').trim().slice(0, 6),
       home: ((e.querySelector('[class*="event__homeParticipant"]') || {}).innerText || '').trim(), away: ((e.querySelector('[class*="event__awayParticipant"]') || {}).innerText || '').trim() })));
-  } catch (e) { console.log('MyScore не открылся:', String(e).slice(0, 200)); await b.close(); return }
+  } catch (e) { console.log('MyScore не открылся:', String(e).slice(0, 200)); await b.close(); if (one) process.exit(3); return }
   // список идёт от новых к старым и после «Показать больше» захватывает прошлые сезоны с теми же датами: берём первое совпадение,
   // и только если соперник тот же, что в приложении
   const opp4 = s => s.toLowerCase().replace(/ё/g, 'е').replace(/[^а-яa-z]/g, '').slice(0, 4);
@@ -83,5 +88,6 @@ async function readMatch(p, id) {
     } catch (e) { console.log(g.d + ': ошибка ' + String(e).slice(0, 160)) }
   }
   await b.close();
+  if (one) { if (!db[one]) { console.log(one + ': MyScore не отдал матч'); process.exit(3) } fs.writeFileSync(out1 || 'myscore-' + one + '.json', JSON.stringify(db[one])); return }
   fs.writeFileSync(FILE, JSON.stringify(Object.fromEntries(Object.entries(db).sort()), null, 1) + '\n');
 })().catch(e => { console.error(e); process.exit(1) });
