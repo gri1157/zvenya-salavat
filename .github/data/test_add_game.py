@@ -69,7 +69,7 @@ for tb in raw['tables']:
         hd = tb['rows'][0]; c = {q: hd.index(q) for q in hd}
         r = [r for r in tb['rows'][1:] if r[c['И']] == '1'][0]; r[c['ВП/И']] = '-'; break
 try:
-    out, summary, notes = A.build(x, raw, D, '2026-11-28'); ok2 = any('записано его среднее' in q for q in notes)
+    out, summary, notes = A.build(x, raw, D, '2026-11-28'); ok2 = any('записано его среднее' in q for q in notes) and bool(A.const(out, 'TOI_BAD')[0].get(D))
 except A.Bad as e:
     ok2 = False; print('   ', e)
 bad += not ok2; print(('ок  ' if ok2 else 'НЕТ ') + '«-» у игравшего — записано его среднее, матч вносится')
