@@ -17,4 +17,4 @@ jobs:
       - name: Сохранить
         run: |
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git add -f myscore-probe.json && git commit -qm "Проба MyScore: результат" && git push -q origin HEAD:probe/myscore
+          git add -f myscore-probe*.json && git commit -qm "Проба MyScore: результат" && git push -q origin HEAD:probe/myscore
