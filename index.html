@@ -67,6 +67,23 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .sec-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
 .note{font-size:13px;color:var(--muted);max-width:68ch;margin:0}
+.dyn-seg{margin:8px 0 4px}
+.dyn-wrap{position:relative;margin:8px 0 6px}
+.dyn-svg{width:100%;height:auto;display:block;overflow:visible;touch-action:pan-y}
+.dyn-grid{stroke:var(--line);stroke-width:1}
+.dyn-ax{font:11px var(--body);fill:var(--muted);font-variant-numeric:tabular-nums}
+.dyn-bar{fill:var(--sy)}.dyn-pos{fill:var(--good)}.dyn-neg{fill:var(--bad)}
+.dyn-zero{stroke:var(--sy);stroke-width:2;stroke-linecap:round}
+.dyn-base{stroke:var(--muted);stroke-width:1}
+.dyn-line{fill:none;stroke:var(--sy);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.dyn-dot{fill:var(--sy);stroke:var(--solid);stroke-width:2}
+.dyn-avg{stroke:var(--ink);stroke-opacity:.45;stroke-width:1.2;stroke-dasharray:4 3}
+.dyn-cross{stroke:var(--muted);stroke-width:1}
+.dyn-hit{fill:transparent;cursor:pointer;outline:none}.dyn-hit:focus-visible{fill:var(--sy-soft)}
+.dyn-key{display:flex;align-items:center;gap:6px;font:500 12px var(--body);color:var(--muted);margin-top:6px}
+.dyn-sw{width:18px;border-top:1.5px dashed var(--ink);opacity:.55}
+.dyn-info{font:600 13px/1.35 var(--body);color:var(--ink);min-height:2.7em;margin-top:4px;padding:6px 9px;border-radius:10px;background:var(--sunk)}
+.dyn-info.on{box-shadow:inset 0 0 0 1px var(--sy)}
 .note.bio{margin:3px 0 4px;color:var(--ink);font-weight:500}
 .note a,.prose a{color:var(--accent)}
 .next{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:14px}
@@ -1060,7 +1077,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.119";
+const APP_VERSION="1.115.120";
 const UPDATED={n:6,date:"2 декабря 2026",table:"3 декабря",after:"матча с Ак Барс (1 декабря, 2:0)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2036,6 +2053,97 @@ function spdBlock(p){const x=SPD[p.id];if(!x||!x.n)return"";const k=(v,l)=>`<div
   const g=GAMES.find(z=>z.d===x.maxd);
   return `<div class="sec"><h2>Скорость</h2><div class="kpis">${k(f1(x.avg),"средняя скорость, км/ч")}${k(f1(x.max),"максимальная скорость, км/ч")}${k(f1(x.kmg),"пробег за матч, км")}</div>
   <p class="legend"><span>Система слежения КХЛ, матчей: ${x.n}.</span> ${x.n>=3?`<span>Место в команде по средней скорости: ${x.ra} из ${SPD._n}, по максимальной: ${x.rm} из ${SPD._n}.</span> `:`<span>Место в команде не считается: меньше 3 матчей.</span> `}<span>Лучшая скорость показана ${dShort(x.maxd)}</span>${g?`<span>, соперник «${esc(g.o)}»</span>`:""}<span>.</span></p></div>`}
+// ===== Pro: динамика по матчам — кнопка показателя → график по матчам сезона, среднее, описание
+// t: bar — столбики от нуля, pm — столбики вверх и вниз от нуля, line — линия (шкала не от нуля)
+// dir: 1 — больше лучше, -1 — меньше лучше, 0 — без оценки; kp: данные khl.ru (системы слежения)
+const DYN_S=[
+ {k:"pts",l:"Очки",t:"bar",dir:1,fm:v=>String(v),v:c=>c.g+c.a,d:"Голы плюс передачи игрока в матче. Источник: протоколы матчей."},
+ {k:"g",l:"Голы",t:"bar",dir:1,fm:v=>String(v),v:c=>c.g,d:"Шайбы, которые забил игрок."},
+ {k:"a",l:"Передачи",t:"bar",dir:1,fm:v=>String(v),v:c=>c.a,d:"Первая и вторая передача перед голом «Салавата»."},
+ {k:"sog",l:"Броски",t:"bar",dir:1,fm:v=>String(v),v:c=>c.ah?c.ah[3]:null,d:"Броски в створ: попали в ворота или во вратаря. Мимо и заблокированные не считаются. Источник: Allhockey."},
+ {k:"pm",l:"Плюс-минус",t:"pm",dir:1,fm:v=>(v>0?"+":"")+v,v:c=>c.ah?c.ah[2]:null,d:"+1, если «Салават» забил, пока игрок был на льду, −1, если пропустил. Голы в большинстве не считаются, в меньшинстве считаются."},
+ {k:"toi",l:"Время на льду",t:"line",dir:1,fm:v=>mmss(v),v:c=>c.ah&&c.ah[1]?c.ah[1]:null,d:"Сколько игрок провёл на льду за матч, минуты:секунды. Показывает доверие тренера и роль в составе."},
+ {k:"pp",l:"Большинство",t:"line",dir:0,kp:1,fm:v=>mmss(v),v:c=>c.kp?c.kp[1]:null,d:"Время в большинстве: сколько игрок отыграл, пока у соперника был удалённый. Чем больше, тем важнее он для первой бригады большинства."},
+ {k:"pk",l:"Меньшинство",t:"line",dir:0,kp:1,fm:v=>mmss(v),v:c=>c.kp?c.kp[2]:null,d:"Время в меньшинстве: сколько игрок отыграл, пока удаление было у «Салавата»."},
+ {k:"hits",l:"Силовые",t:"bar",dir:1,kp:1,fm:v=>String(v),v:c=>c.kp?c.kp[3]:null,d:"Силовые приёмы: толчки соперника корпусом, засчитанные в протоколе КХЛ."},
+ {k:"blk",l:"Блоки",t:"bar",dir:1,kp:1,fm:v=>String(v),v:c=>c.kp?c.kp[4]:null,d:"Броски соперника, которые игрок остановил телом или клюшкой до ворот."},
+ {k:"fo",l:"Вбрасывания",t:"line",dir:1,kp:1,fm:v=>Math.round(v)+"%",v:c=>c.kp&&c.kp[5]?c.kp[6]/c.kp[5]*100:null,x:c=>c.kp&&c.kp[5]?`${c.kp[6]} из ${c.kp[5]}`:"",d:"Процент выигранных вбрасываний. Матчи, где игрок не вбрасывал, пропущены."},
+ {k:"sh",l:"Смены",t:"line",dir:0,kp:1,fm:v=>String(v),v:c=>c.kp&&c.kp[7]?c.kp[7]:null,d:"Сколько раз игрок выходил на лёд за матч."},
+ {k:"spd",l:"Скорость",t:"line",dir:1,kp:1,fm:v=>f1(v)+" км/ч",v:c=>c.kp&&c.kp[8]?c.kp[8]:null,d:"Средняя скорость игрока на льду за матч по системе слежения КХЛ."},
+ {k:"mx",l:"Макс. скорость",t:"line",dir:1,kp:1,fm:v=>f1(v)+" км/ч",v:c=>c.kp&&c.kp[9]?c.kp[9]:null,d:"Самая высокая скорость игрока в матче по системе слежения КХЛ."},
+ {k:"km",l:"Пробег",t:"line",dir:1,kp:1,fm:v=>f2(v)+" км",v:c=>c.kp&&c.kp[10]?c.kp[10]:null,d:"Сколько километров игрок пробежал за матч. Зависит и от старания, и от времени на льду."},
+ {k:"oz",l:"В зоне атаки",t:"line",dir:1,kp:1,fm:v=>mmss(v),v:c=>c.kp&&c.kp[11]?c.kp[11]:null,d:"Сколько времени игрок провёл в зоне соперника. Чем больше, тем дольше его звено давит на ворота."},
+ {k:"tk",l:"Отборы",t:"bar",dir:1,kp:1,fm:v=>String(v),v:c=>c.kp?c.kp[12]:null,d:"Сколько раз игрок отобрал шайбу у соперника."},
+ {k:"it",l:"Перехваты",t:"bar",dir:1,kp:1,fm:v=>String(v),v:c=>c.kp?c.kp[13]:null,d:"Сколько раз игрок перехватил передачу соперника."}];
+const DYN_G=[
+ {k:"sv",l:"% отражённых",t:"line",dir:1,fm:v=>f1(v)+"%",v:c=>c.r[2]?c.r[3]/c.r[2]*100:null,x:c=>c.r[2]?`${c.r[3]} из ${c.r[2]}`:"",d:"Доля отражённых бросков в створ. Средний уровень лиги — около 91%."},
+ {k:"sa",l:"Броски в створ",t:"bar",dir:0,fm:v=>String(v),v:c=>c.r[2]||null,d:"Сколько бросков в створ принял вратарь. Много бросков — защита пропускала к воротам."},
+ {k:"ga",l:"Пропущено",t:"bar",dir:-1,fm:v=>String(v),v:c=>c.r[2]?c.r[2]-c.r[3]:null,d:"Пропущенные шайбы в матче (без буллитов)."},
+ {k:"gt",l:"Время",t:"line",dir:0,fm:v=>mmss(v),v:c=>c.r[1]||null,d:"Сколько вратарь провёл на льду. Меньше 60 минут — замена или овертайм без него."}];
+let DYN=null;const dynK={F:"pts",D:"pts",G:"sv"};
+// неполные протоколы (сайт КХЛ отдал часть данных, как 29.11): такие матчи на графике — пропуск, а не провал
+const DYN_BAD=(()=>{const ah=new Set(AH.filter(a=>a[4]&&a[4].reduce((t,r)=>t+r[1],0)<14400).map(a=>a[0])),kp=new Set();
+  if(typeof KP!=="undefined")Object.entries(KP).forEach(([d,rs])=>{const km=rs.reduce((t,x)=>t+(+x[10]||0),0),sh=rs.reduce((t,x)=>t+(+x[7]||0),0);if(km<40||sh<300)kp.add(d)});return {ah,kp}})();
+function dynRows(id,isG,name){
+  if(isG)return GAMES.map(x=>({x,r:gLines(x).find(r=>r[0]===name)})).filter(o=>o.r);
+  return GAMES.filter(x=>x.dr.includes(id)).map(x=>{const ah=DYN_BAD.ah.has(x.d)?null:AHBY[x.d],kp=typeof KP!=="undefined"&&KP[x.d]&&!DYN_BAD.kp.has(x.d)?KP[x.d].find(r=>r[0]===id):null;
+    return {x,g:x.g.filter(e=>e[0]&&e[2]===id).length,a:x.g.filter(e=>e[0]&&(e[3]===id||e[4]===id)).length,ah:ah&&ah[4]?ah[4].find(r=>r[0]===id)||null:null,kp:kp||null}})}
+// среднее за матч по одноклубникам той же позиции — ориентир для описания
+function dynTeam(m,pos){let s=0,n=0;P.filter(q=>q.pos===pos).forEach(q=>dynRows(q.id,false).forEach(c=>{const v=m.v(c);if(v!=null){s+=v;n++}}));return n?s/n:null}
+function dynBlock(p,isG){
+  const L=isG?DYN_G:DYN_S,pos=isG?"G":p.pos,rows=dynRows(isG?null:p.id,isG,p.name);if(!rows.length)return "";
+  const av=L.filter(m=>rows.some(c=>{const v=m.v(c);return v!=null&&(m.t!=="bar"||v>0||m.k==="pts"||m.k==="g"||m.k==="a"||m.k==="sog")}));
+  if(!av.some(m=>m.k===dynK[pos]))dynK[pos]=av[0]?av[0].k:null;
+  DYN={p,isG,pos,rows,av};
+  return `<div class="sec dyn"><h2>По матчам</h2><p class="note">Нажми на показатель — график покажет каждый матч сезона.</p>
+   <div class="seg dyn-seg" role="group" aria-label="Показатель">${av.map(m=>`<button type="button" data-dyn="${m.k}" aria-pressed="${m.k===dynK[pos]}">${m.l}</button>`).join("")}</div>
+   <div id="dynBox">${dynChart()}</div></div>`}
+const dynNice=(lo,hi,n,tm)=>{const span=hi-lo||1,raw=span/n,mag=Math.pow(10,Math.floor(Math.log10(raw))),st=(tm?[15,30,60,120,180,300,600,900,1200,1800]:[1,2,2.5,5,10].map(k=>k*mag)).find(k=>k>=raw)||(tm?3600:10*mag);
+  const a=Math.floor(lo/st)*st,b=Math.ceil(hi/st)*st,t=[];for(let v=a;v<=b+st/2;v+=st)t.push(+v.toFixed(6));return {a,b,t}};
+function dynChart(){
+  if(!DYN)return "";const {rows,av,pos}=DYN,m=av.find(z=>z.k===dynK[pos]);if(!m)return `<p class="note">Нет данных по матчам.</p>`;
+  const V=rows.map(c=>{const v=m.v(c);return v==null||isNaN(v)?null:v}),has=V.map((v,i)=>i).filter(i=>V[i]!=null);
+  if(!has.length)return `<p class="note">Нет данных по матчам.</p>`;
+  const vals=has.map(i=>V[i]),avg=vals.reduce((s,v)=>s+v,0)/vals.length,mn=Math.min(...vals),mx=Math.max(...vals);
+  const W=340,H=180,pl_=38,pr=10,pt=12,pb=24,iw=W-pl_-pr,ih=H-pt-pb,n=rows.length,band=iw/n;
+  const isPc=m.k==="sv"||m.k==="fo",isT=["toi","pp","pk","oz","gt"].includes(m.k);let sc;if(m.t==="line"){const pad=(mx-mn)*.15||Math.max(1,Math.abs(mx)*.1);sc=dynNice(Math.max(0,mn-pad),isPc?Math.min(100,mx+pad):mx+pad,3,isT)}
+  else if(m.t==="pm")sc=dynNice(Math.min(0,mn),Math.max(1,mx),4);else sc=dynNice(0,Math.max(1,mx),3);
+  const y=v=>pt+ih-(v-sc.a)/(sc.b-sc.a)*ih,xc=i=>pl_+band*i+band/2;
+  const tk=isT?v=>mmss(v):isPc?v=>Math.round(v)+"%":v=>Number.isInteger(v)?String(v):f1(v);
+  const grid=sc.t.map(v=>`<line x1="${pl_}" x2="${W-pr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="dyn-grid"/><text x="${pl_-5}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" class="dyn-ax">${tk(v)}</text>`).join("");
+  const step=Math.max(1,Math.ceil(n/6)),xl=rows.map((c,i)=>(i%step===0||i===n-1)&&!(i!==n-1&&n-1-i<step*.6)?`<text x="${xc(i).toFixed(1)}" y="${H-7}" text-anchor="middle" class="dyn-ax">${dShort(c.x.d)}</text>`:"").join("");
+  let marks="";
+  if(m.t==="line"){let d="",up=false;V.forEach((v,i)=>{if(v==null){up=false;return}d+=(up?"L":"M")+xc(i).toFixed(1)+","+y(v).toFixed(1);up=true});
+    const li=has[has.length-1];marks=`<path d="${d}" class="dyn-line"/>`+has.filter(i=>!has.includes(i-1)&&!has.includes(i+1)).map(i=>`<circle cx="${xc(i).toFixed(1)}" cy="${y(V[i]).toFixed(1)}" r="3" class="dyn-dot"/>`).join("")+`<circle cx="${xc(li).toFixed(1)}" cy="${y(V[li]).toFixed(1)}" r="4" class="dyn-dot"/>`}
+  else{const bw=Math.min(16,band*.66),r=Math.min(3,bw/2),y0=y(0);marks=has.map(i=>{const v=V[i];if(!v)return `<line x1="${(xc(i)-bw/2).toFixed(1)}" x2="${(xc(i)+bw/2).toFixed(1)}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" class="dyn-zero"/>`;
+    const x0=xc(i)-bw/2,yt=y(v),up=v>0,h=Math.abs(yt-y0),rr=Math.min(r,h);
+    const dd=up?`M${x0},${y0}V${yt+rr}Q${x0},${yt} ${x0+rr},${yt}H${x0+bw-rr}Q${x0+bw},${yt} ${x0+bw},${yt+rr}V${y0}Z`:`M${x0},${y0}V${yt-rr}Q${x0},${yt} ${x0+rr},${yt}H${x0+bw-rr}Q${x0+bw},${yt} ${x0+bw},${yt-rr}V${y0}Z`;
+    return `<path d="${dd}" class="${m.t==="pm"?(up?"dyn-pos":"dyn-neg"):"dyn-bar"}"/>`}).join("");if(m.t==="pm")marks+=`<line x1="${pl_}" x2="${W-pr}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" class="dyn-base"/>`}
+  const af=v=>m.t==="line"?m.fm(Math.round(v*100)/100):m.t==="pm"?(v>0?"+":v<0?"−":"")+f2(Math.abs(v)):f2(v);
+  const ya=y(avg);const avgL=`<line x1="${pl_}" x2="${W-pr}" y1="${ya.toFixed(1)}" y2="${ya.toFixed(1)}" class="dyn-avg"/>`;
+  const hits=rows.map((c,i)=>`<rect x="${(pl_+band*i).toFixed(1)}" y="${pt}" width="${band.toFixed(1)}" height="${ih}" class="dyn-hit" data-di="${i}" tabindex="0" aria-label="${esc(dynTip(i))}"/>`).join("");
+  // описание: среднее, последние 5, лучший матч, ориентир по команде
+  const last=has.slice(-5).map(i=>V[i]),l5=last.reduce((s,v)=>s+v,0)/last.length,diff=avg?(l5-avg)/Math.abs(avg)*100:0;
+  const best=has.reduce((b,i)=>b==null||(m.dir<0?V[i]<V[b]:V[i]>V[b])?i:b,null),bc=rows[best].x;
+  const team=DYN.isG?null:dynTeam(m,pos),tw={F:"нападающих",D:"защитников"}[pos];
+  const miss=n-has.length,badD=rows.filter((c,i)=>V[i]==null&&(m.kp?DYN_BAD.kp:DYN_BAD.ah).has(c.x.d)).map(c=>dShort(c.x.d));
+  const trend=has.length<6?"":m.t==="pm"?`Последние 5 матчей: ${af(l5)} за матч${Math.abs(l5-avg)<.1?" — на уровне сезона.":l5>avg?" — лучше, чем в среднем за сезон.":" — хуже, чем в среднем за сезон."}`:Math.abs(diff)<5?"Последние 5 матчей — на уровне сезона.":`Последние 5 матчей: ${af(l5)} за матч — ${diff>0?"выше":"ниже"} среднего на ${Math.round(Math.abs(diff))}%${m.dir? (diff*m.dir>0?", это рост.":", это спад."):"."}`;
+  const li0=has[has.length-1];
+  return `<div class="dyn-key"><span class="dyn-sw" aria-hidden="true"></span>среднее за сезон: ${af(avg)}</div><div class="dyn-info" data-def="${esc("Последний матч: "+dynTip(li0))}" aria-live="polite">Последний матч: ${esc(dynTip(li0))}</div><div class="dyn-wrap"><svg viewBox="0 0 ${W} ${H}" class="dyn-svg" role="img" aria-label="${esc(m.l)} по матчам: среднее ${esc(af(avg))}">${grid}${avgL}${marks}<line class="dyn-cross" x1="0" x2="0" y1="${pt}" y2="${pt+ih}" visibility="hidden"/>${hits}</svg></div><p class="legend">Наведи или нажми на матч на графике — данные появятся над ним.</p>
+   <p class="note"><b>${esc(m.l)}.</b> ${esc(m.d)}</p>
+   <p class="note">Сезон: в среднем ${af(avg)} за матч (${has.length} ${pl(has.length,MATCH)}). ${trend} ${m.dir?`Лучший матч — ${dShort(bc.d)}, «${esc(bc.o)}»: ${m.fm(Math.round(V[best]*100)/100)}.`:`Больше всего — ${dShort(bc.d)}, «${esc(bc.o)}»: ${m.fm(Math.round(V[best]*100)/100)}.`}${team!=null&&tw?` У ${tw} «Салавата» в среднем ${af(team)} за матч.`:""}</p>
+   ${miss?`<p class="legend">${m.kp?"Система слежения КХЛ, khl.ru. ":""}В ${miss} ${pl(miss,MATCH)} данных нет — там пропуск.${badD.length?` Неполный протокол на сайте КХЛ: ${badD.join(", ")}.`:""}</p>`:m.kp?`<p class="legend">Система слежения КХЛ, khl.ru.</p>`:""}`}
+function dynTip(i){const {rows,av,pos}=DYN,m=av.find(z=>z.k===dynK[pos]),c=rows[i],x=c.x,v=m.v(c);
+  return `${dShort(x.d)} · ${x.h?"":"@ "}${x.o} ${x.gf}:${x.ga}${x.x?" "+x.x:""} — ${m.l}: ${v==null||isNaN(v)?"нет данных":m.fm(Math.round(v*100)/100)}${m.x&&m.x(c)?" ("+m.x(c)+")":""}`}
+function dynShow(el){const w=el.closest(".dyn-wrap");if(!w)return;const t=w.parentElement.querySelector(".dyn-info"),cr=w.querySelector(".dyn-cross"),i=+el.dataset.di;
+  const x=+el.getAttribute("x")+ +el.getAttribute("width")/2;cr.setAttribute("x1",x);cr.setAttribute("x2",x);cr.setAttribute("visibility","visible");if(t){t.textContent=dynTip(i);t.classList.add("on")}}
+function dynHide(w){if(!w)return;const t=w.parentElement.querySelector(".dyn-info"),cr=w.querySelector(".dyn-cross");if(t){t.textContent=t.dataset.def;t.classList.remove("on")}if(cr)cr.setAttribute("visibility","hidden")}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-dyn]");if(b&&DYN){dynK[DYN.pos]=b.dataset.dyn;document.querySelectorAll("[data-dyn]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const box=document.getElementById("dynBox");if(box)box.innerHTML=dynChart();return}
+  const h=e.target.closest(".dyn-hit");if(h)dynShow(h)});
+document.addEventListener("pointerover",e=>{const h=e.target.closest&&e.target.closest(".dyn-hit");if(h)dynShow(h)});
+document.addEventListener("pointerout",e=>{const w=e.target.closest&&e.target.closest(".dyn-svg");if(w&&!(e.relatedTarget&&w.contains(e.relatedTarget)))dynHide(w.closest(".dyn-wrap"))});
+document.addEventListener("focusin",e=>{const h=e.target.closest&&e.target.closest(".dyn-hit");if(h)dynShow(h)});
+document.addEventListener("focusout",e=>{const h=e.target.closest&&e.target.closest(".dyn-hit");if(h)dynHide(h.closest(".dyn-wrap"))});
 /* майка игрока: зелёная, с длинными рукавами, фамилия и номер */
 const JCOL={F:"#0b6b4f",D:"#0b6b4f",G:"#0b6b4f"};
 function jersey(name,num,pos,size){const sur=esc(SUR(String(name||"")));const n=num&&num!=="—"?String(num):"";const fs=Math.max(7,Math.min(13,104/Math.max(4,sur.length)));const c=JCOL[pos]||JCOL.F;
@@ -3537,6 +3645,7 @@ function playerSheetPro(p){
   ${st?`<div class="status-line">${esc(st[0][0].toUpperCase()+st[0].slice(1))}: ${esc(st[1])}</div>`:""}
   ${newbieNote(p)}<button class="linkbtn" data-how="${p.id}">Из чего сложился рейтинг ${p.has?p.sc:""}</button>
   <div class="kpis">${k(p.has?p.sc:"—",T("rating","рейтинг"))}${k(f2(p.ppg),T("pts","очков за матч"))}${k(p.fN.gp?f2(p.fppg):"—",T("form",`форма, ${formN} матчей`))}${k(p.toiS,T("toi","время на льду"))}${k(f1(p.spg),T("sog","бросков за матч"))}${AHS[p.id].gp?k(mmss(AHS[p.id].avg5),"ИВ, 5 матчей"):""}${AHS[p.id].toi>=3600?k(f1(AHS[p.id].sog60),"бросков за 60 мин"):""}${k(p.blk,T("blk","блоков в сезоне"))}${k(p.hits,T("hits","силовых в сезоне"))}${p.fo>=20?k(pct(p.fop),`вбрасываний (${p.fo})`):""}${p.ppG?k(p.ppG,"голов в большинстве"):""}</div>
+  ${dynBlock(p)}
   ${playerAnalysis(p)}
   ${canSwap&&cands.length?`<div class="sec"><h2>Поменять с</h2><div class="swap">${cands.map(({o,loc})=>`<button data-swap="${esc(o.name)}"><span>${o.n} ${esc(SUR(o.name))}</span><small>${loc||"запас"} · ${o.sc}</small></button>`).join("")}</div><p class="note">Замена создаёт «Мой вариант» на основе того состава, который открыт сейчас.</p></div>`:""}
   ${games?`<div class="sec"><h2>Последние матчи</h2><div class="tablewrap"><table><thead><tr><th class="l">Дата</th><th class="l">Соперник</th><th>Счёт</th><th>Г</th><th>П</th><th>ИВ</th><th>Бр</th><th>+/-</th></tr></thead><tbody>${games}</tbody></table></div></div>`:""}
@@ -3586,6 +3695,7 @@ function goalieSheet(g){
   ${st?`<div class="status-line">${esc(st[0][0].toUpperCase()+st[0].slice(1))}: ${esc(st[1])}</div>`:""}
   <div class="kpis"><div class="kpi"><b>${g.has?f1(g.svp*100)+"%":"—"}</b><span>${T("sv","% отражённых")}</span></div><div class="kpi"><b>${g.has?f2(g.gaa):"—"}</b><span>${T("gaa","коэфф. надёжности")}</span></div><div class="kpi"><b>${g.gp}</b><span>матчей</span></div><div class="kpi"><b>${g.so}</b><span>на ноль</span></div>${g.last5?`<div class="kpi"><b>${f1(g.last5.svp*100)}%</b><span>последние ${g.last5.n} матчей</span></div>`:""}</div>
   <p class="legend">Цифры сверху — <b>${seasonLabel()}</b>. По каждому сезону отдельно — в таблице ниже.</p>
+  ${UI==="lite"?"":dynBlock(g,true)}
   ${goalieAnalysis(g)}
   ${lg?`<div class="sec"><h2>Последние матчи</h2><div class="links">${lg}</div></div>`:""}
   ${trk.length?`<div class="trk">${trk.map(r=>`<div class="trk-row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b><small>${esc(r[2])} · ${esc(r[3])}</small></div>`).join("")}</div>`:""}
