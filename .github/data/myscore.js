@@ -68,7 +68,12 @@ async function readMatch(p, id) {
     list = await p.$$eval('[id^="g_4_"]', es => es.map(e => ({ id: e.id.slice(4), dm: ((e.querySelector('[class*="event__time"],[class*="dateContent"]') || {}).innerText || '').trim().slice(0, 6),
       home: ((e.querySelector('[class*="event__homeParticipant"]') || {}).innerText || '').trim(), away: ((e.querySelector('[class*="event__awayParticipant"]') || {}).innerText || '').trim() })));
   } catch (e) { console.log('MyScore не открылся:', String(e).slice(0, 200)); await b.close(); return }
-  const byDate = {}; list.forEach(x => { if (/^\d\d\.\d\d\./.test(x.dm)) byDate[ymd(x.dm.slice(0, 5))] = x });
+  // список идёт от новых к старым и после «Показать больше» захватывает прошлые сезоны с теми же датами: берём первое совпадение,
+  // и только если соперник тот же, что в приложении
+  const opp4 = s => s.toLowerCase().replace(/ё/g, 'е').replace(/[^а-яa-z]/g, '').slice(0, 4);
+  const byDate = {}; list.forEach(x => { if (!/^\d\d\.\d\d\./.test(x.dm)) return; const d = ymd(x.dm.slice(0, 5)), g = games.find(z => z.d === d);
+    if (!g || byDate[d]) return; const other = x.home === 'Салават Юлаев' ? x.away : x.away === 'Салават Юлаев' ? x.home : null;
+    if (other && opp4(other) === opp4(g.o)) byDate[d] = x });
   const todo = games.filter(g => !db[g.d] && byDate[g.d]).slice(-max);
   console.log(`матчей на странице: ${list.length}, в приложении: ${games.length}, уже собрано: ${Object.keys(db).length}, сейчас: ${todo.map(g => g.d).join(', ') || 'ничего'}`);
   for (const g of todo) {
