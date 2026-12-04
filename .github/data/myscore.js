@@ -58,6 +58,13 @@ async function readMatch(p, id) {
   let list = [];
   try {
     await p.goto(BASE + TEAM, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(6000);
+    // ранние матчи сезона прячутся за «Показать больше матчей»: нажимаем, пока не дойдём до первого матча приложения
+    for (let k = 0; k < 4; k++) {
+      const dms = await p.$$eval('[id^="g_4_"]', es => es.map(e => ((e.querySelector('[class*="dateContent"]') || {}).innerText || '').trim().slice(0, 5)));
+      const have = new Set(dms.filter(x => /^\d\d\.\d\d$/.test(x)).map(ymd));
+      if (!games.some(g => !db[g.d] && !have.has(g.d))) break;
+      try { await p.getByText(/Показать больше матчей/i).first().click({ timeout: 5000 }); await p.waitForTimeout(4000) } catch (e) { break }
+    }
     list = await p.$$eval('[id^="g_4_"]', es => es.map(e => ({ id: e.id.slice(4), dm: ((e.querySelector('[class*="event__time"],[class*="dateContent"]') || {}).innerText || '').trim().slice(0, 6),
       home: ((e.querySelector('[class*="event__homeParticipant"]') || {}).innerText || '').trim(), away: ((e.querySelector('[class*="event__awayParticipant"]') || {}).innerText || '').trim() })));
   } catch (e) { console.log('MyScore не открылся:', String(e).slice(0, 200)); await b.close(); return }
