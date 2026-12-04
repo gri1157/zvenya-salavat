@@ -233,6 +233,20 @@ expect("победа по буллитам: x = Б", (api.LIVE["x"], api._cache[
 api.sm_goals = lambda d: [(300, "Шипачев В.", []), (3900, "Маджо М.", [])]
 api._cache["finals"]["2026-11-16"].pop("so", None)
 api.live_set("2026-11-16", {"o": "Адмирал", "home": 1, "kickoff": KICK}, KICK + 9100, 3, 2, 5, [], st={"fin": True})
+saved_fin, saved_ours = dict(api._cache["finals"]["2026-11-16"]), api.our_surnames
+api._cache["finals"]["2026-11-16"] = {"d": "2026-11-16", "o": "Адмирал", "home": True, "us": 2, "them": 2, "x": "ОТ", "fin": True, "goals": [], "kickoff": KICK, "ts": KICK}
+api.our_surnames = lambda: {"Маджо", "Шипачев"}
+api.live_pinned(KICK + 5 * 3600)
+expect("ничья в итоге (04.12: 2:2 ОТ) → буллиты по автору победного буллита", {k: api.LIVE.get(k) for k in ("us", "them", "x", "so", "kept")},
+       {"us": 3, "them": 2, "x": "Б", "so": {"who": "Маджо М.", "mine": True}, "kept": True})
+expect("исправленный итог сохранён", (api._cache["finals"]["2026-11-16"]["us"], api._cache["finals"]["2026-11-16"]["x"]), (3, "Б"))
+api.sm_goals = lambda d: [(3900, "Иванов И.", [])]
+api._cache["finals"]["2026-11-16"].update(us=2, them=2, x="ОТ", so=None); api._tie_try.clear()
+api.live_pinned(KICK + 5 * 3600)
+expect("буллит забил соперник → поражение по буллитам", (api.LIVE["us"], api.LIVE["them"], api.LIVE["x"]), (2, 3, "Б"))
+api.sm_goals = lambda d: [(300, "Шипачев В.", []), (3900, "Маджо М.", [])]
+api.our_surnames = saved_ours; api._cache["finals"]["2026-11-16"] = saved_fin
+api.live_set("2026-11-16", {"o": "Адмирал", "home": 1, "kickoff": KICK}, KICK + 9100, 3, 2, 5, [], st={"fin": True})
 expect("победный буллит — со Спорт Mail, закреплён", (api.LIVE["so"], api._cache["finals"]["2026-11-16"]["so"]),
        ({"who": "Маджо М.", "mine": True}, {"who": "Маджо М.", "mine": True}))
 api.live_set("2026-11-16", {"o": "Адмирал", "home": 1, "kickoff": KICK}, KICK + 9000, 2, 3, 4, [], st={"fin": True})

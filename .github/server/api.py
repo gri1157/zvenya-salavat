@@ -1407,6 +1407,8 @@ def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None):
                 fin=bool(st.get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
     if LIVE["fin"] and x == "Б":
         LIVE["so"] = load("finals").get(d, {}).get("so") or so_winner(d, g, goals, us > them)
+    if LIVE["fin"]:
+        fix_tie(d, LIVE)
     if LIVE["fin"]:  # итог закрепляем: приложение показывает его, пока «Сборщик матча» не внесёт матч
         keep = {k: v for k, v in LIVE.items() if k not in ("on", "ts")}
         with LOCK:
@@ -1434,9 +1436,27 @@ def so_winner(d, g, goals, won):
     if not cands:
         return None
     who = cands[-1]
-    return {"who": who, "mine": bool(won)}
+    mine = is_ours(who, our_surnames())
+    return {"who": who, "mine": bool(won) if mine is None else mine}
 
 
+def fix_tie(d, rec):
+    """Матч окончен, а счёт ничейный — значит, всё решила серия буллитов, которую лента не видит (04.12: страница
+    отдала 2:2 и «овертайм»). Победителя и счёт берём по автору победного буллита. Не нашли — оставляем как есть."""
+    if not rec.get("fin") or rec.get("us") != rec.get("them"):
+        return False
+    so = rec.get("so") or so_winner(d, {"o": rec.get("o", "")}, rec.get("goals", []), None)
+    if not so or so.get("mine") is None:
+        return False
+    rec["x"], rec["so"] = "Б", so
+    if so["mine"]:
+        rec["us"] += 1
+    else:
+        rec["them"] += 1
+    return True
+
+
+_tie_try = {}
 PIN_H = 48  # сколько часов после начала матча держать закреплённый итог
 
 
@@ -1444,6 +1464,12 @@ def live_pinned(now):
     """Закреплённый итог последнего матча (счёт, буллиты/овертайм, голы) — до 48 часов после начала."""
     fins = load("finals")
     d = max((k for k, f in fins.items() if now - f.get("kickoff", 0) < PIN_H * 3600), default=None)
+    if d and fins[d].get("us") == fins[d].get("them") and now - _tie_try.get(d, 0) > 120:
+        _tie_try[d] = now  # ничья в закреплённом итоге: раз в 2 минуты ищем автора победного буллита
+        with LOCK:
+            if fix_tie(d, fins[d]):
+                fins[d]["ts"] = int(now)
+                save("finals")
     LIVE.clear()
     if d:
         LIVE.update(fins[d], on=True, fin=True, kept=True)
@@ -1652,6 +1678,10 @@ def live_tick(now):
             with LOCK:
                 sent[d + "live"] = st
                 save("sent")
+            if us == them:  # сирена при ничьей — победителя решила серия буллитов, ищем её автора
+                rec = {"fin": True, "us": us, "them": them, "o": g["o"], "goals": []}
+                if fix_tie(d, rec):
+                    us, them = rec["us"], rec["them"]
             if not late and us != them:
                 suffix = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
                 final_whistle(d, g, us, them, suffix, [r[2] for r in rows if r[3]], goals_list(d, g, st, rows))
