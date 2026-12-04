@@ -257,7 +257,30 @@ def clean_pick(p, d):
             "fg": p.get("fg") if p.get("fg") in ("S", "O") else None,
             "ot": p.get("ot") if p.get("ot") in ("y", "n") else None,
             "sh": p.get("sh") if p.get("sh") in ("hi", "lo") else None,
+            # виртуальный матч полного режима (Lite): счёт розыгрыша, шанс победы состава по модели, события
+            "sim": clean_sim(p.get("sim")),
             "ts": int(time.time() * 1000)}
+
+
+def clean_sim(s):
+    if not isinstance(s, dict):
+        return None
+    try:
+        gf, ga, pw = int(s.get("gf")), int(s.get("ga")), float(s.get("p"))
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= gf <= 20 and 0 <= ga <= 20 and gf != ga and 0 < pw < 1):
+        return None
+    ev = []
+    for e in (s.get("ev") if isinstance(s.get("ev"), list) else [])[:16]:
+        if not isinstance(e, list) or len(e) < 3:
+            continue
+        try:
+            t = round(float(e[0]), 1)
+        except (TypeError, ValueError):
+            continue
+        ev.append([t, 1 if e[1] else 0, S(e[2]) or "", 1 if len(e) > 3 and e[3] else 0, 1 if len(e) > 4 and e[4] else 0])
+    return {"gf": gf, "ga": ga, "x": s.get("x") if s.get("x") in ("ОТ", "Б") else "", "p": round(pw, 3), "ev": ev}
 
 
 def pad(v, k, w):

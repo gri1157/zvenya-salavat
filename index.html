@@ -67,6 +67,15 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .sec-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
 .note{font-size:13px;color:var(--muted);max-width:68ch;margin:0}
+.gm-vmhint{background:var(--sunk);border-radius:12px;padding:10px 12px;margin:10px 0;font:500 13px/1.45 var(--body);color:var(--ink)}
+.gm-vm{background:var(--sunk);border-radius:14px;padding:10px 12px;margin:8px 0}
+.gm-vm-h{font:600 12px var(--body);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.gm-vm .gm-us{font-family:var(--body);color:var(--good)}
+.gm-vm-s{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.gm-vm-s b{font:700 20px var(--display)}.gm-vm-s .good{color:var(--good);font-weight:600}.gm-vm-s .bad{color:var(--bad);font-weight:600}
+.gm-vm.anim .link,.gm-vm.anim .gm-vm-s{opacity:0;animation:gmvm .45s ease forwards}
+@keyframes gmvm{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.gm-vm.anim .link,.gm-vm.anim .gm-vm-s{animation:none;opacity:1}}
 .dyn-seg{margin:8px 0 4px}
 .dyn-h{font:700 15px var(--display);margin:16px 0 2px}
 .dyn-range{display:flex;flex-direction:column;gap:6px;margin:10px 0 2px;font:500 13px var(--body);color:var(--muted)}
@@ -1097,7 +1106,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.123";
+const APP_VERSION="1.115.124";
 const UPDATED={n:6,date:"2 декабря 2026",table:"3 декабря",after:"матча с Ак Барс (1 декабря, 2:0)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1588,17 +1597,45 @@ function simulate0(lS,lO,n){const r={W:0,OTW:0,SOW:0,SOL:0,OTL:0,L:0},sc={};let 
   Object.keys(r).forEach(k=>r[k]/=n);
   return{r,top:Object.entries(sc).sort((x,y)=>y[1]-x[1]).slice(0,5).map(([k,v])=>[k,v/n]),xS:gS/n,xO:gO/n,pts:2*(r.W+r.OTW+r.SOW)+(r.SOL+r.OTL)}}
 function pickW(arr,wf){const tot=arr.reduce((s,x)=>s+wf(x),0);let r=RND()*tot;for(const x of arr){r-=wf(x);if(r<=0)return x}return arr[arr.length-1]}
-function virtualMatch(lS,lO,oppName){
-  const lu=STATE.LU[board];const sk=[...lu.lines.flatMap(l=>[l.lw,l.c,l.rw]),...lu.pairs.flatMap(d=>[d.ld,d.rd])].filter(Boolean);
+function virtualMatch(lS,lO,oppName,LU){
+  const lu=LU||STATE.LU[board];const sk=[...lu.lines.flatMap(l=>[l.lw,l.c,l.rw]),...lu.pairs.flatMap(d=>[d.ld,d.rd])].filter(Boolean);
   const R=RIVALS.find(r=>r.name===oppName);
   const ev=[];const mk=(us,t)=>{if(us){const s=pickW(sk,p=>p.gpg+.02);const rest=sk.filter(p=>p!==s);const a1=RND()<.9?pickW(rest,p=>p.apg+.02):null;const a2=a1&&RND()<.7?pickW(rest.filter(p=>p!==a1),p=>p.apg+.02):null;return{t,us,txt:`${SUR(s.name)}${a1?` (${SUR(a1.name)}${a2?", "+SUR(a2.name):""})`:""}`,pp:RND()<.2}}
-    const o=R?pickW(R.top,t=>t[3]+.5):null;return{t,us,txt:o?SUR(o[0]):"игрок соперника",pp:RND()<.2}};
+    let o=R?pickW(R.top,t=>t[3]+.5):null;if(!o&&typeof leagueDB==="function"){const ls=leagueDB().filter(x=>x.team===oppName&&x.gp>0);if(ls.length)o=[pickW(ls,x=>x.g+.5).name]}return{t,us,txt:o?SUR(o[0]):"игрок соперника",pp:RND()<.2}};
   const a=poisson(lS),b=poisson(lO);for(let i=0;i<a;i++)ev.push(mk(1,RND()*60));for(let i=0;i<b;i++)ev.push(mk(0,RND()*60));
   ev.sort((x,y)=>x.t-y.t);let res="",sa=a,sb=b;
   if(a===b){if(RND()<.62){const us=RND()<lS/(lS+lO);ev.push({...mk(us?1:0,60+RND()*5),pp:false});us?sa++:sb++;res="ОТ"}else{const us=RND()<.5;res="Б";us?sa++:sb++;ev.push({t:65.1,us:us?1:0,txt:"победный буллит",so:1})}}
   return{ev,sa,sb,res,gk:lu.g[0]}
 }
 const fmtT=t=>{const m=Math.floor(t),s=Math.floor((t-m)*60);return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`};
+// ===== «Моя игра» (Lite): виртуальный матч твоим составом. Сила состава — та же модель, что у прогноза приложения
+// (атака и оборона «Салавата» с твоими игроками и вратарём против атаки и обороны соперника, дома/в гостях).
+// Один розыгрыш на матч: он играется в момент отправки прогноза и сохраняется вместе с ним.
+const GSIMC={};let GVMNEW=null,GVMX=null;
+function gSimStr(nx,lu){if(!nx||!lu||!STATE.GS||[...lu.f.flat(),...lu.d.flat(),lu.g].some(x=>!x))return null;const opp=TIDX.find(x=>x.name===nx.o);if(!opp)return null;
+  const key=nx.d+"|"+JSON.stringify([lu.f,lu.d,lu.g]);if(GSIMC[key])return GSIMC[key];
+  const L=fromNames({f:lu.f,d:lu.d,g:[lu.g]},STATE.GS,false);const gk=L.g[0]||null;const keep=[useForm,shotMode];useForm=true;shotMode="gs";
+  try{const S=salavatStr(L,gk),O=oppStr(opp),h=nx.h?HOME:1/HOME,lS=LEAGUE_G*S.att*O.def*h,lO=LEAGUE_G*O.att*S.def/h,sm=simulate(lS,lO,20000),r=sm.r;
+    return GSIMC[key]={lS,lO,L,p:r.W+r.OTW+r.SOW,xS:sm.xS,xO:sm.xO}}catch(e){return null}finally{useForm=keep[0];shotMode=keep[1]}}
+const gSimPts=p=>clamp(Math.round((p-.4)*200),0,50);
+function gSimPlay(nx,st){const vm=virtualMatch(st.lS,st.lO,nx.o,st.L);
+  return {gf:vm.sa,ga:vm.sb,x:vm.res,p:Math.round(st.p*1000)/1000,ev:vm.ev.slice(0,16).map(e=>[Math.round(e.t*10)/10,e.us?1:0,String(e.txt).slice(0,60),e.pp?1:0,e.so?1:0])}}
+const gSimScore=(sim,o,h)=>`${h?`Салават ${sim.gf}:${sim.ga} ${esc(o)}`:`${esc(o)} ${sim.ga}:${sim.gf} Салават`}${sim.x?" "+sim.x:""}`;
+function gSimView(sim,nx,title,anim){if(!sim)return "";const ev=sim.ev||[],won=sim.gf>sim.ga;
+  return `<div class="gm-vm${anim?" anim":""}"><div class="gm-vm-h"><span>${title}</span></div>
+   <div class="links">${ev.length?ev.map((e,i)=>`<div class="link"${anim?` style="animation-delay:${(i*.7).toFixed(1)}s"`:""}><span>${e[4]?"буллиты":fmtT(e[0])} · ${e[1]?`<b class="gm-us">Салават</b>`:esc(nx.o)}: ${esc(e[2])}${e[3]?" <small>в большинстве</small>":""}</span></div>`).join(""):`<p class="note">Голов не было до буллитов.</p>`}</div>
+   <div class="gm-vm-s"${anim?` style="animation-delay:${(ev.length*.7).toFixed(1)}s"`:""}><b>${gSimScore(sim,nx.o,nx.h)}</b><span class="${won?"good":"bad"}">${won?"победа":"поражение"}</span></div></div>`}
+function gSimBlock(nx,lock,cur){
+  if(lock){const s=(cur&&cur.sim)||(GSEL&&GSEL.sim);if(!s)return "";const pp=gSimPts(+s.p||0);const st=GVMX&&GVMX.d===nx.d?GVMX.sim:null;
+    return `<h3>Виртуальный матч <small class="note">одна попытка</small></h3>
+     ${gSimView(s,nx,"Твой состав сыграл",GVMNEW===nx.d)}
+     <p class="note">Шанс победы твоего состава по модели — <b>${Math.round(s.p*100)}%</b>: после матча это <b>+${pp}</b> ${pl(pp,GPTS)} тренера. Если виртуальный матч угадает победителя реального — ещё +20, точный счёт — +50.</p>
+     <div class="actions"><button class="btn" data-gvmx>${st?"Сыграть ещё раз":"Сыграть ещё раз — без очков"}</button></div>
+     ${st?gSimView(st,nx,"Для интереса, в зачёт не идёт",true):""}`}
+  const lu=GSEL.lu,st=gSimStr(nx,lu);
+  if(!st)return `<div class="gm-vmhint"><b>Виртуальный матч.</b> Заполни все 21 место — приложение посчитает силу твоего состава, а при отправке прогноза он сыграет матч.</div>`;
+  const pp=gSimPts(st.p);
+  return `<div class="gm-vmhint"><b>Сила твоего состава:</b> шанс победы по модели ${Math.round(st.p*100)}%, ожидаемый счёт ${f1(st.xS)}:${f1(st.xO)}. За силу состава после матча — <b>+${pp}</b> ${pl(pp,GPTS)} тренера (50% — 20, 60% — 40, 65% и выше — 50).<br>При отправке прогноза твой состав сыграет виртуальный матч — один раз. Угадает победителя реального матча — +20, точный счёт — +50.</div>`}
 // «Мы — они»: Салават против соперника по протоколам всех матчей лиги (LGM, khl.ru), переключатель сезон / 10 / 5
 let vsN=0;
 function teamLog(name){
@@ -1692,9 +1729,7 @@ function renderRival(){
     <div class="tile"><span>Ожидаемые очки</span><b>${f2(SIM.pts)}</b><small>из 2 возможных</small></div>
    </div>
    <div class="panel"><h3>Самые вероятные счета</h3><div class="links">${SIM.top.map(([k,v])=>{const[a,b]=k.split(" ")[0].split(":");const tail=k.split(" ")[1]||"";return `<div class="link"><span>${rivalHome?`Салават ${a}:${b} ${esc(opp.name)}`:`${esc(opp.name)} ${b}:${a} Салават`} ${tail}</span><b>${pct(v)}</b></div>`}).join("")}</div></div>
-   <div class="actions"><button class="btn pri" id="playVM">Сыграть виртуальный матч</button></div>
   </div>
-  ${vm}
   ${hist?`<p class="note">В этом сезоне с ${esc(opp.name)}: ${esc(hist)}.</p>`:""}
   <p class="note">Модель для интереса и разбора, а не прогноз для ставок. Ожидаемые голы считаются от среднего по лиге (${f2(LEAGUE_G)} за матч) с учётом атаки и обороны обеих команд, площадки (дома +6%), состава и вратаря Салавата. С бросками половина веса у бросков обеих команд: у Салавата свои броски умножаются на среднюю реализацию лиги, пропущенные на % отражений вратаря, у соперника его броски сравниваются со средним по лиге (${f1(LG_SF)} за матч). Форма соперника пока не учитывается.</p>
   ${R?rivalDetails(R):`<p class="note">Подробный разбор лидеров и вратарей есть для ближайших соперников. Для этой команды пока только уровень силы.</p>`}
@@ -3503,6 +3538,8 @@ function scorePick(d,pk){const g=GAMES.find(z=>z.d===d);if(!g||!pk)return null;
   add("coach",`голы твоих игроков: ${cg}`,cg*10);add("coach",`передачи твоих игроков: ${ca}`,ca*5);if(miss)add("coach",`не сыграли: ${miss}`,-5*miss);
   const c=COACH.find(z=>z.date===d);if(c){let same=0;(pk.f||[]).forEach((l,i)=>(l||[]).forEach(n=>{if(n&&c.f[i]&&c.f[i].includes(n))same++}));(pk.d||[]).forEach((l,i)=>(l||[]).forEach(n=>{if(n&&c.d[i]&&c.d[i].includes(n))same++}));add("coach",`совпало с Козловым по звеньям: ${same}`,same*3)}
   if(pk.g){const gk=g.gk&&g.gk[0];if(gk===pk.g){add("coach","угадан вратарь",10);if(g.r==="W")add("coach","твой вратарь выиграл",20)}}
+  if(pk.sim&&typeof pk.sim==="object"){const sm=pk.sim,pw=+sm.p,a=+sm.gf,b=+sm.ga;if(pw>0&&pw<1){const v=gSimPts(pw);if(v)add("coach",`сила твоего состава: ${Math.round(pw*100)}% на победу`,v)}
+    if(Number.isFinite(a)&&Number.isFinite(b)&&a!==b){if(a===g.gf&&b===g.ga)add("coach",`виртуальный матч угадал счёт ${g.gf}:${g.ga}`,50);else if((a>b?"W":"L")===g.r)add("coach","виртуальный матч угадал победителя",20)}}
   const ap=BYNAME[pk.a];if(ap){const st=gStats(d,ap.id);if(!st.played)add("agent",`${SUR(ap.name)} не сыграл`,-10);else{add("agent",`${SUR(ap.name)}: голы ${st.G}`,st.G*30);add("agent",`${SUR(ap.name)}: передачи ${st.A}`,st.A*15);add("agent",`${SUR(ap.name)}: плюс-минус ${sgn(st.pm)}`,st.pm*5);if(st.fast)add("agent",`${SUR(ap.name)} в тройке самых быстрых`,10)}}
   const sum=w=>it.filter(x=>x[0]===w).reduce((s,x)=>s+x[2],0);const r={mgr:sum("mgr"),coach:sum("coach"),agent:sum("agent"),items:it};r.tot=r.mgr+r.coach+r.agent;return r}
 function gStats(d,id){const g=GAMES.find(z=>z.d===d);if(!g)return null;const pl_=g.dr.includes(id);
@@ -3520,10 +3557,11 @@ function gameInit(){if(!DB)return;GLOAD=true;const t=setTimeout(()=>{GERR="Не 
     try{if(USER&&USER.profiles){const ids=[...new Set(Object.values(GSEAL).flatMap(v=>Object.keys(v.picks)))].filter(i=>!(i in GNAMES));const ps=ids.length?await USER.profiles(ids):{};ids.forEach(i=>GNAMES[i]=(ps[i]&&ps[i].name)||"")}}catch(e){}
     if(curView()==="game"&&sheet.hidden)renderGame()},()=>{})}
 async function gameSave(nx){const lu=GMODE==="full"?GSEL.lu:gEmpty();const pk={w:GSEL.w,gf:+GSEL.gf,ga:+GSEL.ga,f:lu.f,d:lu.d,g:lu.g,a:GSEL.a,fg:GSEL.fg||null,ot:GSEL.ot||null,sh:GSEL.sh||null,ts:Date.now(),o:nx.o};
+  if(GMODE==="full"&&UI==="lite"){const st=gSimStr(nx,lu);if(st)pk.sim=gSimPlay(nx,st)}
   if(GSAVING)return;GSAVING=true;const sel=GSEL;
   try{if(!TG){const now=await gNow();if(now.t>=gameDeadline(nx)){GERR="!Приём прогнозов на этот матч уже закрыт";renderGame();return}pk.ts=now.t;pk.clk=now.src}
     const picks=Object.assign({},(GMINE&&GMINE.picks)||{});if(picks[nx.d]){toast("Прогноз на этот матч уже сделан");return}picks[nx.d]=pk;
-    await DB.collection("game").doc(UID).set({picks,ts:pk.ts});sel.locked=true;hap("success");toast("Прогноз принят. Удачи!");renderGame()}catch(e){toast("Не сохранилось: нужен доступ участника к приложению")}finally{GSAVING=false}}
+    await DB.collection("game").doc(UID).set({picks,ts:pk.ts});sel.locked=true;if(pk.sim){sel.sim=pk.sim;GVMNEW=nx.d;setTimeout(()=>{GVMNEW=null},30000)}hap("success");toast(pk.sim?"Прогноз принят. Смотри, как сыграл твой состав!":"Прогноз принят. Удачи!");renderGame()}catch(e){toast("Не сохранилось: нужен доступ участника к приложению")}finally{GSAVING=false}}
 function renderGame(){const el=document.getElementById("gameBody");if(!el||!STATE.LU)return;gSealBuild();const nx=gameNext();
   const mine=(GMINE&&GMINE.picks)||{};const cur=nx?mine[nx.d]:null;
   if(nx&&(!GSEL||GSEL._d!==nx.d)){const dr=gDraftLoad(nx.d);GSEL=cur?{w:cur.w,gf:String(cur.gf),ga:String(cur.ga),a:cur.a||"",fg:cur.fg||null,ot:cur.ot||null,sh:cur.sh||null,lu:gNorm(cur),_d:nx.d,locked:true}:{w:dr?dr.w:null,gf:dr?dr.gf:"",ga:dr?dr.ga:"",a:dr?dr.a:"",fg:dr?dr.fg||null:null,ot:dr?dr.ot||null:null,sh:dr?dr.sh||null:null,lu:gNorm(dr&&dr.lu),_d:nx.d,locked:false}}
@@ -3542,7 +3580,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
    ${gFull?`<h3>${qn()}. Твой состав <small class="note">${filled} из 21</small></h3>
    <p class="legend">Нажми на пустое место и выбери игрока. Рядом с каждым — очки, плюс-минус, время на льду, скорость и форма.</p>
    ${!lock?`<div class="actions gm-auto"><button class="btn pri" id="gAuto">⚡ Заполнить автоматически</button>${COACH[0]?`<button class="btn" id="gAutoC">Как у Козлова</button>`:""}${filled?`<button class="btn" id="gClear">Очистить</button>`:""}</div><p class="legend">Автосостав ставит лучших по модели приложения только на пустые места — твоих игроков не трогает. Травмированных не берёт.</p>`:""}
-   <div class="sec gm-fives">${fives}</div>`:""}
+   <div class="sec gm-fives">${fives}</div>${UI==="lite"?gSimBlock(nx,lock,cur):""}`:""}
    <h3>${qn()}. Кто победит <small class="note">+100</small></h3>
    <div class="gm-pick"><button data-gw="S" style="--tc:#00843d;--tx:#fff" aria-pressed="${GSEL.w==="S"}"${lock?" disabled":""}>Салават</button><button data-gw="O" style="--tc:${teamColor(nx.o)[0]};--tx:${teamColor(nx.o)[1]}" aria-pressed="${GSEL.w==="O"}"${lock?" disabled":""}>${esc(nx.o)}</button></div>
    <h3>${qn()}. Счёт <small class="note">точный +50, разница +20</small></h3>
@@ -3558,14 +3596,14 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
    <h3>${qn()}. Твой игрок матча <small class="note">гол +30, передача +15</small></h3>
    ${(()=>{const ap=GSEL.a&&P.find(p=>p.name===GSEL.a);return `<button class="btn gm-agent" id="gAgentBtn" type="button"${lock?" disabled":""}>${ap?`<b>${esc(SUR(ap.name))}</b> ${esc(ap.name.split(" ")[0])} · ${ap.pos==="F"?"нападающий":"защитник"}${lock?"":" — изменить"}`:"Выбери игрока из всего состава"}</button>`})()}
    ${GERR&&GERR.startsWith("!")?`<p class="gm-err" role="alert">${esc(GERR.slice(1))}</p>`:""}
-   ${lock?"":`<div class="actions"><button class="btn pri" id="gSave"${noDb||!today?" disabled":""}>Отправить прогноз</button></div>`}
+   ${lock?"":`<div class="actions"><button class="btn pri" id="gSave"${noDb||!today?" disabled":""}>${GMODE==="full"&&UI==="lite"?"Отправить прогноз и сыграть матч":"Отправить прогноз"}</button></div>`}
    ${saveNote}
    ${noDb&&TG?`<p class="note">Прогнозы и рейтинг в Телеграме появятся в следующем обновлении. Собрать состав можно уже сейчас.</p>`:""}${noDb&&!TG?`<p class="note">Отправлять прогнозы и соревноваться можно, когда приложение открыто в Claude. Друзья увидят рейтинг, если ты поделишься с ними приложением через меню «Поделиться».</p>`:""}
   </div>`:`<div class="panel"><p class="note">Ближайшего матча в календаре нет. Прогнозы откроются, когда он появится.</p></div>`;
   const histDates=[...new Set([...Object.keys(mine),...Object.keys(GSEAL).filter(d=>GSEAL[d].picks[UID])])].sort().reverse();
   const hist=histDates.map(d=>{const g=GAMES.find(z=>z.d===d);const sd=GSEAL[d];const sp=sd&&sd.picks[UID];const pk=sp||mine[d];const head=(v)=>`<div class="wf"><div class="wf-h"><span>${esc(dLong(d))} · ${esc(g?g.o:pk.o||"")} ${g?`${g.gf}:${g.ga}${g.x?" "+g.x:""}`:""}</span><b class="gm-pts">${v}</b></div>`;
     const extra=[pk.fg?`первый гол — ${pk.fg==="S"?"Салават":"соперник"}`:"",pk.ot?`овертайм — ${pk.ot==="y"?"да":"нет"}`:"",pk.sh?`броски — ${pk.sh==="hi"?"30 и больше":"меньше 30"}`:""].filter(Boolean).join(", ");
-    const line=`<div class="wf-i"><span>Прогноз ${pk.w==="S"?"победа Салавата":"победа соперника"}, ${pk.gf}:${pk.ga}${extra?`; ${extra}`:""}. Твой игрок: ${esc(pk.a?SUR(pk.a):"—")}.</span></div>`;
+    const line=`<div class="wf-i"><span>Прогноз ${pk.w==="S"?"победа Салавата":"победа соперника"}, ${pk.gf}:${pk.ga}${extra?`; ${extra}`:""}. Твой игрок: ${esc(pk.a?SUR(pk.a):"—")}.${pk.sim?` Виртуальный матч: ${pk.sim.gf}:${pk.sim.ga}${pk.sim.x?" "+esc(pk.sim.x):""}, сила состава ${Math.round((+pk.sim.p||0)*100)}%.`:""}</span></div>`;
     if(!g)return head("ждём матч")+line+`<div class="wf-i"><span class="dot ${sp?"g":"m"}"></span><span>${sp?(TG?"Прогноз зафиксирован и идёт в зачёт.":"Прогноз отправлен вовремя и идёт в зачёт."):sd?"Прогноз не попал в зачёт: он отправлен после закрытия приёма.":TG?"Прогноз будет зафиксирован за 10 минут до начала матча.":"Прогноз принят. Приём закрывается за 10 минут до начала матча."}</span></div></div>`;
     if(!sd)return head("—")+line+`<div class="wf-i"><span class="dot w"></span><span>Прогнозы на этот матч не были зафиксированы, очки за него не начисляются никому.</span></div></div>`;
     if(!sp)return head("0")+line+`<div class="wf-i"><span class="dot w"></span><span>Прогноз не попал в зачёт: он отправлен после закрытия приёма.</span></div></div>`;
@@ -3595,6 +3633,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
    <li><b>Два режима.</b> Быстрый — без состава, за 30 секунд. Полный — с твоим составом из 21 игрока: только в нём начисляются очки тренера. Оба режима в одном рейтинге.</li>
    <li><b>Генменеджер (прогноз):</b> угадал победителя — 100, точный счёт — ещё 50, угадал разницу голов — 20, кто забьёт первым — 20, будет ли овертайм — 15, бросит ли «Салават» 30 раз и больше — 15.</li>
    <li><b>Тренер (твой состав):</b> гол игрока из твоего состава — 10, передача — 5, игрок не сыграл — минус 5, каждый игрок, которого Козлов поставил в то же звено, — 3, угадал стартового вратаря — 10, и ещё 20, если он выиграл.</li>
+   <li><b>Виртуальный матч (полный режим):</b> при отправке прогноза твой состав один раз играет матч с соперником по модели приложения. Сила состава — шанс победы по модели: 50% — 20 очков тренера, 60% — 40, 65% и выше — 50, меньше 40% — 0. Виртуальный матч угадал победителя реального — ещё 20, точный счёт — 50.</li>
    <li><b>Агент (твой игрок):</b> гол — 30, передача — 15, плюс-минус — 5 за каждое очко, попал в тройку самых быстрых по слежению КХЛ — 10, не сыграл — минус 10.</li>
    <li>${TG?"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается, и все прогнозы фиксируются в отдельном хранилище, которое участники изменить не могут. Очки считаются только по зафиксированным прогнозам, поэтому поменять прогноз после начала матча нельзя.":"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается. Очки приложение считает само и только по прогнозам, отправленным до этого срока."}</li><li>Очки появляются после утреннего обновления данных.</li></ul></div>`}
 document.addEventListener("click",e=>{
@@ -3614,6 +3653,7 @@ document.addEventListener("click",e=>{
   if(e.target.closest("[data-glinv]")){leagueInvite(GLEAGUES.find(l=>l.id===GLEAGUE));return}
   if(e.target.closest("[data-glleave]")){const l=GLEAGUES.find(x=>x.id===GLEAGUE);if(l)tgApi("POST","/league/leave",{id:l.id}).then(()=>{GLEAGUE=null;toast(`Ты вышел из лиги «${l.name}»`);leaguesLoad()}).catch(()=>toast("Не получилось, попробуй позже"));return}
   if(e.target.closest("[data-gshare]")){gShare();return}
+  if(e.target.closest("[data-gvmx]")){const nx=gameNext();if(!nx)return;const cur=((GMINE&&GMINE.picks)||{})[nx.d];const st=gSimStr(nx,cur?gNorm(cur):GSEL.lu);if(st){GVMX={d:nx.d,sim:gSimPlay(nx,st)};renderGame()}return}
   if(e.target.id==="gClear"&&GSEL&&!GSEL.locked){GSEL.lu=gEmpty();gDraftSave();renderGame();return}
   if((e.target.id==="gAuto"||e.target.id==="gAutoC")&&GSEL&&!GSEL.locked){gAuto(e.target.id==="gAutoC"?"coach":"model");return}
   if(e.target.id==="gSave"){const nx=gameNext();if(!nx||!DB||!GSEL||GSEL.locked)return;const gf=GSEL.gf,ga=GSEL.ga;const lu=GSEL.lu;const empty=[...lu.f.flat(),...lu.d.flat(),lu.g].filter(x=>!x).length;let m="";
@@ -4220,7 +4260,7 @@ if(TG){setTimeout(()=>{const sp=(TG.initDataUnsafe||{}).start_param||"";if(!/^L[
   new MutationObserver(all).observe(document.body,{childList:true,subtree:true});addEventListener("resize",all);addEventListener("hashchange",()=>setTimeout(all,60));all()})();
 
 /* ===== Обучение при первом входе: три экрана ===== */
-const ONB=[["🏒","Быстро или с составом","Быстрый режим — за 30 секунд: результат и твой игрок. В полном ещё расставь игроков по пятёркам: за состав дают очки тренера."],
+const ONB=[["🏒","Быстро или с составом","Быстрый режим — за 30 секунд: результат и твой игрок. В полном ещё расставь игроков по пятёркам и сыграй ими виртуальный матч: за состав дают очки тренера."],
   ["🎯","Поставь счёт","Выбери, кто победит, угадай счёт, кто забьёт первым, будет ли овертайм и сколько бросит «Салават». Ещё выбери своего игрока: его голы и передачи приносят очки тебе. Прогноз принимается в день матча."],
   ["🏆","Получай очки","За победителя, счёт, голы своих игроков и совпадения с тренером начисляются очки. Соревнуйся в рейтинге и зови друзей в свою лигу."]];
 let ONBI=0;
