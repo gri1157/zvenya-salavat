@@ -140,7 +140,7 @@ expect("лента: дубли удаления схлопываются", [(x["
     [(19, "Евгений Прохоров"), (211, "Девин Броссо")])
 state["page"] = page(3425).replace("<h3>3 период</h3>", "<h3>3 период</h3><span>6 : 5</span><h3>Овертайм</h3>")
 expect("овертайм по заголовку", tick(8400), ["⏱ Начался овертайм!\nСалават Юлаев 6:5 Адмирал"])
-expect("через 4 часа live выключен", (tick(4 * 3600 + 60), api.LIVE), ([], {"on": False}))
+expect("через 4 часа трансляция молчит, в приложении — итог", (tick(4 * 3600 + 60), api.LIVE["fin"], api.LIVE["x"]), ([], True, "ОТ"))
 
 # напоминания: без прогноза — всем подписанным, с прогнозом — только владельцу
 subs_ = {"1": {"on": True}, "2": {"on": True}, "3": {"on": False}, "4": {"on": True}, "5": {"on": False}}
@@ -222,6 +222,21 @@ expect("голос за лучшего игрока", (r["method"], r["text"]), 
 api.bot_update({"callback_query": {"id": "q2", "from": {"id": 5}, "data": "mvp|2026-11-16|0"}})
 expect("повторный голос заменяет прежний", api.mvp_tally("2026-11-16")["c"][0], {"name": "Данил Алалыкин", "n": 1})
 expect("счёт в плашке приложения: матч окончен", (api.LIVE["us"], api.LIVE["them"], api.LIVE["fin"]), (6, 5, True))
+expect("итог закреплён на сервере", {k: api._cache["finals"]["2026-11-16"][k] for k in ("us", "them", "x", "fin")}, {"us": 6, "them": 5, "x": "", "fin": True})
+tick(4 * 3600 + 60)
+expect("через 4 часа — закреплённый итог вместо трансляции", {k: api.LIVE.get(k) for k in ("on", "fin", "kept", "us", "them", "o")},
+       {"on": True, "fin": True, "kept": True, "us": 6, "them": 5, "o": "Адмирал"})
+tick(49 * 3600)
+expect("через 48 часов итог больше не держится", api.LIVE, {"on": False})
+api.live_set("2026-11-16", {"o": "Адмирал", "home": 1, "kickoff": KICK}, KICK + 9000, 3, 2, 5, [], st={"fin": True})
+expect("победа по буллитам: x = Б", (api.LIVE["x"], api._cache["finals"]["2026-11-16"]["x"]), ("Б", "Б"))
+api.sm_goals = lambda d: [(300, "Шипачев В.", []), (3900, "Маджо М.", [])]
+api._cache["finals"]["2026-11-16"].pop("so", None)
+api.live_set("2026-11-16", {"o": "Адмирал", "home": 1, "kickoff": KICK}, KICK + 9100, 3, 2, 5, [], st={"fin": True})
+expect("победный буллит — со Спорт Mail, закреплён", (api.LIVE["so"], api._cache["finals"]["2026-11-16"]["so"]),
+       ({"who": "Маджо М.", "mine": True}, {"who": "Маджо М.", "mine": True}))
+api.live_set("2026-11-16", {"o": "Адмирал", "home": 1, "kickoff": KICK}, KICK + 9000, 2, 3, 4, [], st={"fin": True})
+expect("поражение в овертайме: x = ОТ", api.LIVE["x"], "ОТ")
 r = api.bot_update({"my_chat_member": {"chat": {"id": -200, "type": "supergroup", "title": "Уфа хоккей"}, "new_chat_member": {"status": "member"}}})
 expect("бот добавлен в чат — приветствие и запись", (r["chat_id"], api._cache["groups"]["-200"]["on"]), (-200, True))
 r = api.bot_update({"message": {"chat": {"id": -200, "type": "supergroup"}, "text": "/table@zvenya_salavat_bot"}})

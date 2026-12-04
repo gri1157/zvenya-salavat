@@ -284,6 +284,8 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .livefeed .lv-team{font-size:14px;font-weight:700;color:var(--ink);min-width:0;overflow-wrap:anywhere}
 .livefeed .lv-team:last-child{text-align:right}
 .livefeed .lv-num{font-family:var(--display);font-size:32px;font-weight:800;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lv-so{margin-top:8px;font-size:14px;color:var(--ink)}.lv-so b{font-weight:800}
+.lv-num .lv-x{font-size:.45em;font-weight:800;margin-left:4px;vertical-align:super;color:var(--muted)}
 .lf-list{list-style:none;margin:10px 0 0;padding:0;border-top:1px solid var(--line)}
 .lf-ev{display:grid;grid-template-columns:44px 22px 1fr;gap:8px;align-items:start;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)}
 .lf-ev:last-child{border-bottom:0}
@@ -1106,7 +1108,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.130";
+const APP_VERSION="1.115.131";
 const UPDATED={n:6,date:"2 декабря 2026",table:"3 декабря",after:"матча с Ак Барс (1 декабря, 2:0)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1536,7 +1538,7 @@ function teamIdx(t){const k=5;const att=((t[5]+LEAGUE_G*k)/(t[2]+k))/LEAGUE_G,de
 const TIDX=TEAMS.map(teamIdx).sort((a,b)=>b.rating-a.rating);
 const todayISO=(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`})();
 // ближайший матч берём из календаря CAL: RIVALS заполняет сборщик и иногда не успевает (04.12 там не было «Амура»)
-const nextRival=()=>{const c=CAL.find(x=>x[0]>=todayISO);const r=c&&RIVALS.find(q=>q.when===c[0]&&q.name===c[2]);if(r)return r;
+const nextRival=()=>{const done=typeof LIVE!=="undefined"&&LIVE&&LIVE.fin?LIVE.d:"";const c=CAL.find(x=>x[0]>=todayISO&&x[0]!==done);const r=c&&RIVALS.find(q=>q.when===c[0]&&q.name===c[2]);if(r)return r;
   if(!c)return RIVALS.find(q=>q.when>=todayISO)||RIVALS[RIVALS.length-1];const t=TL.find(q=>q.d===c[0])||{};
   return {name:c[2],date:dLong(c[0]),when:c[0],home:!!c[3],place:c[3]?"Уфа-Арена":(t.loc?t.loc[0]:"на выезде")}};
 let rivalName=null,rivalHome=null,useForm=true,SIM=null,VMATCH=null;
@@ -3375,39 +3377,47 @@ function tgDB(){const doc=(c,id)=>({get:async()=>{const j=await tgApi("GET",`/d/
 var LIVE=null,LIVE_T=null;
 const lvName=w=>LANG==="en"?(NAMES_EN[w]||trLat(w)):w;
 const lvClock=t=>`${Math.floor(t/60)}:${String(t%60).padStart(2,"0")}`;
-function lvPer(l){return l.fin?(LANG==="en"?"Final":"Матч окончен"):l.period===5?(LANG==="en"?"Shootout":"Буллиты"):l.period===4?(LANG==="en"?"Overtime":"Овертайм"):l.period>0?(LANG==="en"?"Period "+l.period:l.period+"-й период"):(LANG==="en"?"Starting":"Матч начинается")}
+/* итог: «Победа по буллитам», «Поражение в овертайме», «Победа» */
+function lvRes(l){const en=LANG==="en",w=l.us>l.them,x=l.x||"";if(l.us===l.them)return en?"Final":"Матч окончен";
+  return en?(w?"Win":"Loss")+(x==="Б"?" in shootout":x==="ОТ"?" in overtime":""):(w?"Победа":"Поражение")+(x==="Б"?" по буллитам":x==="ОТ"?" в овертайме":"")}
+function lvPer(l){return l.fin?lvRes(l):l.period===5?(LANG==="en"?"Shootout":"Буллиты"):l.period===4?(LANG==="en"?"Overtime":"Овертайм"):l.period>0?(LANG==="en"?"Period "+l.period:l.period+"-й период"):(LANG==="en"?"Starting":"Матч начинается")}
 function lvHead(l){const us="Салават Юлаев",t=l.home?[us,l.o]:[l.o,us],n=l.home?[l.us,l.them]:[l.them,l.us];
   return `<div class="lv-top"><span class="lv-dot"></span><span>${l.fin?(LANG==="en"?"Score":"Счёт матча"):(LANG==="en"?"Live":"Матч идёт")}</span><span class="lv-per">${lvPer(l)}</span></div>
-   <div class="lv-score"><span class="lv-team">${esc(lvName(t[0]))}</span><span class="lv-num">${+n[0]||0}:${+n[1]||0}</span><span class="lv-team">${esc(lvName(t[1]))}</span></div>`}
+   <div class="lv-score"><span class="lv-team">${esc(lvName(t[0]))}</span><span class="lv-num">${+n[0]||0}:${+n[1]||0}${l.fin&&l.x?`<small class="lv-x">${l.x==="Б"?(LANG==="en"?"SO":"Б"):(LANG==="en"?"OT":"ОТ")}</small>`:""}</span><span class="lv-team">${esc(lvName(t[1]))}</span></div>${lvSo(l)}`}
+/* автор победного буллита */
+function lvSo(l){if(!(l.fin&&l.x==="Б"&&l.so&&l.so.who))return "";const en=LANG==="en";
+  return `<div class="lv-so">🎯 ${en?"Shootout winner":"Победный буллит"}: <b>${esc(lvName(l.so.who))}</b>${l.so.mine?"":` (${esc(lvName(l.o))})`}</div>`}
 /* лента трансляции: голы с передачами, удаления, начало периодов — новые сверху */
 function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   for(const g of l.goals||[]){const sc=l.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;
-    const head=g.mine?(en?"Salavat goal!":"Гол «Салавата»!"):g.mine===false?(en?"Goal — ":"Гол — ")+opp:(en?"Goal":"Гол");
-    ev.push({t:g.t,k:"goal",ours:!!g.mine,ic:g.mine?"🚨":"🏒",b:`${head} ${sc}`,s:lvName(g.who)+((g.a||[]).length?` (${g.a.map(lvName).join(", ")})`:"")})}
+    const so=g.t>=3900;
+    const head=so?(en?"Shootout winner":"Победный буллит")+(g.mine===false?" — "+opp:""):g.mine?(en?"Salavat goal!":"Гол «Салавата»!"):g.mine===false?(en?"Goal — ":"Гол — ")+opp:(en?"Goal":"Гол");
+    ev.push({t:so?3901:g.t,k:"goal",so,ours:!!g.mine,ic:so?"🎯":g.mine?"🚨":"🏒",b:so?head:`${head} ${sc}`,s:lvName(g.who)+((g.a||[]).length?` (${g.a.map(lvName).join(", ")})`:"")})}
   for(const p of l.pens||[]){const team=p.mine?(en?"Salavat Yulaev":"«Салават Юлаев»"):p.mine===false?opp:"";
     ev.push({t:p.t,k:"pen",ic:"⛔",b:(en?"Penalty":"Удаление")+(team?" · "+team:""),s:lvName(p.who)+(p.why&&!en?" — "+p.why:"")})}
   const np=Math.min(l.period||0,5);
   for(let p=1;p<=np;p++)ev.push({t:p===5?3899.5:(p-1)*1200-.5,k:"per",ic:"▶️",b:p===5?(en?"Shootout":"Серия буллитов"):p===4?(en?"Overtime":"Овертайм"):p===1?(en?"Game on":"Матч начался"):(en?"Period "+p:p+"-й период")});
   ev.sort((a,b)=>b.t-a.t);
-  const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}</div></li>`).join("");
-  const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${en?"Final whistle":"Матч окончен"}</b></div></li>`:"";
+  const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"||e.so?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}</div></li>`).join("");
+  const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${en?"Final whistle":"Матч окончен"} · ${esc(lvRes(l))}</b></div></li>`:"";
   const upd=l.ts?new Date(l.ts*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"}):"";
   return lvHead(l)+(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
-    +`<p class="lf-note">${l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
+    +`<p class="lf-note">${l.kept?(en?"Result is pinned until the match is added to the stats. ":"Итог закреплён, пока матч не внесён в статистику. "):l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
 function renderLive(){const bar=document.getElementById("zvLive"),fg=document.getElementById("zvFeedGame"),fm=document.getElementById("zvFeedGames");
-  const l=LIVE,on=!!(l&&l.on),v=curView(),inFeed=on&&UI==="lite"&&(v==="game"||v==="games");
+  const l=LIVE,on=!!(l&&l.on)&&!(l.fin&&GAMES.some(g=>g.d===l.d)),v=curView(),inFeed=on&&UI==="lite"&&(v==="game"||v==="games");
   for(const [el,id] of [[fg,"game"],[fm,"games"]]){if(!el)continue;
     if(on&&v===id){el.className="livefeed"+(l.fin?" fin":"");el.innerHTML=lvFeed(l);el.hidden=false}else el.hidden=true}
   if(!bar)return;if(!on||inFeed){bar.hidden=true;return}
-  const g=(l.goals||[])[(l.goals||[]).length-1];
+  const g=(l.goals||[]).filter(x=>x.t<3900).slice(-1)[0];
   bar.className="livebar"+(l.fin?" fin":"");
-  bar.innerHTML=lvHead(l)+(g?`<div class="lv-last"><span>${LANG==="en"?"Last goal:":"Последний гол:"}</span> <span>${esc(lvName(g.who))}, ${lvClock(g.t)}</span></div>`:"")
+  bar.innerHTML=lvHead(l)+(g&&!lvSo(l)?`<div class="lv-last"><span>${LANG==="en"?"Last goal:":"Последний гол:"}</span> <span>${esc(lvName(g.who))}, ${lvClock(g.t)}</span></div>`:"")
    +(UI==="lite"?`<a class="lv-more" href="#games">${LANG==="en"?"Full live feed →":"Вся трансляция →"}</a>`:"");
   bar.hidden=false}
 addEventListener("hashchange",()=>setTimeout(renderLive,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset]"))setTimeout(renderLive,0)});
 function liveTick(){clearTimeout(LIVE_T);if(document.hidden){LIVE_T=setTimeout(liveTick,60000);return}
-  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){LIVE=j;renderLive()}}).catch(()=>{})
+  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){const nf=!!(j.fin&&!(LIVE&&LIVE.fin));LIVE=j;renderLive();
+    if(nf&&j.d===todayISO&&typeof render==="function")try{render()}catch(e){}}}).catch(()=>{})
    .finally(()=>{LIVE_T=setTimeout(liveTick,LIVE&&LIVE.on&&!LIVE.fin?20000:120000)})}
 if(TG){setTimeout(liveTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)liveTick()})}
 var TGSUB=null,TGGOALS=null,TGMVP=null;
