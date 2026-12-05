@@ -1,0 +1,11 @@
+name: probe-js
+on:
+  push:
+    branches: [probe/js]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/server/probe_js.py 129438
