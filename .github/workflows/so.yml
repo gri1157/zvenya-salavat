@@ -1,0 +1,46 @@
+name: Серия буллитов
+
+# Дописывает в приложение серию буллитов уже внесённого матча (кто бросал, кто забил): берёт протокол khl.ru и пишет const SOS.
+# Новые матчи с буллитами «Сборщик матча» запоминает сам; этот запуск нужен для матчей, внесённых раньше, — вручную, с датой.
+on:
+  workflow_dispatch:
+    inputs:
+      date: { description: 'Дата матча ГГГГ-ММ-ДД', required: true }
+
+permissions:
+  contents: write
+
+concurrency: { group: league, cancel-in-progress: false }
+
+jobs:
+  so:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      D: ${{ inputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Дата
+        run: echo "$D" | grep -Eq '^20[0-9]{2}-[0-9]{2}-[0-9]{2}$' || { echo "дата не ГГГГ-ММ-ДД"; exit 1; }
+      - name: Браузер
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Протокол khl.ru
+        run: ZV_FORCE="$D" node .github/data/match_fetch.js index.html /tmp/match
+      - name: Дописать серию
+        run: |
+          [ -f "/tmp/match/khl-$D.json" ] || { echo "протокол не выгрузился"; exit 1; }
+          python3 .github/data/add_game.py --so index.html "/tmp/match/khl-$D.json" "$D"
+      - name: Автопроверка
+        run: node .github/qa/check.js index.html qa-shots
+      - name: Сохранить
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add index.html
+          git diff --cached --quiet && { echo "ничего не изменилось"; exit 0; }
+          git commit -m "Серия буллитов $D (khl.ru)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1

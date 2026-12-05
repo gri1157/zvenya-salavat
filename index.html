@@ -296,6 +296,16 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .lf-ev.ours .lf-body b{color:var(--accent)}
 .lf-ev.per{grid-template-columns:44px 22px 1fr;color:var(--muted);font-size:13px}
 .lf-ev.per .lf-body b{font-weight:600;color:var(--muted)}
+.lf-per{margin:12px 0 0}
+.lf-per h3{margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.lf-pt{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums}
+.lf-pt th,.lf-pt td{padding:6px 1px;text-align:center;border-bottom:1px solid var(--line);color:var(--ink);white-space:nowrap}
+.lf-pt th{font-weight:700;color:var(--muted);font-size:11px}
+.lf-pt th:first-child,.lf-pt td:first-child{text-align:left;width:44px;padding-left:0}
+.lf-pt td:nth-child(2){font-weight:800;width:38px}
+.lf-pt tr.tot td{font-weight:700;border-bottom:0}
+.lf-pt tr.tot td:first-child{color:var(--muted);font-weight:600}
+.lf-pnote{margin:6px 0 0;color:var(--muted);font-size:11px;line-height:1.4}
 .lf-empty{margin:10px 0 0;color:var(--muted);font-size:13px}
 .lf-note{margin:10px 0 0;color:var(--muted);font-size:12px}
 @media (prefers-reduced-motion:reduce){.livebar .lv-dot,.livefeed .lv-dot{animation:none}}
@@ -1228,6 +1238,7 @@ const AH=[["2026-09-05",34,26,[["Семен Вязовой",3600,26,24]],[[0,947
 // время на льду, которого нет в протоколе КХЛ: 29.11 сайт отдал обрывки смен у всех (≈5 минут вместо 15–20), 01.12 у Шайхлисламова смены выпали.
 // В средние такие матчи не входят; на графиках — пропуск, в таблицах матчей — «—». {дата: "all" или [индексы RAW]}
 const TOI_BAD={"2026-11-29":"all","2026-12-01":[27]};
+const SOS={"2026-11-10":{"r":[[0,"Тянулин Артур","Вязовой Семён",1],[1,"Ремпал Шелдон","Озолин Ярослав",1],[0,"Хоружев Никита","Вязовой Семён",0],[1,"Маджио Мэттью","Озолин Ярослав",0],[0,"Белозёров Андрей Ал.","Вязовой Семён",0],[1,"Жаровский Александр","Озолин Ярослав",0],[0,"Тянулин Артур","Вязовой Семён",0],[1,"Ремпал Шелдон","Озолин Ярослав",0],[0,"Бикмуллин Рафаэль","Вязовой Семён",0],[1,"Жаровский Александр","Озолин Ярослав",0],[0,"Точилкин Герман","Вязовой Семён",0],[1,"Шипачёв Вадим","Озолин Ярослав",0],[0,"Белозёров Андрей Ал.","Вязовой Семён",1],[1,"Загребин Максим","Озолин Ярослав",0]],"s":[1,2]}};
 // MyScore (myscore.ru) по матчам: [зрителей, арена, судьи] — заполняет .github/data/myscore_check.py --msi
 const MSI={"2026-09-05":[5331,"Ледовый дворец",null],"2026-09-07":[12011,"Арена G-Drive","Birin V., Сидоренко М."],"2026-09-09":[10035,"Барыс Арена","Morozov S., Svetilov A."],"2026-09-16":[8522,"Уфа-Арена","Soin A., Yudakov S."],"2026-09-18":[7632,"Уфа-Арена","Mochalov V., Romasko E."],"2026-09-20":[7269,"Уфа-Арена","Romasko E., Fateyev I."],"2026-09-23":[7522,"Уфа-Арена","Akuzovsky N., Сидоренко М."],"2026-09-26":[9137,"ВТБ Арена","Morozov S., Naumov D."],"2026-09-28":[12350,"VOLGA Arena","Gashilov V., Naumov D."],"2026-09-30":[5991,"Большой","Morozov S., Shalagin N."],"2026-10-02":[8522,"Уфа-Арена","Lavrentyev A., Shuvalov V."],"2026-10-14":[7975,"Уфа-Арена","Gamalei E., Spirin V."],"2026-10-17":[7100,"Платинум Арена","Spirin V., Shalagin N."],"2026-10-19":[3555,"Фетисов-Арена","Ovchinnikov P., Mochalov V."],"2026-10-21":[7343,"Арена Металлург","Белов А., Gofman A."],"2026-10-25":[8522,"Уфа-Арена","Belyayev S., Morozov S."],"2026-10-27":[8518,"Уфа-Арена","Дударов А., Kochetov E."],"2026-11-01":[8728,"SKA Arena","Birin V., Svetilov A."],"2026-11-04":[7588,"Уфа-Арена","Красотин Н., Oskirko Y."],"2026-11-06":[7643,"Уфа-Арена","Lavrentyev A., Oskirko Y."],"2026-11-10":[3953,"Нефтехимик","Gofman A., Дударов А."],"2026-11-12":[7952,"Уфа-Арена","Birin V., Yudakov S."],"2026-11-16":[6743,"Уфа-Арена","Belyayev D., Красотин Н."],"2026-11-18":[7012,"Уфа-Арена","Mochalov V., Ovchinnikov P."],"2026-11-24":[6783,"Уфа-Арена","Svetilov A., Fateyev I."],"2026-11-26":[8464,"Уфа-Арена","Kochetov E., Fateyev I."],"2026-11-29":[11987,"SKA Arena","Spirin V., Shalagin N."],"2026-12-01":[8565,"Татнефть-Арена","Белов А., Naumov D."],"2026-12-04":[6934,"Уфа-Арена","Akuzovsky N., Дударов А."]};
 // календарь (РИА Новости, Sports.ru; время московское): [дата, время, соперник, дома 1 / в гостях 0]
@@ -2561,7 +2572,8 @@ function razbor(d){
     if(x==="Б")goals.push(`🎯 ${home?`${gf}:${ga}`:`${ga}:${gf}`} победный буллит — ${won?"наш":opp}`)}
   const tgTitle=`📊 Разбор: ${home?`Салават Юлаев ${gf}:${ga} ${opp}`:`${opp} ${ga}:${gf} Салават Юлаев`}${x?" "+x:""}`;
   const tg=[tgTitle,...(goals.length?["","Шайбы:",...goals,""]:[]),...lines.filter(l=>!/^Протокол игроков|^Очки:/.test(l)).slice(0,9)].join("\n");
-  return {d,title,kv,lines,tg,goals};
+  const so=typeof SOS!=="undefined"&&SOS[d]&&SOS[d].r&&SOS[d].r.length?SOS[d]:null;
+  return {d,title,kv,lines,tg,goals,so,opp};
 }
 const res3=(won,x)=>won?(x?`Победа (${x})`:"Победа"):(x?`Поражение (${x})`:"Поражение");
 const sv3=r=>r>=1?"1.000":"."+String(Math.round(r*1000)).padStart(3,"0");
@@ -2574,6 +2586,7 @@ function razborHTML(){
    ${MSI[r.d]?`<p class="note" style="margin:-6px 0 10px">${[MSI[r.d][1]?`Арена: ${esc(MSI[r.d][1])}`:"",MSI[r.d][0]?`зрителей ${MSI[r.d][0].toLocaleString("ru-RU")}`:"",MSI[r.d][2]?`судьи: ${esc(MSI[r.d][2])}`:""].filter(Boolean).join(" · ")} <small>(MyScore)</small></p>`:""}
    <div class="kpis">${r.kv.map(([k,v,sm])=>`<div class="tile"><span>${esc(k)}</span><b style="font-size:15px">${esc(v)}</b>${sm?`<small>${esc(sm)}</small>`:""}</div>`).join("")}</div>
    ${r.goals&&r.goals.length?`<div class="panel"><h3>Шайбы</h3>${r.goals.map(l=>`<p class="note" style="margin:3px 0">${esc(l)}</p>`).join("")}</div>`:""}
+   ${r.so?`<div class="panel"><h3>Серия буллитов · Салават ${r.so.s[0]}:${r.so.s[1]} ${esc(r.opp)}</h3>${r.so.r.map(([ours,who,gk,hit])=>`<p class="note" style="margin:3px 0">${hit?"✅":"❌"} <b>${esc(ours?"Салават":r.opp)}</b> — ${esc(who)}${hit||!gk?"":` <small>(вр. ${esc(gk)})</small>`}</p>`).join("")}</div>`:""}
    <div class="panel"><h3>Почему так вышло</h3>${r.lines.map(l=>`<p class="note" style="margin:4px 0">• ${esc(l)}</p>`).join("")}</div>
    <p class="note">По официальным протоколам: khl.ru (броски, большинство, штрафы, блоки, силовые, скорость), Allhockey (время и броски игроков). Этот же разбор утром после матча приходит в Telegram.</p></div>`;
 }
@@ -3418,6 +3431,14 @@ function lvHead(l){const us="Салават Юлаев",t=l.home?[us,l.o]:[l.o,u
 /* автор победного буллита */
 function lvSo(l){if(!(l.fin&&l.x==="Б"&&l.so&&l.so.who))return "";const en=LANG==="en";
   return `<div class="lv-so">🎯 ${en?"Shootout winner":"Победный буллит"}: <b>${esc(lvName(l.so.who))}</b>${l.so.mine?"":` (${esc(lvName(l.o))})`}</div>`}
+/* итоги по периодам: счёт после периода и цифры за него (Салават : соперник), внизу — весь матч */
+const PERC=[["sog","Бр","Sh"],["pim","Штр","PIM"],["pp","Бол","PP"],["fo","Вбр","FO"],["hit","Сил","Hit"],["blk","Бл","Blk"]];
+function lvPers(l){const p=l.per,en=LANG==="en";if(!p)return "";const ps=p.ps||[],now=p.now||{};if(!ps.length&&!Object.keys(now).length)return "";
+  const c=a=>a?`${a[0]==null?"—":a[0]}:${a[1]==null?"—":a[1]}`:"—";
+  const rows=ps.map(q=>`<tr><td>${q.p===4?(en?"OT":"ОТ"):en?"P"+q.p:q.p+"-й"}</td><td>${(q.sc||[0,0]).join(":")}</td>${PERC.map(([k])=>`<td>${c((q.v||{})[k])}</td>`).join("")}</tr>`).join("");
+  const tot=Object.keys(now).length?`<tr class="tot"><td>${l.fin?(en?"Total":"Матч"):(en?"Now":"Сейчас")}</td><td>${l.us}:${l.them}</td>${PERC.map(([k])=>`<td>${c(now[k])}</td>`).join("")}</tr>`:"";
+  return `<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">${en?"Score":"Счёт"}</th>${PERC.map(([,r,e])=>`<th scope="col">${en?e:r}</th>`).join("")}</tr></thead><tbody>${rows}${tot}</tbody></table>
+   <p class="lf-pnote">${en?"Salavat : opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks (opponent blocks aren’t published live).":"«Салават» : соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки (у соперника в трансляции их нет)."}</p></div>`}
 /* лента трансляции: голы с передачами, удаления, начало периодов — новые сверху */
 function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   for(const g of l.goals||[]){const sc=l.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;
@@ -3432,7 +3453,7 @@ function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"||e.so?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}</div></li>`).join("");
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${en?"Final whistle":"Матч окончен"} · ${esc(lvRes(l))}</b></div></li>`:"";
   const upd=l.ts?new Date(l.ts*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"}):"";
-  return lvHead(l)+(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
+  return lvHead(l)+lvPers(l)+(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
     +`<p class="lf-note">${l.kept?(en?"Result is pinned until the match is added to the stats. ":"Итог закреплён, пока матч не внесён в статистику. "):l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
 function renderLive(){const bar=document.getElementById("zvLive"),fg=document.getElementById("zvFeedGame"),fm=document.getElementById("zvFeedGames");
   const l=LIVE,on=!!(l&&l.on)&&!(l.fin&&GAMES.some(g=>g.d===l.d)),v=curView(),inFeed=on&&UI==="lite"&&(v==="game"||v==="games");

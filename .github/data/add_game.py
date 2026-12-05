@@ -45,6 +45,28 @@ def const(h, name):
     return v, st, end
 
 
+def parse_so(T, home):
+    """Серия буллитов из таблицы «Буллиты» протокола khl.ru: [[наш ли бросок, кто бросал, вратарь, забил]] по порядку
+    бросков и счёт серии [наши, их]. Строка — один бросок: бросающий хозяев в 1-й колонке «Игрок», гостей — в 3-й; вратарь,
+    которому бросают, — в противоположной «Вратарь». Забил — если счёт серии вырос. Нет таблицы — None."""
+    bt = [t for t in T if t['ctx'] and t['ctx'][0] == 'Буллиты']
+    if not bt: return None
+    att, la, lb, fa, fb = [], 0, 0, 0, 0
+    for r in bt[0]['rows'][1:]:
+        r = (list(r) + [''] * 5)[:5]
+        if not re.match(r'^\d+:\d+$', r[0]): continue
+        a, b = map(int, r[0].split(':'))
+        # в колонке «Счёт» — счёт серии (иногда после пары бросков раунда, поэтому смотрим рост у своей стороны:
+        # у бросавшего за хозяев — первое число, за гостей — второе)
+        if r[1]: by_home, who, gk, scored = True, r[1], r[4], a > la; la = max(la, a)
+        elif r[3]: by_home, who, gk, scored = False, r[3], r[2], b > lb; lb = max(lb, b)
+        else: continue
+        fa, fb = a, b
+        att.append([1 if by_home == home else 0, who.strip(), gk.strip(), 1 if scored else 0])
+    if not att: return None
+    return {'r': att, 's': [fa, fb] if home else [fb, fa]}
+
+
 def build(h, raw, D, today):
     notes = []
     T = raw['tables']
@@ -279,6 +301,13 @@ def build(h, raw, D, today):
     upd = 'const UPDATED={n:%d,date:"%d %s %d",table:"%s",after:"матча с %s (%d %s, %s)"};' % (
         int(mu[1]) + 1, dd, MON[mo - 1], y, tdate or mu[2], opp, dd2, MON[mo2 - 1], sc)
     out = out[:mu.start()] + upd + out[mu.end():]
+    # серия буллитов: кто бросал, против кого, забил ли — для разбора матча в приложении и бота
+    if x == 'Б' and 'const SOS=' in out:
+        so_rec = parse_so(T, home)
+        if so_rec:
+            if (so_rec['s'][0] > so_rec['s'][1]) != (res == 'W'): notes.append('серия буллитов %d:%d не совпала с итогом матча' % tuple(so_rec['s']))
+            SS, ss_, se_ = const(out, 'SOS'); SS[D] = so_rec
+            out = out[:ss_] + jdump(SS) + out[se_:]
     # игрокам без времени на льду записано их среднее — помечаем в TOI_BAD, чтобы приложение не считало его настоящим
     if avgi and 'const TOI_BAD=' in out:
         TB, ts, te = const(out, 'TOI_BAD')
@@ -289,7 +318,33 @@ def build(h, raw, D, today):
     return out, summary, notes
 
 
+def so_only(h, raw, D):
+    """Дописать серию буллитов уже внесённого матча (внесён до того, как сборщик начал их запоминать)."""
+    GAMES, _, _ = const(h, 'GAMES')
+    g = next((g for g in GAMES if g['d'] == D), None)
+    if not g: raise Bad('матча %s нет в GAMES' % D)
+    if g.get('x') != 'Б': raise Bad('матч %s закончился не буллитами' % D)
+    cal = [c for c in const(h, 'CAL')[0] if c[0] == D]
+    if not cal: raise Bad('нет матча %s в календаре CAL' % D)
+    if US not in raw.get('title', ''): raise Bad('в протоколе нет «Салавата»: ' + raw.get('title', '')[:120])
+    rec = parse_so(raw['tables'], cal[0][3] == 1)
+    if not rec: raise Bad('в протоколе нет таблицы «Буллиты»')
+    if (rec['s'][0] > rec['s'][1]) != (g['r'] == 'W'): raise Bad('серия %d:%d не совпала с итогом матча (%s)' % (rec['s'][0], rec['s'][1], g['r']))
+    SS, a, b = const(h, 'SOS'); SS[D] = rec
+    return h[:a] + jdump(SS) + h[b:], rec
+
+
 def main():
+    if '--so' in sys.argv:  # python3 add_game.py --so index.html протокол.json дата
+        a = [x for x in sys.argv[1:] if not x.startswith('--')]
+        h = open(a[0], encoding='utf-8').read()
+        try:
+            out, rec = so_only(h, json.load(open(a[1], encoding='utf-8')), a[2])
+        except Bad as e:
+            print('НЕ СХОДИТСЯ, ничего не пишу:', e); sys.exit(1)
+        print('Серия буллитов %s: %d бросков, %d:%d' % (a[2], len(rec['r']), rec['s'][0], rec['s'][1]))
+        open(a[0], 'w', encoding='utf-8').write(out); print('Записано.')
+        return
     a = [x for x in sys.argv[1:] if not x.startswith('--')]
     path, rawp, D = a[0], a[1], a[2]
     ti = sys.argv.index('--today') if '--today' in sys.argv else -1

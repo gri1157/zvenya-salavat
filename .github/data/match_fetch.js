@@ -34,6 +34,11 @@ async function main() {
   const html = fs.readFileSync(file, 'utf8');
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   const todo = missing(html, today);
+  // ZV_FORCE=2026-12-04: выгрузить протокол матча, который уже внесён (например, дописать серию буллитов)
+  for (const d of (process.env.ZV_FORCE || '').split(',').filter(Boolean)) {
+    const c = constOf(html, 'CAL').find(c => c[0] === d);
+    if (c && !todo.some(t => t.d === d)) todo.push({ d, o: c[2], h: c[3] });
+  }
   fs.writeFileSync(path.join(dir, 'todo.json'), JSON.stringify(todo));
   if (!todo.length) { console.log('все сыгранные матчи уже в приложении'); return }
   console.log('нет в приложении:', todo.map(t => t.d + ' ' + t.o).join(', '));
