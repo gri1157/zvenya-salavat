@@ -1,0 +1,17 @@
+name: probe-save
+on:
+  push:
+    branches: [probe/save]
+permissions:
+  contents: write
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/server/probe_save.py 129438
+      - run: |
+          git add -f se-129438.html.gz
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "se page"
+          git push -q -f origin HEAD:probe/obs2
