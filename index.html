@@ -1119,7 +1119,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.135";
+const APP_VERSION="1.115.136";
 const UPDATED={n:7,date:"5 декабря 2026",table:"5 декабря",after:"матча с Амур (4 декабря, 3:2 Б)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3439,7 +3439,7 @@ function lvPers(l){const p=l.per,en=LANG==="en";if(!p)return "";const ps=p.ps||[
   const rows=ps.map(q=>`<tr><td>${q.p===4?(en?"OT":"ОТ"):en?"P"+q.p:q.p+"-й"}</td><td>${(q.sc||[0,0]).join(":")}</td>${PERC.map(([k])=>`<td>${c((q.v||{})[k])}</td>`).join("")}</tr>`).join("");
   const tot=Object.keys(now).length?`<tr class="tot"><td>${l.fin?(en?"Total":"Матч"):(en?"Now":"Сейчас")}</td><td>${l.us}:${l.them}</td>${PERC.map(([k])=>`<td>${c(now[k])}</td>`).join("")}</tr>`:"";
   return `<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">${en?"Score":"Счёт"}</th>${PERC.map(([,r,e])=>`<th scope="col">${en?e:r}</th>`).join("")}</tr></thead><tbody>${rows}${tot}</tbody></table>
-   <p class="lf-pnote">${en?"Salavat : opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks (opponent blocks aren’t published live).":"«Салават» : соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки (у соперника в трансляции их нет)."}</p></div>`}
+   <p class="lf-pnote">${en?"Salavat : opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks.":"«Салават» : соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки."}</p></div>`}
 /* лента трансляции: голы с передачами, удаления, начало периодов — новые сверху */
 function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   for(const g of l.goals||[]){const sc=l.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;

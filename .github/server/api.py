@@ -1306,7 +1306,7 @@ def se_state(page, mid):
         nxt = re.search(r'"id":\d+,"date":"', seg[20:])
         if nxt:
             seg = seg[:nxt.start() + 20]
-        st = re.search(r'"status":\{"code":"([a-z\-]+)"', seg)
+        st = re.search(r'"status":\{"code":"([^"]+)"', seg)
         sc = re.search(r'"homeScore":(\d+),"guestScore":(\d+),"scoreType":"([^"]*)","overtime":(\d+)', seg)
         if st:
             return {"code": st.group(1), "home": int(sc.group(1)) if sc else None, "guest": int(sc.group(2)) if sc else None,
@@ -1467,12 +1467,35 @@ def _cells(row):
     return [re.sub(r"\s+", " ", _html.unescape(re.sub(r"(?s)<[^>]+>", " ", c))).strip() for c in re.findall(r"(?s)<t[dh][^>]*>(.*?)</t[dh]>", row)]
 
 
+SE_REC = re.compile(r'"player":\{"id":(\d+),.{0,800}?"team":\{"id":\d+,"name":"([^"]+)".{0,300}?"paramsValue":\[(.*?)\]\}')
+SE_PV = {"obstructionShots": "blk", "faceOff": "fo", "faceOffWinning": "won"}
+
+
+def se_team_sums(page):
+    """Игроки обеих команд из служебных данных страницы «Спорт-Экспресса» (в таблицах на странице видны только игроки
+    «Салавата», а в данных — все): {команда: {n игроков, blk — блокированные броски, fo — вбрасывания, won — выиграно}}.
+    Игрок учитывается один раз. Команды, где меньше 5 игроков с цифрами (лидеры, турнирная таблица), отбрасываем."""
+    recs = {}
+    for m in SE_REC.finditer(page):
+        recs[(m.group(1), m.group(2))] = m.group(3)
+    out = {}
+    for (_, team), body in recs.items():
+        d = out.setdefault(team, {"n": 0, "blk": 0, "fo": 0, "won": 0})
+        d["n"] += 1
+        for code, key in SE_PV.items():
+            m = re.search(r'"code":"%s","value":(\d+)' % code, body)
+            if m:
+                d[key] += int(m.group(1))
+    return {t: d for t, d in out.items() if d["n"] >= 5}
+
+
 def parse_se_stats(page):
     """Накопленная статистика матча со страницы «Спорт-Экспресса»: {ключ: [салават, соперник]}.
-    Блок «Статистика матча» — по обеим командам (броски в створ, голы в большинстве, силовые, штраф);
-    таблицы игроков — только «Салавата»: блоки — сумма БлБ; вбрасывания — Вбр (все вбрасывания матча) и ВВбр
-    (выиграны нашими), у соперника выиграно столько, сколько осталось. Блоков соперника на странице нет — None.
-    Нет блока со статистикой (матч не начался) — None."""
+    Блок «Статистика матча» — по обеим командам (броски в створ, голы в большинстве, силовые, штраф).
+    Блоки (БлБ — броски, которые заблокировали игроки команды) и вбрасывания (ВВбр — выиграно) — суммы по игрокам
+    из служебных данных страницы, по обеим командам. Нет этих данных — запасной путь: таблицы игроков «Салавата»
+    (блоки соперника тогда None, выиграно у соперника — всё, что не выиграли мы). Нет блока со статистикой
+    (матч не начался) — None."""
     txt = re.sub(r"\s+", " ", " ".join(text_lines(page)))
     i = txt.find("Статистика матча")
     if i < 0:
@@ -1488,6 +1511,14 @@ def parse_se_stats(page):
             out[key] = [a, b] if ours_first else [b, a]
     if "sog" not in out:
         return None
+    sums = se_team_sums(page)
+    ours = next((d for t, d in sums.items() if t.startswith("Салават")), None)
+    opps = [d for t, d in sums.items() if not t.startswith("Салават")]
+    if ours and len(opps) == 1:
+        out["blk"] = [ours["blk"], opps[0]["blk"]]
+        if ours["fo"] and opps[0]["fo"]:
+            out["fo"] = [ours["won"], opps[0]["won"]]
+        return out
     blk = fo_all = fo_won = 0
     seen = False
     for t in re.findall(r"(?s)<table.*?</table>", page):
@@ -1583,6 +1614,11 @@ def per_for_app(snaps, rows, final, now_stats=None):
 
 
 BREAK_RE = re.compile(r"break|interm|pause|перерыв", re.I)
+# коды статуса из скриптов «Спорт-Экспресса» (его матч-центр так называет состояния матча): период идёт — «1st-period»,
+# «2st-period» (так и пишут), «3st-period», «overtime», «bullet_series»; перерыв — «break_first» … «break_fourth»
+# (после овертайма), просто «break» — без номера
+SE_BREAK_P = {"break_first": 1, "break_second": 2, "break_third": 3, "break_fourth": 4}
+SE_CODE_P = {"1st-period": 1, "2st-period": 2, "3st-period": 3, "overtime": 4, "bullet_series": 5}
 
 
 def period_tick(d, g, st, se, stt, rows, now, late):
@@ -1593,15 +1629,16 @@ def period_tick(d, g, st, se, stt, rows, now, late):
     code = stt.get("code") or ""
     if code and code not in st.setdefault("codes", []) and len(st["codes"]) < 12:
         st["codes"].append(code)  # какие статусы отдаёт страница — для проверки «перерыва»
-    if not snap or stt.get("code") == "finished":
+    if not snap or code == "finished":
         return
-    cur, done = se["period"], st.get("pdone", 0)
-    brk = bool(BREAK_RE.search(code))
+    cur, done = max(se["period"], SE_CODE_P.get(code, 0)), st.get("pdone", 0)
     target = None
-    if brk and 1 <= cur <= 3 and done < cur:
+    if code in SE_BREAK_P:  # номер перерыва известен точно — не зависим от разбора текста страницы
+        target = SE_BREAK_P[code] if done < SE_BREAK_P[code] else None
+    elif BREAK_RE.search(code) and 1 <= cur <= 3 and done < cur:
         target = cur
-    elif done < min(cur, 5) - 1 and done < 4:
-        target = done + 1
+    if target is None and done < min(cur, 5) - 1 and done < 4:
+        target = done + 1  # перерыв пропустили: период уже следующий
     if target is None:
         return
     st.setdefault("snap", {})[str(target)] = snap

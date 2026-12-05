@@ -525,6 +525,14 @@ expect("статистика: блок матча и таблицы игроко
 expect("статистика: «Салават» второй в блоке — цифры меняются местами", api.parse_se_stats(stats_page((7, 9), (0, 1), (5, 4), (4, 2), PL1, "Амур", "Салават Юлаев"))["sog"], [9, 7])
 expect("статистика: матч не начался — нет блока", api.parse_se_stats("<html><body>Матч начнётся в 19:00</body></html>"), None)
 
+# настоящая страница «Спорт-Экспресса» (матч 04.12 с «Амуром», завершён): блок статистики и данные игроков обеих команд
+import gzip as _gz
+_real = _gz.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "se-129438-stats.html.gz"), "rt", encoding="utf8").read()
+expect("настоящая страница: статистика обеих команд, в том числе блоки и вбрасывания соперника", api.parse_se_stats(_real),
+       {"sog": [25, 28], "pp": [1, 1], "hit": [20, 15], "pim": [8, 2], "blk": [16, 16], "fo": [24, 23]})
+expect("настоящая страница: команды с цифрами", {t: (d["blk"], d["fo"], d["won"]) for t, d in api.se_team_sums(_real).items()},
+       {"Салават Юлаев": (16, 47, 24), "Амур": (16, 47, 23)})
+
 SN1 = {"sog": [7, 7], "pp": [0, 1], "hit": [5, 4], "pim": [4, 2], "blk": [3, None], "fo": [12, 10]}
 SN2 = {"sog": [15, 15], "pp": [1, 1], "hit": [11, 9], "pim": [6, 2], "blk": [6, None], "fo": [24, 23]}
 SN3 = {"sog": [25, 28], "pp": [1, 1], "hit": [20, 15], "pim": [8, 2], "blk": [9, None], "fo": [36, 35]}
@@ -570,8 +578,23 @@ api.period_tick("2026-11-16", GA, st2, {"period": 3, "stats": SN3}, {"code": "br
 expect("бот подключился посреди матча: цифры только за весь матч", msgs[0].split("\n")[0] + "|" + msgs[0].split("\n")[-1],
        "📊 Итоги 3-го периода|По периоду цифр нет (бот подключился позже), показан весь матч.")
 
-# овертайм: итог по периодам с колонкой ОТ
+# точные коды статуса «Спорт-Экспресса»: перерывы break_first … break_fourth, периоды 1st-period … bullet_series
 SN4 = {"sog": [28, 30], "pp": [1, 1], "hit": [22, 16], "pim": [8, 2], "blk": [10, None], "fo": [40, 38]}
+st5, order = {}, []
+del msgs[:]
+for code, per, snap in [("1st-period", 1, SN1), ("break_first", 1, SN1), ("break_first", 1, SN1), ("2st-period", 2, SN2), ("break_second", 1, SN2),  # текст страницы отстал: период 1
+                        ("3st-period", 3, SN3), ("break_third", 3, SN3), ("overtime", 4, SN4), ("break_fourth", 4, SN4), ("bullet_series", 5, SN4)]:
+    api.period_tick("2026-11-16", GA, st5, {"period": per, "stats": snap}, {"code": code}, ROWS, 0, False)
+    order.append(len(msgs))
+expect("коды статуса: по сводке на каждый перерыв, один раз", [m.split("\n")[0] for m in msgs],
+       ["📊 Итоги 1-го периода", "📊 Итоги 2-го периода", "📊 Итоги 3-го периода", "📊 Итоги овертайма"])
+expect("коды статуса: сводка приходит именно в перерыв", order, [0, 1, 1, 1, 2, 2, 3, 3, 4, 4])
+expect("коды статуса: запомнили, какие приходили", st5["codes"][:4], ["1st-period", "break_first", "2st-period", "break_second"])
+expect("состояние матча: код с цифрами и подчёркиванием читается", api.se_state('"id":5,"date":"x","score":{"homeScore":1,"guestScore":0,"scoreType":"","overtime":0},"status":{"code":"break_first","name":"перерыв"}', "5"),
+       {"code": "break_first", "home": 1, "guest": 0, "type": "", "ot": 0})
+del msgs[:]
+
+# овертайм: итог по периодам с колонкой ОТ
 st4 = {"snap": {"1": SN1, "2": SN2, "3": SN3}, "pdone": 3}
 del msgs[:]
 api.period_final("2026-11-16", GA, st4, {"period": 4, "stats": SN4}, ROWS + [("3:2", 3900, "Родуолд", True, 3, 2)], 3, 2, 0, False)
