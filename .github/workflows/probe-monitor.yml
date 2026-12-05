@@ -1,0 +1,13 @@
+name: probe-monitor
+on:
+  push:
+    branches: [probe/stats2]
+permissions:
+  contents: write
+jobs:
+  m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/server/probe_monitor.py 110

@@ -29,3 +29,13 @@ for url in (api.SE + "/hockey/L/matchcenter/", api.SE_SCHEDULE, api.SE + "/hocke
         print("  не завершённые:", [s for s in sts if s[2] != "finished"][:12])
     except Exception as e:
         print("==", url, "ошибка", repr(e))
+
+print("== Кобозев/Трушков (вратари Амура) в JSON")
+for w in ("Кобозев", "Трушков", "Куликов"):
+    for m in list(re.finditer(w, page))[:3]:
+        print(f"[{w}]", re.sub(r"\s+", " ", page[max(0, m.start() - 250):m.start() + 350]))
+print("== obstructionShots со значениями:", len(re.findall(r'"obstructionShots"', page)))
+for m in list(re.finditer(r'"obstructionShots":[^"{}]', page))[:3]:
+    print("  >", page[max(0, m.start() - 300):m.start() + 200])
+for m in list(re.finditer(r'"faceOffWinning"', page))[:6]:
+    print("  FO>", re.sub(r"\s+", " ", page[max(0, m.start() - 100):m.start() + 160]))
