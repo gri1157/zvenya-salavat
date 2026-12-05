@@ -616,7 +616,7 @@ _sent = {}
 _ufa = lambda y, mo, d, h: _dt(y, mo, d, h, 0, tzinfo=api.UFA).timestamp()
 del msgs[:]
 expect("серия: ночью не шлём", api.shootout_tick(_ufa(2026, 12, 5, 7)), False)
-expect("серия: позавчерашний матч не шлём", api.shootout_tick(_ufa(2026, 12, 6, 10)), False)
+expect("серия: матч трёхдневной давности не шлём", api.shootout_tick(_ufa(2026, 12, 7, 10)), False)
 expect("серия: утром после матча уходит одно сообщение", (api.shootout_tick(_ufa(2026, 12, 5, 10)), len(msgs), msgs[0].split("\n")[0]),
        (True, 1, "🎯 Серия буллитов · Салават Юлаев 3:2 Амур · победа по буллитам"))
 expect("серия: второй раз не шлём", (api.shootout_tick(_ufa(2026, 12, 5, 11)), len(msgs)), (False, 1))
