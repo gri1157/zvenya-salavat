@@ -1,0 +1,11 @@
+name: probe-stats
+on:
+  push:
+    branches: [probe/stats]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/server/probe_stats.py 2026-12-04 Амур
