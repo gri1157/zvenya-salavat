@@ -1,0 +1,4 @@
+17:04:37 команд: 22
+17:05:02 матчи дня: {'129439': ('2026-12-05T14:30:00.000Z', 'finished', 'Трактор'), '129440': ('2026-12-05T15:00:00.000Z', 'finished', 'СКА')}
+17:05:02 129439 статус: "status":{"code":"finished","name":"завершен"} | периодов в счёте: 3 | счёт: coreByPeriod":{"periods":[{"homeScore":0,"guestScore":3,"scoreType":""},{"homeScore":0,"guestScore":0,"scoreType":""},{"homeScore":0,"guestScore":0,"scoreType":""}]},"homeScore":0,"guestScore":3,"scoreType":"","overtime"
+17:05:03 129440 статус: "status":{"code":"finished","name":"завершен"} | периодов в счёте: 3 | счёт: coreByPeriod":{"periods":[{"homeScore":1,"guestScore":3,"scoreType":""},{"homeScore":2,"guestScore":0,"scoreType":""},{"homeScore":1,"guestScore":0,"scoreType":""}]},"homeScore":4,"guestScore":3,"scoreType":"","overtime"
