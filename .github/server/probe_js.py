@@ -1,23 +1,15 @@
-"""Какие статусы матча знает фронтенд «Спорт-Экспресса»: ищем в его скриптах. Запуск: python3 probe_js.py ID"""
-import os, re, sys, tempfile
+import gzip, os, re, sys, tempfile
 os.environ.setdefault("ZV_DATA", tempfile.mkdtemp())
 os.environ.setdefault("ZV_PAGE", "index.html")
 sys.path.insert(0, os.path.dirname(__file__))
 import api
 
-mid = sys.argv[1]
-page = api.fetch(f"{api.SE}/hockey/L/matchcenter/{mid}/")
-urls = sorted(set(re.findall(r'<script[^>]*src="([^"]+\.js[^"]*)"', page)))
-print("скриптов:", len(urls))
-for u in urls:
-    if "yandex" in u or "digitaltarget" in u or "24smi" in u:
-        continue
-    full = ("https:" + u) if u.startswith("//") else (api.SE + u) if u.startswith("/") else u
-    try:
+page = api.fetch(f"{api.SE}/hockey/L/matchcenter/{sys.argv[1]}/")
+for u in sorted(set(re.findall(r'<script[^>]*src="([^"]+\.js[^"]*)"', page))):
+    if "matchcenter" in u or "main-" in u or "_app" in u:
+        full = ("https:" + u) if u.startswith("//") else (api.SE + u) if u.startswith("/") else u
         js = api.fetch(full)
-    except Exception as e:
-        print("!", u, repr(e)[:80]); continue
-    hits = [m.start() for m in re.finditer(r"not-started|intermission|in-progress|\bbreak\b'|\"break\"|period-break|перерыв", js)]
-    print("==", u, len(js), "совпадений:", len(hits))
-    for h in hits[:4]:
-        print("   ", re.sub(r"\s+", " ", js[max(0, h - 220):h + 320]))
+        name = re.sub(r"[^A-Za-z0-9]+", "_", u.split("/")[-1])[:40]
+        with gzip.open(f"js-{name}.gz", "wb") as f:
+            f.write(js.encode("utf8"))
+        print("сохранён", name, len(js))

@@ -2,6 +2,8 @@ name: probe-js
 on:
   push:
     branches: [probe/js]
+permissions:
+  contents: write
 jobs:
   p:
     runs-on: ubuntu-latest
@@ -9,3 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 .github/server/probe_js.py 129438
+      - run: |
+          git add -f js-*.gz
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "js"
+          git push -q -f origin HEAD:probe/obs3
