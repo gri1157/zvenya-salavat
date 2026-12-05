@@ -104,4 +104,25 @@ og = [g for g in GAMES if g['d'] == D][0]
 ng = [g for g in A.const(A.build(x, raw, D, '2026-11-28')[0], 'GAMES')[0] if g['d'] == D][0]
 ok = (ng['gf'], ng['ga'], ng['r'], ng['x']) == (og['gf'], og['ga'], og['r'], og['x'])
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'буллиты при пустой графе «В» у вратарей: итог %d:%d %s' % (ng['gf'], ng['ga'], ng['x']))
+# серия буллитов: кто бил, кто забил, итог серии — в const SOS (10.11, проигрыш 1:2); ручной записи в SOS до сборки нет
+D = '2026-11-10'
+raw = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+_, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+SO0, s1, s2 = A.const(x, 'SOS'); x = x[:s1] + A.jdump({k: v for k, v in SO0.items() if k < D}) + x[s2:]
+rec = A.const(A.build(x, raw, D, '2026-11-28')[0], 'SOS')[0].get(D) or {}
+sc = [(r[0], r[1], r[3]) for r in rec.get('r', []) if r[3]]
+ok = rec.get('s') == [1, 2] and len(rec['r']) == 14 and [q[1] for q in sc] == ['Тянулин Артур', 'Ремпал Шелдон', 'Белозёров Андрей Ал.'] and [q[0] for q in sc] == [0, 1, 0] and rec == SO0.get(D)
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'серия буллитов 10.11: 14 бросков, забили Тянулин, Ремпал и Белозёров, серия 1:2')
+# дописать серию уже внесённого матча (так вносится 04.12, который собрали до появления SOS)
+SOe, e1, e2 = A.const(h, 'SOS')
+h_no = h[:e1] + A.jdump({k: v for k, v in SOe.items() if k != D}) + h[e2:]
+out2, rec2 = A.so_only(h_no, raw, D)
+ok = A.const(out2, 'SOS')[0].get(D) == SOe.get(D) == rec2
+try:
+    A.so_only(h_no, raw, '2026-11-12')   # этот матч закончился не буллитами
+    ok = False
+except A.Bad:
+    pass
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'серия уже внесённого матча дописывается (--so), чужой матч без буллитов отклоняется')
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)

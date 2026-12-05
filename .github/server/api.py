@@ -721,6 +721,10 @@ def reminders():
         except Exception as e:
             print("разбор:", e, file=sys.stderr)
         try:
+            shootout_tick(time.time())
+        except Exception as e:
+            print("серия буллитов:", e, file=sys.stderr)
+        try:
             alerts_tick(time.time())
         except Exception as e:
             print("тревоги:", e, file=sys.stderr)
@@ -830,6 +834,85 @@ def ci_tick(now, get=None):
     for m in out:
         tg("sendMessage", chat_id=int(owner), text=m, disable_web_page_preview=True)
     return bool(out)
+
+
+_so = {"mtime": 0, "sos": {}, "games": {}}
+
+
+def so_data():
+    """Серии буллитов (const SOS) и матчи (const GAMES) из самого приложения; перечитываем при смене файла."""
+    try:
+        m = os.path.getmtime(PAGE)
+    except OSError:
+        return _so
+    if m != _so["mtime"]:
+        try:
+            with open(PAGE, encoding="utf8") as f:
+                txt = f.read()
+            a = re.search(r"^const SOS=(\{.*\});?[ \t]*$", txt, re.M)
+            b = re.search(r"^const GAMES=(\[.*\]);?[ \t]*$", txt, re.M)
+            _so.update(mtime=m, sos=json.loads(a.group(1)) if a else {},
+                       games={g["d"]: g for g in json.loads(b.group(1))} if b else {})
+        except Exception as e:
+            print("серии буллитов не прочитаны:", e, file=sys.stderr)
+    return _so
+
+
+def shootout_text(g, rec):
+    """Одно сообщение со всей серией: кто бил, кто забил, кто не забил. rec = {"r": [[наш 1/0, игрок, вратарь, гол 1/0]], "s": [наши, чужие]}."""
+    home = bool(g.get("h"))
+    gf, ga = g["gf"], g["ga"]
+    us, them = rec["s"]
+    won = us > them
+    score = f"Салават Юлаев {gf}:{ga} {g['o']}" if home else f"{g['o']} {ga}:{gf} Салават Юлаев"
+    lines = [f"🎯 Серия буллитов · {score} · {'победа' if won else 'поражение'} по буллитам", f"Серия: Салават {us}:{them} {g['o']}", ""]
+    a = b = 0
+    last = None
+    for ours, who, gk, hit in rec["r"]:
+        if hit:
+            if ours:
+                a += 1
+            else:
+                b += 1
+            if ours == won:
+                last = who
+        side = "Салават" if ours else g["o"]
+        lines.append(f"{'✅' if hit else '❌'} {side} — {who}" + (f" (вр. {gk})" if gk and not hit else "") + f" · {a}:{b}")
+    if last:
+        lines += ["", f"Победный буллит — {last}" + ("" if last.endswith(".") else ".")]
+    return "\n".join(lines)
+
+
+def shootout_tick(now):
+    """Через серию буллитов матч попадает в приложение (Сборщик берёт протокол khl.ru): тогда один раз присылаем всю серию.
+    Только матч за последние двое суток, с 9:00 до 22:00 по Уфе."""
+    if not TOKEN:
+        return False
+    t = datetime.fromtimestamp(now, UFA)
+    if t.hour < 9 or t.hour >= 22:
+        return False
+    data = so_data()
+    for d in sorted(data["sos"], reverse=True)[:3]:
+        try:
+            age = (t.date() - datetime.strptime(d, "%Y-%m-%d").date()).days
+        except ValueError:
+            continue
+        g = data["games"].get(d)
+        rec = data["sos"][d]
+        if age < 0 or age > 1 or not g or not rec.get("r"):
+            continue
+        sent = load("sent")
+        key = d + "shootout"
+        if sent.get(key):
+            continue
+        with LOCK:
+            sent[key] = int(now)
+            save("sent")
+        text = shootout_text(g, rec)
+        push(text, groups=False, reply_markup=kb("📊 Открыть разбор", "#razbor"))
+        group_push(text, reply_markup=kb_url("📊 Открыть разбор", "razbor"))
+        return True
+    return False
 
 
 def razbor_tick(now):
@@ -1373,6 +1456,179 @@ def ast_fill(d, g, st, rows, now):
                 break
 
 
+# ---------- статистика по периодам: «Спорт-Экспресс» отдаёт накопленные цифры, период считаем разностью снимков
+SE_STAT = (("sog", "Броски в створ"), ("pp", "Голы в большинстве"), ("hit", "Силовые приемы"), ("pim", "Штрафное время"))
+# (ключ, значок, подпись) — порядок строк в сообщениях и в приложении; везде «Салават» первым
+PER_ROWS = (("sog", "🎯", "Броски в створ"), ("pim", "⛔", "Штраф, мин"), ("pp", "⚡", "Голы в большинстве"),
+            ("fo", "🔄", "Вбрасывания выиграны"), ("hit", "💥", "Силовые приёмы"), ("blk", "🛡", "Блоки"))
+
+
+def _cells(row):
+    return [re.sub(r"\s+", " ", _html.unescape(re.sub(r"(?s)<[^>]+>", " ", c))).strip() for c in re.findall(r"(?s)<t[dh][^>]*>(.*?)</t[dh]>", row)]
+
+
+def parse_se_stats(page):
+    """Накопленная статистика матча со страницы «Спорт-Экспресса»: {ключ: [салават, соперник]}.
+    Блок «Статистика матча» — по обеим командам (броски в створ, голы в большинстве, силовые, штраф);
+    таблицы игроков — только «Салавата»: блоки — сумма БлБ; вбрасывания — Вбр (все вбрасывания матча) и ВВбр
+    (выиграны нашими), у соперника выиграно столько, сколько осталось. Блоков соперника на странице нет — None.
+    Нет блока со статистикой (матч не начался) — None."""
+    txt = re.sub(r"\s+", " ", " ".join(text_lines(page)))
+    i = txt.find("Статистика матча")
+    if i < 0:
+        return None
+    seg = txt[i:i + 600]
+    head = seg[len("Статистика матча"):seg.find("Броски в створ")] if "Броски в створ" in seg else ""
+    ours_first = head.strip().startswith("Салават")
+    out = {}
+    for key, label in SE_STAT:
+        m = re.search(re.escape(label) + r"\s+(\d+)\s+(\d+)", seg)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            out[key] = [a, b] if ours_first else [b, a]
+    if "sog" not in out:
+        return None
+    blk = fo_all = fo_won = 0
+    seen = False
+    for t in re.findall(r"(?s)<table.*?</table>", page):
+        rows = re.findall(r"(?s)<tr.*?</tr>", t)
+        if not rows:
+            continue
+        hd = _cells(rows[0])
+        if "БлБ" not in hd or "Вбр" not in hd or "ВВбр" not in hd:
+            continue
+        ib, ia, iw = hd.index("БлБ"), hd.index("Вбр"), hd.index("ВВбр")
+        for r in rows[1:]:
+            c = _cells(r)
+            if len(c) != len(hd):
+                continue
+            seen = True
+            num = lambda k: int(c[k]) if c[k].isdigit() else 0
+            blk, fo_all, fo_won = blk + num(ib), fo_all + num(ia), fo_won + num(iw)
+    if seen:
+        out["blk"] = [blk, None]
+        if fo_all:
+            out["fo"] = [fo_won, fo_all - fo_won]
+    return out
+
+
+def per_delta(snaps, p):
+    """Цифры за период p: снимок после периода минус снимок после предыдущего. Нет предыдущего (бот подключился
+    посреди матча) — None: показываем только всего."""
+    cur = snaps.get(str(p))
+    if not cur:
+        return None
+    prev = snaps.get(str(p - 1)) if p > 1 else {}
+    if prev is None:
+        return None
+    out = {}
+    for k, v in cur.items():
+        pv = (prev or {}).get(k) or [0, 0]
+        out[k] = [None if x is None else x - (y or 0) for x, y in zip(v, pv)]
+    return out
+
+
+def period_score(rows, p, final):
+    """Счёт (наши, их) после периода p по голам матча; после овертайма — итоговый счёт без буллитов."""
+    if p >= 4:
+        return final
+    before = [r for r in rows if r[1] <= p * 1200]
+    return (before[-1][4], before[-1][5]) if before else (0, 0)
+
+
+PER_TITLE = {1: "1-го периода", 2: "2-го периода", 3: "3-го периода", 4: "овертайма"}
+PER_SHORT = {1: "1-й", 2: "2-й", 3: "3-й", 4: "ОТ"}
+dash = lambda v: "—" if v is None else str(v)
+
+
+def period_text(g, p, snaps, score):
+    """Сводка в перерыве: за период и (в скобках) за весь матч, «Салават» : соперник."""
+    d, tot = per_delta(snaps, p), snaps.get(str(p)) or {}
+    lines = []
+    for k, ic, name in PER_ROWS:
+        if k not in tot:
+            continue
+        a = f"{dash(d[k][0])} : {dash(d[k][1])} " if d else ""
+        lines.append(f"{ic} {name}: {a}({'всего ' if d else 'за матч '}{dash(tot[k][0])} : {dash(tot[k][1])})")
+    return (f"📊 Итоги {PER_TITLE[p]}\n{score_line(g, *score)}\n\n" + "\n".join(lines)
+            + ("\n\n«Салават» : соперник; в скобках — весь матч." if d else "\n\nПо периоду цифр нет (бот подключился позже), показан весь матч."))
+
+
+def periods_table(g, snaps, rows, final):
+    """Итог матча по периодам: одна строка на показатель — 1-й · 2-й · 3-й · ОТ · всего."""
+    ps = [p for p in (1, 2, 3, 4) if str(p) in snaps and per_delta(snaps, p)]
+    if not ps:
+        return ""
+    last = str(max(ps))
+    out = []
+    for k, ic, name in PER_ROWS:
+        cells = [f"{PER_SHORT[p]} {dash(per_delta(snaps, p)[k][0])}:{dash(per_delta(snaps, p)[k][1])}" for p in ps if k in per_delta(snaps, p)]
+        if cells:
+            t = snaps[last][k]
+            out.append(f"{ic} {name}: " + " · ".join(cells) + f" · всего {dash(t[0])}:{dash(t[1])}")
+    sc = " · ".join(f"{PER_SHORT[p]} {period_score(rows, p, final)[0]}:{period_score(rows, p, final)[1]}" for p in ps)
+    return f"📊 Матч по периодам\n{score_line(g, *final)}\nСчёт после периодов: {sc}\n\n" + "\n".join(out) + "\n\n«Салават» : соперник."
+
+
+def per_for_app(snaps, rows, final, now_stats=None):
+    """Для приложения: ps — по периодам {p, sc: счёт после периода, v: цифры за период}, now — весь матч на сейчас."""
+    ps = []
+    for p in (1, 2, 3, 4):
+        d = per_delta(snaps, p)
+        if d:
+            ps.append({"p": p, "sc": list(period_score(rows, p, final)), "v": d})
+    if not ps and not now_stats:
+        return None
+    return {"ps": ps, "now": now_stats or snaps.get(str(max((int(k) for k in snaps), default=0))) or {}}
+
+
+BREAK_RE = re.compile(r"break|interm|pause|перерыв", re.I)
+
+
+def period_tick(d, g, st, se, stt, rows, now, late):
+    """Сводка по периоду: когда матч ушёл на перерыв (статус страницы) или начался следующий период — снимок
+    накопленных цифр и сообщение «Итоги N-го периода». Снимок нужен и при подключении посреди матча: разности
+    считаются от предыдущего снимка, а если его нет — шлём только цифры за матч."""
+    snap = se.get("stats")
+    code = stt.get("code") or ""
+    if code and code not in st.setdefault("codes", []) and len(st["codes"]) < 12:
+        st["codes"].append(code)  # какие статусы отдаёт страница — для проверки «перерыва»
+    if not snap or stt.get("code") == "finished":
+        return
+    cur, done = se["period"], st.get("pdone", 0)
+    brk = bool(BREAK_RE.search(code))
+    target = None
+    if brk and 1 <= cur <= 3 and done < cur:
+        target = cur
+    elif done < min(cur, 5) - 1 and done < 4:
+        target = done + 1
+    if target is None:
+        return
+    st.setdefault("snap", {})[str(target)] = snap
+    st["pdone"] = target
+    if late:
+        return
+    final = (rows[-1][4], rows[-1][5]) if rows else (0, 0)
+    push(period_text(g, target, st["snap"], period_score(rows, target, final)), silent=True)
+
+
+def period_final(d, g, st, se, rows, us, them, now, late):
+    """Конец матча: последний период берёт итоговые цифры страницы (они точнее снимка в перерыве); одно сообщение
+    «Матч по периодам»."""
+    snap = se.get("stats")
+    if not snap:
+        return
+    last = 4 if se["period"] >= 4 else 3
+    sn = st.setdefault("snap", {})
+    sn[str(last)] = snap
+    st["pdone"] = last
+    if late:
+        return
+    text = periods_table(g, sn, rows, (us, them))
+    if text:
+        push(text, silent=True)
+
+
 def live_pens(raw, ours):
     """Удаления для ленты в приложении: без нулевых минут и без дублей одного удаления (страница иногда пишет
     игрока дважды: латиницей или «Фамилия И.» и полным именем по-русски)."""
@@ -1391,7 +1647,7 @@ def live_pens(raw, ours):
     return out[-40:]
 
 
-def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None):
+def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None, per=None):
     """Состояние для /api/public/live: счёт, период, все голы с передачами и удаления — лента трансляции в приложении.
     x — как закончился матч: «Б» (буллиты), «ОТ» (овертайм) или "" (основное время)."""
     if pens is None:
@@ -1399,12 +1655,15 @@ def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None):
     st = st if st is not None else load("sent").get(d + "live", {})
     ast = st.get("ast", {})
     goals = [dict(f, a=ast.get(f"{f['t']}|{f['who']}", [])) for f in feed[-30:]]
+    per = per or (LIVE.get("per") if LIVE.get("d") == d else None) or load("finals").get(d, {}).get("per")  # страница могла перестать отдавать цифры
     LIVE.clear()
     if x is None:
         x = "Б" if period == 5 else "ОТ" if period == 4 else ""
     LIVE.update(on=True, d=d, o=g["o"], home=bool(g.get("home")), us=us, them=them, period=period, x=x,
                 goals=goals, pens=pens, kickoff=int(g["kickoff"]),
                 fin=bool(st.get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
+    if per:
+        LIVE["per"] = per
     if LIVE["fin"] and x == "Б":
         LIVE["so"] = load("finals").get(d, {}).get("so") or so_winner(d, g, goals, us > them)
     if LIVE["fin"]:
@@ -1579,6 +1838,10 @@ def live_tick(now):
                 se = None
             else:
                 se["state"] = se_state(page, mid)
+                try:
+                    se["stats"] = parse_se_stats(page)
+                except Exception as e:
+                    print("статистика периодов:", e, file=sys.stderr)
     except Exception as e:
         print("матч онлайн:", e, file=sys.stderr)
     if se and now >= g["kickoff"] - 60:
@@ -1655,6 +1918,10 @@ def live_tick(now):
             push(f"⛔ Удаление{team}\n{who}{' — ' + why if why else ''}, {t // 60}:{t % 60:02d}", silent=mine is False)
         if st["pend"]:
             assists_tick(d, g, st, now)
+        try:
+            period_tick(d, g, st, se, se.get("state") or {}, rows, now, late)
+        except Exception as e:
+            print("итоги периода:", e, file=sys.stderr)
         if st["src"] == "sr":  # голы — со Sports.ru: счёт и список шайб берём оттуда
             rows = [(f"{f['us']}:{f['them']}" if home else f"{f['them']}:{f['us']}", f["t"], f["who"], f["mine"], f["us"], f["them"])
                     for f in st.get("srfeed", [])]
@@ -1685,12 +1952,17 @@ def live_tick(now):
             if not late and us != them:
                 suffix = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
                 final_whistle(d, g, us, them, suffix, [r[2] for r in rows if r[3]], goals_list(d, g, st, rows))
+            try:
+                period_final(d, g, st, se, rows, us, them, now, late or us == them)
+            except Exception as e:
+                print("матч по периодам:", e, file=sys.stderr)
         fx = None
         if stt.get("code") == "finished":
             fx = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
         live_set(d, g, now, us, them, se["period"],
                  [{"t": r[1], "who": r[2], "mine": r[3], "us": r[4], "them": r[5]} for r in rows],
-                 pens=live_pens(se.get("pens", []), ours), st=st, x=fx)
+                 pens=live_pens(se.get("pens", []), ours), st=st, x=fx,
+                 per=per_for_app(st.get("snap", {}), rows, (us, them), se.get("stats")))
     elif not se and st["src"] != "se" and now > g["kickoff"] + 600:
         st["src"] = "sr"  # «Спорт-Экспресс» не отвечает с начала матча — голы берём со Sports.ru
     with LOCK:
