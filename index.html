@@ -306,6 +306,7 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .lf-pt tr.tot td{font-weight:700;border-bottom:0}
 .lf-pt tr.tot td:first-child{color:var(--muted);font-weight:600}
 .lf-pnote{margin:6px 0 0;color:var(--muted);font-size:11px;line-height:1.4}
+@media (max-width:340px){.lf-pt{font-size:10.5px}.lf-pt th{font-size:10px}.lf-pt th:first-child,.lf-pt td:first-child{width:34px}.lf-pt td:nth-child(2){width:32px}}
 .lf-empty{margin:10px 0 0;color:var(--muted);font-size:13px}
 .lf-note{margin:10px 0 0;color:var(--muted);font-size:12px}
 @media (prefers-reduced-motion:reduce){.livebar .lv-dot,.livefeed .lv-dot{animation:none}}
@@ -1118,7 +1119,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.133";
+const APP_VERSION="1.115.134";
 const UPDATED={n:7,date:"5 декабря 2026",table:"5 декабря",after:"матча с Амур (4 декабря, 3:2 Б)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2586,7 +2587,7 @@ function razborHTML(){
    ${MSI[r.d]?`<p class="note" style="margin:-6px 0 10px">${[MSI[r.d][1]?`Арена: ${esc(MSI[r.d][1])}`:"",MSI[r.d][0]?`зрителей ${MSI[r.d][0].toLocaleString("ru-RU")}`:"",MSI[r.d][2]?`судьи: ${esc(MSI[r.d][2])}`:""].filter(Boolean).join(" · ")} <small>(MyScore)</small></p>`:""}
    <div class="kpis">${r.kv.map(([k,v,sm])=>`<div class="tile"><span>${esc(k)}</span><b style="font-size:15px">${esc(v)}</b>${sm?`<small>${esc(sm)}</small>`:""}</div>`).join("")}</div>
    ${r.goals&&r.goals.length?`<div class="panel"><h3>Шайбы</h3>${r.goals.map(l=>`<p class="note" style="margin:3px 0">${esc(l)}</p>`).join("")}</div>`:""}
-   ${r.so?`<div class="panel"><h3>Серия буллитов · Салават ${r.so.s[0]}:${r.so.s[1]} ${esc(r.opp)}</h3>${r.so.r.map(([ours,who,gk,hit])=>`<p class="note" style="margin:3px 0">${hit?"✅":"❌"} <b>${esc(ours?"Салават":r.opp)}</b> — ${esc(who)}${hit||!gk?"":` <small>(вр. ${esc(gk)})</small>`}</p>`).join("")}</div>`:""}
+   ${r.so?`<div class="panel"><h3>Серия буллитов · Салават ${r.so.s[0]}:${r.so.s[1]} ${esc(r.opp)}</h3>${r.so.r.map(([ours,who,gk,hit])=>`<p class="note" style="margin:3px 0">${hit?"✅":"❌"} <b>${esc(ours?"Салават":r.opp)}</b> — ${esc(who)}${hit||!gk?"":` <small>· вр. ${esc(gk.split(" ")[0])}</small>`}</p>`).join("")}</div>`:""}
    <div class="panel"><h3>Почему так вышло</h3>${r.lines.map(l=>`<p class="note" style="margin:4px 0">• ${esc(l)}</p>`).join("")}</div>
    <p class="note">По официальным протоколам: khl.ru (броски, большинство, штрафы, блоки, силовые, скорость), Allhockey (время и броски игроков). Этот же разбор утром после матча приходит в Telegram.</p></div>`;
 }
