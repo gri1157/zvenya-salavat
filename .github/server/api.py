@@ -885,7 +885,7 @@ def shootout_text(g, rec):
 
 def shootout_tick(now):
     """Через серию буллитов матч попадает в приложение (Сборщик берёт протокол khl.ru): тогда один раз присылаем всю серию.
-    Только матч за последние двое суток, с 9:00 до 22:00 по Уфе."""
+    Только матч за последние трое суток, с 9:00 до 22:00 по Уфе."""
     if not TOKEN:
         return False
     t = datetime.fromtimestamp(now, UFA)
@@ -899,7 +899,7 @@ def shootout_tick(now):
             continue
         g = data["games"].get(d)
         rec = data["sos"][d]
-        if age < 0 or age > 1 or not g or not rec.get("r"):
+        if age < 0 or age > 2 or not g or not rec.get("r"):  # матч вносят на следующий день, иногда позже
             continue
         sent = load("sent")
         key = d + "shootout"
