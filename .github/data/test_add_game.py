@@ -90,4 +90,18 @@ for D in ['2026-11-10', '2026-11-26']:
     except A.Bad as e:
         ok = False; print('   ', e)
     bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'MyScore → протокол %s: счёт, исход, состав и голы как у khl.ru' % D)
+# буллиты, а графа «В» у вратарей ещё пустая (так было 04.12): победителя даёт строка победного буллита на 65:00
+import copy as _c
+D = '2026-11-10'
+raw = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+for t in raw['tables']:
+    if t['ctx'] and t['ctx'][0] == 'Вратари' and t['rows'] and 'В' in t['rows'][0]:
+        k = t['rows'][0].index('В')
+        for r in t['rows'][1:]: r[k] = '0'
+x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+_, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+og = [g for g in GAMES if g['d'] == D][0]
+ng = [g for g in A.const(A.build(x, raw, D, '2026-11-28')[0], 'GAMES')[0] if g['d'] == D][0]
+ok = (ng['gf'], ng['ga'], ng['r'], ng['x']) == (og['gf'], og['ga'], og['r'], og['x'])
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'буллиты при пустой графе «В» у вратарей: итог %d:%d %s' % (ng['gf'], ng['ga'], ng['x']))
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)

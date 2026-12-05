@@ -98,7 +98,9 @@ def convert(h, m, D):
         gt.append([str(k), str(min(per, 4)), A.mmss(t), '%d:%d' % (a, b), KIND.get(x['sub'], 'РАВ'), author, ast, '', ''])
     tables = [{'ctx': ['Заброшенные шайбы'], 'rows': gt}]
     so = any(x.get('per', 0) >= 5 for x in m['inc']) or (our != their and sum(1 for x in goals if x['side'] == us) == sum(1 for x in goals if x['side'] != us))
-    if so: tables.append({'ctx': ['Буллиты'], 'rows': [['Буллиты']]})
+    if so:  # как у khl.ru: победный буллит строкой на 65:00 с итоговым счётом (хозяева:гости)
+        gt.append([str(len(gt)), '5', '65:00', '%d:%d' % (sc[0], sc[1]), '', '', '', '', ''])
+        tables.append({'ctx': ['Буллиты'], 'rows': [['Буллиты']]})
     empty_sk, empty_g = [SKH], [GH]
     for side in ('h', 'a'):
         mine = side == us

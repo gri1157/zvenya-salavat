@@ -127,7 +127,8 @@ def build(h, raw, D, today):
         per = int(r[1]) if r[1].isdigit() else 5
         if per > 4 or sec(r[2]) >= 65 * 60:  # победный буллит
             a, b = map(int, r[3].split(':'))
-            (so_us := so_us + 1) if (a > ph if home else b > pa) else None
+            if (a > ph if home else b > pa): so_us += 1
+            else: so_them += 1
             continue
         a, b = map(int, r[3].split(':'))
         if a + b != ph + pa + 1: raise Bad('счёт по ходу матча скачет: %s' % r[3])
@@ -147,7 +148,22 @@ def build(h, raw, D, today):
     so = any(t['ctx'] and t['ctx'][0] == 'Буллиты' for t in T) or so_us
     x = 'Б' if (so or gf == ga) else ('ОТ' if any(g[5] == 4 for g in G) else '')
     if x == 'Б':
-        won = goalies and max(g['w'] for g in goalies) == 1
+        # кто выиграл серию: 1) строка победного буллита на 65:00 («3:2 №81 Маджио») — она есть сразу после матча;
+        # 2) итог таблицы «Буллиты»; 3) победа у нашего вратаря. Графа «В» у вратарей khl.ru заполняет не сразу
+        # (04.12 была пустой, и матч чуть не внёсся поражением), поэтому она последняя.
+        won = None
+        if so_us or so_them:
+            won = so_us > so_them
+        else:
+            bt = [t for t in T if t['ctx'] and t['ctx'][0] == 'Буллиты']
+            sc = [r[0] for r in (bt[0]['rows'] if bt else []) if r and re.match(r'^\d+:\d+$', r[0])]
+            if sc:
+                a, b = map(int, sc[-1].split(':'))
+                if a != b: won = (a > b) == home
+        if won is None and goalies and any(g['w'] for g in goalies):
+            won = True
+        if won is None:
+            raise Bad('серия буллитов: не понятно, кто выиграл (нет победного буллита, итога серии и победы у вратаря)')
         gf, ga = (gf + 1, ga) if won else (gf, ga + 1)
     if gf == ga: raise Bad('ничья после разбора — не понимаю итог')
     res = 'W' if gf > ga else 'L'
