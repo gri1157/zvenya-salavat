@@ -1598,7 +1598,8 @@ def periods_table(g, snaps, rows, final):
             t = snaps[last][k]
             out.append(f"{ic} {name}: " + " · ".join(cells) + f" · всего {dash(t[0])}:{dash(t[1])}")
     sc = " · ".join(f"{PER_SHORT[p]} {period_score(rows, p, final)[0]}:{period_score(rows, p, final)[1]}" for p in ps)
-    return f"📊 Матч по периодам\n{score_line(g, *final)}\nСчёт после периодов: {sc}\n\n" + "\n".join(out) + "\n\n«Салават» : соперник."
+    so = "\nНичья в основное время и овертайме — победителя определила серия буллитов (её пришлём отдельно)." if final[0] == final[1] else ""
+    return f"📊 Итоги матча — сводка за весь матч\n{score_line(g, *final)}{so}\nСчёт после периодов: {sc}\n\n" + "\n".join(out) + "\n\n«Салават» : соперник."
 
 
 def per_for_app(snaps, rows, final, now_stats=None):
@@ -1650,17 +1651,21 @@ def period_tick(d, g, st, se, stt, rows, now, late):
 
 
 def period_final(d, g, st, se, rows, us, them, now, late):
-    """Конец матча: последний период берёт итоговые цифры страницы (они точнее снимка в перерыве); одно сообщение
-    «Матч по периодам»."""
+    """Конец матча: последний период берёт итоговые цифры страницы (они точнее снимка в перерыве). Если после него не
+    было перерыва (матч закончился в основное время или голом в овертайме), сначала уходит его сводка, потом — одно
+    сообщение «Итоги матча» за весь матч (по периодам и всего)."""
     snap = se.get("stats")
     if not snap:
         return
     last = 4 if se["period"] >= 4 else 3
     sn = st.setdefault("snap", {})
+    sent_last = st.get("pdone", 0) >= last  # сводка последнего периода уходит в перерыве после него; если перерыва не было — сейчас
     sn[str(last)] = snap
     st["pdone"] = last
     if late:
         return
+    if not sent_last:
+        push(period_text(g, last, sn, period_score(rows, last, (us, them))), silent=True)
     text = periods_table(g, sn, rows, (us, them))
     if text:
         push(text, silent=True)
@@ -1990,7 +1995,7 @@ def live_tick(now):
                 suffix = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
                 final_whistle(d, g, us, them, suffix, [r[2] for r in rows if r[3]], goals_list(d, g, st, rows))
             try:
-                period_final(d, g, st, se, rows, us, them, now, late or us == them)
+                period_final(d, g, st, se, rows, us, them, now, late)
             except Exception as e:
                 print("матч по периодам:", e, file=sys.stderr)
         fx = None
