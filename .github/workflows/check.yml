@@ -23,6 +23,8 @@ jobs:
         run: |
           git show origin/${{ github.base_ref }}:index.html > /tmp/base.html
           python3 .github/qa/version.py /tmp/base.html index.html
+      - name: Распознавание картинки состава
+        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil >/dev/null
       - name: Бот (без сети)
         run: python3 .github/server/test_live.py
       - name: Протоколы КХЛ (без сети)

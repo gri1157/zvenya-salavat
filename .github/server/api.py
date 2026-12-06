@@ -732,6 +732,10 @@ def reminders():
             ci_tick(time.time())
         except Exception as e:
             print("GitHub-запуски:", e, file=sys.stderr)
+        try:
+            lineup_tick(time.time())
+        except Exception as e:
+            print("состав на матч:", e, file=sys.stderr)
         time.sleep(60)
 
 
@@ -913,6 +917,90 @@ def shootout_tick(now):
         group_push(text, reply_markup=kb_url("📊 Открыть разбор", "razbor"))
         return True
     return False
+
+
+TG_CHANNEL = "https://t.me/s/hcsu61"  # открытая лента канала клуба: там примерно за час до игры выходит картинка с составом
+LINEUP_POST = re.compile(r"состав на (матч|игру)|сочетани", re.I)
+_lineup_try = {"t": 0}
+
+
+def tg_posts(page):
+    """Посты открытой ленты канала: [{"id", "ts", "text", "photos"}]."""
+    out = []
+    for p in re.findall(r'(?s)<div class="tgme_widget_message_wrap.*?(?=<div class="tgme_widget_message_wrap|\Z)', page):
+        pid = re.search(r'data-post="[^"/]+/(\d+)"', p)
+        tm = re.search(r'<time[^>]*datetime="([^"]+)"', p)
+        if not pid or not tm:
+            continue
+        txt = re.search(r'(?s)tgme_widget_message_text[^>]*>(.*?)</div>', p)
+        try:
+            ts = datetime.fromisoformat(tm.group(1)).timestamp()
+        except ValueError:
+            continue
+        out.append({"id": int(pid.group(1)), "ts": ts,
+                    "text": _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", txt.group(1) if txt else ""))).strip(),
+                    "photos": re.findall(r"tgme_widget_message_photo_wrap[^>]*background-image:url\('(https?://[^']+)'\)", p)})
+    return out
+
+
+def lineup_post(posts, d):
+    """Пост с картинкой состава на матч дня d (по Уфе): самый поздний подходящий за этот день."""
+    day0 = datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=UFA).timestamp()
+    ok = [p for p in posts if day0 <= p["ts"] < day0 + 86400 and p["photos"] and LINEUP_POST.search(p["text"])]
+    return max(ok, key=lambda p: p["id"]) if ok else None
+
+
+def fetch_bytes(url):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
+def lineup_tick(now, get=None, get_bytes=None):
+    """В день матча, с 3 часов до начала и до 2 часов после, раз в 2 минуты смотрит канал клуба. Как только вышла картинка
+    с составом, разбирает её (sostav.py) и кладёт состав в lineups.json — приложение берёт его по /api/public/lineup."""
+    d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    g = calendar().get(d)
+    if not g or not (g["kickoff"] - 3 * 3600 <= now <= g["kickoff"] + 2 * 3600):
+        return False
+    have = load("lineups").get(d) or {}
+    if have.get("ok") or now - _lineup_try["t"] < 120:
+        return False
+    _lineup_try["t"] = now
+    post = lineup_post(tg_posts((get or fetch)(TG_CHANNEL)), d)
+    if not post or post["id"] == have.get("post"):
+        return False  # картинки ещё нет или эту уже пробовали
+    import sostav
+    with open(PAGE, encoding="utf8") as f:
+        page = f.read()
+    r = sostav.read((get_bytes or fetch_bytes)(post["photos"][0]), page)
+    rec = {"date": d, "opp": g["o"], "post": post["id"], "at": int(post["ts"]), "src": "hcsu61"}
+    if r.get("error"):
+        rec.update(ok=False, error=r["error"])
+        print("состав на матч:", r["error"], file=sys.stderr)
+    else:
+        rec.update(ok=True, g=r["g"], f=r["f"], d=r["d"], cap=r.get("cap") or {})
+    with LOCK:
+        load("lineups")[d] = rec
+        save("lineups")
+    o = owner_id()
+    if TOKEN and o:
+        tg("sendMessage", chat_id=int(o), text=(f"📋 Состав на матч с {g['o']} взят из канала клуба (пост {post['id']}), он уже в приложении."
+                                                if rec["ok"] else f"⚠️ Состав на матч с {g['o']} не распознан: {rec['error']}. В приложении он не показан."))
+    return rec["ok"]
+
+
+def public_lineup(now=None):
+    """Состав на ближайший или только что сыгранный матч (не старше трёх дней) — для вкладки «Состав»."""
+    t = datetime.fromtimestamp(now or time.time(), UFA).date()
+    for d, rec in sorted(load("lineups").items(), reverse=True):
+        try:
+            age = (t - datetime.strptime(d, "%Y-%m-%d").date()).days
+        except ValueError:
+            continue
+        if rec.get("ok") and -1 <= age <= 3:
+            return {k: rec[k] for k in ("date", "opp", "post", "at", "src", "g", "f", "d", "cap") if k in rec}
+    return {}
 
 
 def razbor_tick(now):
@@ -2110,6 +2198,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, (mvp_tally(max(mv)) if mv else None) or {})
         if p[:3] == ["api", "public", "live"]:
             return self.send(200, dict(LIVE))
+        if p[:3] == ["api", "public", "lineup"]:
+            return self.send(200, public_lineup())
         u = self.user()
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})

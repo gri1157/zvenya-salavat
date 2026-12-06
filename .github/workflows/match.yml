@@ -2,7 +2,7 @@ name: Сборщик матча
 
 # Без ИИ: после утренней «Статистики клубов КХЛ» (и ещё раз днём) ищет сыгранные матчи «Салавата», которых нет
 # в приложении, берёт протокол с khl.ru (если его нет 12 часов после начала — страницу матча MyScore) и вносит матч: счёт, голы, состав, время на льду, сезонные цифры игроков
-# и вратарей, травмированные, таблица. Если что-то не сходится — ничего не меняет, запуск краснеет (видно в Actions).
+# и вратарей, травмированные, таблица. Потом берёт из канала клуба @hcsu61 картинку состава на этот матч и вносит звенья в COACH. Если что-то не сходится — ничего не меняет, запуск краснеет (видно в Actions).
 on:
   workflow_run:
     workflows: ['Статистика клубов КХЛ']
@@ -58,19 +58,35 @@ jobs:
           done
           echo "SRC=$(echo $SRC | tr ' ' '\n' | sort -u | paste -sd+ -)" >> "$GITHUB_ENV"
           git status --porcelain index.html | grep -q . || { echo "SKIP=1" >> "$GITHUB_ENV"; echo "ничего не внесено"; }
+      - name: Состав клуба (картинка канала @hcsu61)
+        continue-on-error: true   # канал не открылся или картинка не распознана — матч всё равно сохраняется
+        run: |
+          [ -f /tmp/old.html ] || cp index.html /tmp/old.html
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil >/dev/null
+          cp index.html /tmp/before-lineup.html
+          python3 .github/data/lineup_add.py index.html
+          cmp -s index.html /tmp/before-lineup.html || echo "LINEUP=1" >> "$GITHUB_ENV"
       - name: Защита качества
-        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        if: (steps.todo.outputs.n != '0' && env.SKIP != '1') || env.LINEUP == '1'
         run: python3 .github/data/diff-report.py /tmp/old.html index.html
       - name: Автопроверка
-        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
-        run: node .github/qa/check.js index.html qa-shots
+        if: (steps.todo.outputs.n != '0' && env.SKIP != '1') || env.LINEUP == '1'
+        run: |
+          [ -d node_modules/playwright ] || { npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium; }
+          node .github/qa/check.js index.html qa-shots
       - name: Сохранить
-        if: steps.todo.outputs.n != '0' && env.SKIP != '1'
+        if: (steps.todo.outputs.n != '0' && env.SKIP != '1') || env.LINEUP == '1'
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
           git add index.html
-          git commit -m "Сборщик матча: $(grep -o 'after:"[^"]*"' index.html | head -1 | cut -d'"' -f2) (${SRC:-khl.ru})"
+          if [ "${{ steps.todo.outputs.n }}" != "0" ] && [ "$SKIP" != "1" ]; then
+            M="Сборщик матча: $(grep -o 'after:"[^"]*"' index.html | head -1 | cut -d'"' -f2) (${SRC:-khl.ru})"
+            [ "$LINEUP" = "1" ] && M="$M + состав клуба"
+          else
+            M="Состав клуба на матч (картинка канала @hcsu61)"
+          fi
+          git commit -m "$M"
           for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
           exit 1
       - name: Матч не внесён
