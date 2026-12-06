@@ -655,5 +655,54 @@ expect("серия: утром после матча уходит одно со�
        (True, 1, "🎯 Серия буллитов · Салават Юлаев 3:2 Амур · победа по буллитам"))
 expect("серия: второй раз не шлём", (api.shootout_tick(_ufa(2026, 12, 5, 11)), len(msgs)), (False, 1))
 
+# состав на матч: картинка канала клуба @hcsu61
+import gzip as _gz, shutil as _sh
+_fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+_tgpage = _gz.open(os.path.join(_fx, "tg-hcsu61.html.gz"), "rt", encoding="utf8").read()
+_posts = api.tg_posts(_tgpage)
+expect("канал: посты разобраны, у поста с составом есть картинка", (len(_posts), [len(p["photos"]) > 0 for p in _posts if p["id"] == 43139]), (14, [True]))
+expect("канал: пост с составом на 06.12", (api.lineup_post(_posts, "2026-12-06") or {}).get("id"), 43139)
+expect("канал: на 05.12 поста с составом нет", api.lineup_post(_posts, "2026-12-05"), None)
+WANT = {"g": ["Семен Вязовой", "Иван Бочаров"],
+        "f": [["Егор Сучков", "Вадим Шипачев", "Данил Алалыкин"], ["Мэттью Маджо", "Джек Родуолд", "Девин Броссо"],
+              ["Александр Жаровский", "Максим Загребин", "Алан Шайхлисламов"], ["Артём Горшков", "Владислав Ефремов", "Максим Кузнецов"]],
+        "d": [["Александр Алексеев", "Никита Зоркин"], ["Ярослав Цулыгин", "Евгений Кулик"], ["Дин Стюарт", "Сергей Варлов"],
+              ["Руслан Педан", "Александр Комаров"]]}
+_index = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "index.html")
+if _sh.which("tesseract"):
+    import sostav
+    _html_page = open(_index, encoding="utf8").read()
+    r = sostav.read(open(os.path.join(_fx, "sostav-2026-12-06.jpg"), "rb").read(), _html_page)
+    expect("картинка 06.12 (дома, зелёный фон): весь состав", {k: r.get(k) for k in ("g", "f", "d")}, WANT)
+    expect("картинка 06.12: капитан и ассистенты", r.get("cap"), {"Вадим Шипачев": "К", "Никита Зоркин": "А", "Джек Родуолд": "А"})
+    r = sostav.read(open(os.path.join(_fx, "sostav-2026-11-29.jpg"), "rb").read(), _html_page)
+    expect("картинка 29.11 (в гостях, серый фон): звенья и вратари",
+           (r.get("g"), r.get("f", [None])[0], r.get("d", [None, None])[1], r.get("f", [0, 0, 0, None])[3]),
+           (["Иван Бочаров", "Семен Вязовой"], ["Егор Сучков", "Вадим Шипачев", "Данил Алалыкин"], ["Ярослав Цулыгин", "Евгений Кулик"],
+            ["Алан Шайхлисламов", "Владислав Ефремов", "Глеб Кузьмин"]))
+    import io as _io
+    from PIL import Image as _Im
+    _b = _io.BytesIO()
+    _Im.new("RGB", (640, 800), (2, 122, 12)).save(_b, "JPEG")
+    expect("не та картинка (без рядов состава): состава нет", "error" in sostav.read(_b.getvalue(), _html_page), True)
+    # сервер: в окне до матча находит пост, разбирает картинку и отдаёт состав приложению
+    _store = {}
+    api.load = lambda name: _store.setdefault(name, {})
+    api.PAGE = _index
+    _k6 = _dt(2026, 12, 6, 16, 30, tzinfo=api.UFA).timestamp()
+    api.calendar = lambda: {"2026-12-06": {"o": "Северсталь", "home": True, "kickoff": _k6, "deadline": _k6 - 600}}
+    _img = open(os.path.join(_fx, "sostav-2026-12-06.jpg"), "rb").read()
+    api._lineup_try["t"] = 0
+    expect("состав: за 4 часа до матча канал не смотрим", api.lineup_tick(_k6 - 4 * 3600, get=lambda u: _tgpage, get_bytes=lambda u: _img), False)
+    expect("состав: за час до матча нашёлся и разобран", api.lineup_tick(_k6 - 3000, get=lambda u: _tgpage, get_bytes=lambda u: _img), True)
+    pl = api.public_lineup(_k6 - 2900)
+    expect("состав: /api/public/lineup", (pl.get("date"), pl.get("opp"), pl.get("post"), pl.get("f"), pl.get("d"), pl.get("g")),
+           ("2026-12-06", "Северсталь", 43139, WANT["f"], WANT["d"], WANT["g"]))
+    api._lineup_try["t"] = 0
+    expect("состав: второй раз не разбираем", api.lineup_tick(_k6 - 2500, get=lambda u: 1 / 0, get_bytes=lambda u: 1 / 0), False)
+    expect("состав: через неделю не отдаём", api.public_lineup(_k6 + 7 * 86400), {})
+else:
+    print("(tesseract не установлен — распознавание картинки состава не проверено)")
+
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)
