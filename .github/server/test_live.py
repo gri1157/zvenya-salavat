@@ -130,6 +130,17 @@ expect("отмена: второй опрос", tick(6660), ["❌ Гол отм�
 state["page"] = page(3425)
 expect("после отмены голы приходят снова", [m.split("\n")[1] for m in tick(7000)],
        [f"Салават Юлаев {s} Адмирал" for s in ("4:5", "5:5", "6:5")] + ["Ильдан Газимов, 53:50"])
+_ev0 = list(EVENTS)
+EVENTS += [(950, "Ефремов В.", "штраф", ""), (1081, "Artem Pimenov", "штраф", ""), (1147, "Илья Морозов", "штраф", "")]
+state["page"] = page(3425)
+expect("удаления, переписанные страницей по-другому (06.12), второй раз не шлём", tick(7030), [])
+EVENTS[:] = _ev0 + [(1500, "Пётр Новый", "штраф", "")]
+state["page"] = page(3425)
+expect("старое удаление, всплывшее поздно, не шлём", tick(7060), [])
+EVENTS[:] = _ev0
+state["page"] = page(3425)
+expect("pen_seen: та же секунда, фамилия иначе", (api.pen_seen(["950|Владислав Ефремов"], 950, "Ефремов В."),
+       api.pen_seen(["950|Владислав Ефремов"], 951, "Ефремов В."), api.pen_seen(["950|Владислав Ефремов"], 950, "Илья Морозов")), (True, False, False))
 expect("/api/public/live", {k: api.LIVE[k] for k in ("on", "o", "home", "us", "them", "period", "fin")},
        {"on": True, "o": "Адмирал", "home": True, "us": 6, "them": 5, "period": 3, "fin": False})
 expect("лента: удаления в /api/public/live", [(x["who"], x["mine"]) for x in api.LIVE["pens"]][:3],
