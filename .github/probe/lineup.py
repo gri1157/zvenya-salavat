@@ -1,4 +1,4 @@
-"""Проба: откуда и как приходит состав на матч (канал @hcsu61, Спорт-Экспресс). Результаты кладёт в out/."""
+"""Проба 2: посты @hcsu61 с составом за последние недели (время, картинки) и блок «Составы команд» на СЭ."""
 import gzip, json, os, re, sys, tempfile, urllib.request
 os.environ.setdefault("ZV_DATA", tempfile.mkdtemp())
 os.environ.setdefault("ZV_PAGE", "index.html")
@@ -13,39 +13,48 @@ def raw(url, binary=False):
         b = r.read()
         return b if binary else b.decode("utf8", "replace")
 
-# 1. Telegram
-try:
-    h = raw("https://t.me/s/hcsu61")
-    open("out/tg.html.gz", "wb").write(gzip.compress(h.encode()))
+before, seen, saved = "", 0, 0
+for page in range(25):
+    try:
+        h = raw("https://t.me/s/hcsu61" + (f"?before={before}" if before else ""))
+    except Exception as e:
+        print("TG ошибка", e); break
     posts = re.findall(r'(?s)<div class="tgme_widget_message_wrap.*?(?=<div class="tgme_widget_message_wrap|\Z)', h)
-    print("TG постов на странице:", len(posts))
+    if not posts: break
+    ids = []
     for p in posts:
-        pid = re.search(r'data-post="([^"]+)"', p)
-        tm = re.search(r'<time[^>]*datetime="([^"]+)"[^>]*>([^<]*)</time>', p)
-        txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", (re.search(r'(?s)tgme_widget_message_text[^>]*>(.*?)</div>', p) or [0, ""])[1]))
-        ph = re.findall(r"background-image:url\('([^']+)'\)", p)
-        vid = "video" in p and "tgme_widget_message_video" in p
-        print("POST", pid and pid[1], tm and tm.groups(), "| фото:", len(ph), "| видео:", vid, "|", txt.strip()[:110])
-        if re.search(r"состав", txt, re.I) and ph:
-            for k, u in enumerate(ph):
-                fn = f"out/tg-{pid[1].split('/')[-1]}-{k}.jpg"
-                open(fn, "wb").write(raw(u, True)); print("  сохранено", fn, os.path.getsize(fn))
-except Exception as e:
-    print("TG ошибка:", e)
+        pid = re.search(r'data-post="hcsu61/(\d+)"', p)
+        if not pid: continue
+        ids.append(int(pid[1]))
+        tm = re.search(r'<time[^>]*datetime="([^"]+)"', p)
+        txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", (re.search(r'(?s)tgme_widget_message_text[^>]*>(.*?)</div>', p) or [0, ""])[1])).strip()
+        ph = re.findall(r"tgme_widget_message_photo_wrap[^>]*background-image:url\('(https?://[^']+)'\)", p)
+        if re.search(r"состав|сочетани|звень", txt, re.I):
+            print("POST", pid[1], tm and tm[1], "| фото:", len(ph), "|", txt[:120])
+            if ph and saved < 14:
+                fn = f"out/tg-{pid[1]}.jpg"
+                try:
+                    open(fn, "wb").write(raw(ph[0], True)); saved += 1
+                except Exception as e:
+                    print("  не скачалось", e)
+    seen += len(ids)
+    if not ids: break
+    before = min(ids)
+print("просмотрено постов:", seen, "до id", before)
 
-# 2. Спорт-Экспресс
-try:
-    mid = api.se_match_id("2026-12-06", "Северсталь")
-    print("SE id:", mid)
-    pg = api.fetch(f"{api.SE}/hockey/L/matchcenter/{mid}/")
-    open("out/se.html.gz", "wb").write(gzip.compress(pg.encode()))
-    print("SE страница, байт:", len(pg), "| state:", api.se_state(pg, mid))
-    L = api.text_lines(pg)
-    for i, x in enumerate(L):
-        if re.search(r"состав|звен|вратар|лайнап|lineup", x, re.I):
-            print("  SE строка", i, ":", " | ".join(L[max(0, i - 1):i + 6])[:300])
-    print("SE записей игроков:", len(re.findall(r'"player":\{"id":', pg)))
-    for m in list(re.finditer(r'"(lineup|squad|composition|roster)[A-Za-z]*"', pg))[:8]:
-        print("  SE ключ:", pg[m.start():m.start() + 200].replace("\n", " "))
-except Exception as e:
-    print("SE ошибка:", e)
+for d, opp in (("2026-12-06", "Северсталь"), ("2026-12-04", "Амур")):
+    try:
+        mid = api.se_match_id(d, opp)
+        pg = api.fetch(f"{api.SE}/hockey/L/matchcenter/{mid}/")
+        i = pg.find('"composition":')
+        j, dep = i + len('"composition":'), 0
+        for k in range(j, len(pg)):
+            if pg[k] == "{": dep += 1
+            elif pg[k] == "}":
+                dep -= 1
+                if dep == 0: break
+        comp = json.loads(pg[j:k + 1])
+        print("SE", d, mid, api.se_state(pg, mid)["code"], "роли:", [(r.get("role"), r.get("title"), len(r.get("homePersons") or []), len(r.get("guestPersons") or [])) for r in comp.get("personsByRole", [])])
+        open(f"out/se-comp-{d}.json", "w").write(json.dumps(comp, ensure_ascii=False, indent=1))
+    except Exception as e:
+        print("SE ошибка", d, e)
