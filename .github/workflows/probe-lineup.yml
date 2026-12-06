@@ -10,9 +10,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/probe/lineup.py 2>&1 | tee out-log.txt || true
+        with: { fetch-depth: 0 }
+      - run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil >/dev/null
       - run: |
-          mkdir -p out; cp out-log.txt out/log.txt
+          git show origin/main:index.html > /tmp/main.html
+          python3 .github/data/lineup_add.py /tmp/main.html 2>&1 | tee out-log.txt
+          python3 -c "h=open('/tmp/main.html',encoding='utf8').read();i=h.find('const COACH=');print(h[i:i+1800])" | tee -a out-log.txt
+      - run: |
+          mkdir -p out; cp out-log.txt out/log2.txt
           git add -f out
-          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "lineup probe 2"
-          git push -q -f origin HEAD:probe/obs4
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "lineup probe 3"
+          git push -q -f origin HEAD:probe/obs5
