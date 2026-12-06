@@ -1759,6 +1759,17 @@ def period_final(d, g, st, se, rows, us, them, now, late):
         push(text, silent=True)
 
 
+def pen_seen(keys, t, who):
+    """Это удаление уже было? Ключи «секунда|игрок». Страница пишет одного игрока по-разному: «Броссо Д.», «Devin Brosseau»,
+    «Девин Броссо» — одно удаление, если та же секунда и та же фамилия (или одна запись латиницей, другая по-русски)."""
+    cyr = lambda w: bool(re.search(r"[А-Яа-яЁё]", w))
+    for k in keys:
+        kt, kw = k.split("|", 1)
+        if int(kt) == t and (kw == who or same_sur(kw, who) or cyr(kw) != cyr(who)):
+            return True
+    return False
+
+
 def live_pens(raw, ours):
     """Удаления для ленты в приложении: без нулевых минут и без дублей одного удаления (страница иногда пишет
     игрока дважды: латиницей или «Фамилия И.» и полным именем по-русски)."""
@@ -2036,12 +2047,18 @@ def live_tick(now):
                 st["pend"].append({"t": t, "who": who, "head": head, "us": us, "them": them, "msgs": msgs, "t0": now})
         # удаления обеих команд
         ours = our_surnames()
+        fin_now = st.get("fin") or (se.get("state") or {}).get("code") == "finished"
         for t, who, why in se.get("pens", []):
             k = f"{t}|{who}"
-            if k in st["pens"]:
+            if pen_seen(st["pens"], t, who):
+                if k not in st["pens"]:
+                    st["pens"].append(k)
                 continue
+            newest = max((int(x.split("|", 1)[0]) for x in st["pens"]), default=0)
             st["pens"].append(k)
-            if late:
+            # после сирены и для удалений, которые старше уже присланных больше чем на 5 минут, не шлём: это не новость,
+            # а страница переписала протокол (06.12 после игры пачкой пришли все удаления матча второй раз)
+            if late or fin_now or t < newest - 300:
                 continue
             mine = is_ours(who, ours)
             team = " («Салават Юлаев»)" if mine else f" ({g['o']})" if mine is False else ""
