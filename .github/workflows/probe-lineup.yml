@@ -1,0 +1,22 @@
+name: probe-lineup
+on:
+  push:
+    branches: [probe/lineup]
+permissions:
+  contents: write
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: python3 .github/probe/lineup.py 2>&1 | tee out-log.txt || true
+      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium >/dev/null
+      - run: node .github/probe/khl_lineup.js 2>&1 | tee -a out-log.txt || true
+      - run: |
+          mkdir -p out; cp out-log.txt out/log.txt
+          git add -f out
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "lineup probe"
+          git push -q -f origin HEAD:probe/obs4
