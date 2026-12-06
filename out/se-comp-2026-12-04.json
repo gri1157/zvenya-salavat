@@ -1,0 +1,671 @@
+{
+ "homeTeam": {
+  "id": 8,
+  "name": "Салават Юлаев",
+  "tag": {
+   "id": 11,
+   "_displayName": null,
+   "name": "salavat-yulaev"
+  },
+  "logo": {
+   "moduleName": "hockey",
+   "name": "6771ad44fb025788afb6a1.png",
+   "subDir": "677/1ad",
+   "version": 0
+  }
+ },
+ "guestTeam": {
+  "id": 10,
+  "name": "Амур",
+  "tag": {
+   "id": 588,
+   "_displayName": null,
+   "name": "amur"
+  },
+  "logo": {
+   "moduleName": "hockey",
+   "name": "f9dbe87f2d2bbc307fd1f2.png",
+   "subDir": "f9d/be8",
+   "version": 0
+  }
+ },
+ "personsByRole": [
+  {
+   "role": "trainer",
+   "title": "Тренеры",
+   "homePersons": [
+    {
+     "id": 374,
+     "firstName": "Виктор",
+     "lastName": "Козлов",
+     "tag": {
+      "id": 1447,
+      "_displayName": null,
+      "name": "viktor-kozlov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "b9012d9b64d32b29a56e95.jpg",
+      "subDir": "b90/12d",
+      "version": 0
+     }
+    }
+   ],
+   "guestPersons": [
+    {
+     "id": 144,
+     "firstName": "Александр",
+     "lastName": "Андриевский",
+     "tag": null,
+     "photo": {
+      "moduleName": "hockey",
+      "name": "524d782597e5d4be9ecd00.png",
+      "subDir": "524/d78",
+      "version": 1
+     }
+    }
+   ]
+  },
+  {
+   "role": "goalkeeper",
+   "title": "Вратари",
+   "homePersons": [
+    {
+     "id": 15683,
+     "firstName": "Семен",
+     "lastName": "Вязовой",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "55bcb8f5619131a3359742.jpg",
+      "subDir": "55b/cb8",
+      "version": 0
+     },
+     "number": 35
+    }
+   ],
+   "guestPersons": [
+    {
+     "id": 7355,
+     "firstName": "Александр",
+     "lastName": "Трушков",
+     "tag": {
+      "id": 13479,
+      "name": "aleksandr-trushkov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "06ff46a417fe901e0e799b.jpg",
+      "subDir": "06f/f46",
+      "version": 0
+     },
+     "number": 1
+    },
+    {
+     "id": 16775,
+     "firstName": "Виктор",
+     "lastName": "Кобозев",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "ad2aea976c5820d8cffd4d.png",
+      "subDir": "ad2/aea",
+      "version": 0
+     },
+     "number": 60
+    }
+   ]
+  },
+  {
+   "role": "defender",
+   "title": "Защитники",
+   "homePersons": [
+    {
+     "id": 10008,
+     "firstName": "Александр",
+     "lastName": "Алексеев",
+     "tag": {
+      "id": 13934,
+      "name": "aleksandr-alekseev-hokkey"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "cc515f8e133eb00f615111.png",
+      "subDir": "cc5/15f",
+      "version": 0
+     },
+     "number": 4
+    },
+    {
+     "id": 16688,
+     "firstName": "Дин",
+     "lastName": "Стюарт",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "d5c2e10c88135a3b19f8e3.jpg",
+      "subDir": "d5c/2e1",
+      "version": 0
+     },
+     "number": 18
+    },
+    {
+     "id": 11793,
+     "firstName": "Сергей",
+     "lastName": "Варлов",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "3d13a6ab40eaf06bb049e4.png",
+      "subDir": "3d1/3a6",
+      "version": 0
+     },
+     "number": 32
+    },
+    {
+     "id": 5541,
+     "firstName": "Евгений",
+     "lastName": "Кулик",
+     "tag": {
+      "id": 14028,
+      "name": "evgeniy-kulik"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "880e34096fd9bda35bd929.png",
+      "subDir": "880/e34",
+      "version": 0
+     },
+     "number": 43
+    },
+    {
+     "id": 11611,
+     "firstName": "Никита",
+     "lastName": "Зоркин",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "70dd033b9de9c6356d785e.png",
+      "subDir": "70d/d03",
+      "version": 0
+     },
+     "number": 52
+    },
+    {
+     "id": 10514,
+     "firstName": "Руслан",
+     "lastName": "Педан",
+     "tag": {
+      "id": 15243,
+      "name": "ruslan-pedan"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "68a878a145a3e44a7560ba.png",
+      "subDir": "68a/878",
+      "version": 0
+     },
+     "number": 53
+    },
+    {
+     "id": 15625,
+     "firstName": "Ярослав",
+     "lastName": "Цулыгин",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "d4bf87053adf21256d21c5.png",
+      "subDir": "d4b/f87",
+      "version": 0
+     },
+     "number": 73
+    },
+    {
+     "id": 4215,
+     "firstName": "Артем",
+     "lastName": "Земченок",
+     "tag": {
+      "id": 15149,
+      "name": "artem-zemchenok"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "9ccf674d833dc12b29b8de.jpg",
+      "subDir": "9cc/f67",
+      "version": 0
+     },
+     "number": 88
+    }
+   ],
+   "guestPersons": [
+    {
+     "id": 10923,
+     "firstName": "Данила",
+     "lastName": "Галенюк",
+     "tag": {
+      "id": 16346,
+      "name": "danila-galenyuk"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "98ddda054995b183a93f4a.png",
+      "subDir": "98d/dda",
+      "version": 0
+     },
+     "number": 3
+    },
+    {
+     "id": 12648,
+     "firstName": "Дмитрий",
+     "lastName": "Костенко",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "340ea7dd697ac2445d8f3b.png",
+      "subDir": "340/ea7",
+      "version": 0
+     },
+     "number": 8
+    },
+    {
+     "id": 8054,
+     "firstName": "Егор",
+     "lastName": "Рыков",
+     "tag": {
+      "id": 13184,
+      "name": "egor-rykov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "63095fbc88bef1995acb19.png",
+      "subDir": "630/95f",
+      "version": 0
+     },
+     "number": 17
+    },
+    {
+     "id": 13707,
+     "firstName": "Рауль",
+     "lastName": "Акмальдинов",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "a01b67cdb6fba4ab20dc79.png",
+      "subDir": "a01/b67",
+      "version": 0
+     },
+     "number": 19
+    },
+    {
+     "id": 14362,
+     "firstName": "Алексей",
+     "lastName": "Соловьев",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "f2dd1cce42950e5a5c0de9.png",
+      "subDir": "f2d/d1c",
+      "version": 0
+     },
+     "number": 24
+    },
+    {
+     "id": 1916,
+     "firstName": "Вячеслав",
+     "lastName": "Войнов",
+     "tag": {
+      "id": 8656,
+      "name": "vyacheslav-voynov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "b0a3e5b22b46c70af3ba71.jpg",
+      "subDir": "b0a/3e5",
+      "version": 0
+     },
+     "number": 26
+    },
+    {
+     "id": 8543,
+     "firstName": "Егор",
+     "lastName": "Воронков",
+     "tag": {
+      "id": 14150,
+      "name": "egor-voronkov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "d0ac40c15ccb297bb1e390.png",
+      "subDir": "d0a/c40",
+      "version": 0
+     },
+     "number": 57
+    }
+   ]
+  },
+  {
+   "role": "forward",
+   "title": "Нападающие",
+   "homePersons": [
+    {
+     "id": 16726,
+     "firstName": "Артем",
+     "lastName": "Горшков",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "0bf1439a9d7ebb0d4d39e9.png",
+      "subDir": "0bf/143",
+      "version": 0
+     },
+     "number": 13
+    },
+    {
+     "id": 11823,
+     "firstName": "Джек",
+     "lastName": "Родуолд",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "c2e2c5bc0ce0dbf8edf38d.png",
+      "subDir": "c2e/2c5",
+      "version": 0
+     },
+     "number": 21
+    },
+    {
+     "id": 16695,
+     "firstName": "Максим",
+     "lastName": "Загребин",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "aa540cd0aa17c071ccb143.png",
+      "subDir": "aa5/40c",
+      "version": 0
+     },
+     "number": 37
+    },
+    {
+     "id": 8894,
+     "firstName": "Глеб",
+     "lastName": "Кузьмин",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "fe558945ad22caef9763ee.png",
+      "subDir": "fe5/589",
+      "version": 0
+     },
+     "number": 55
+    },
+    {
+     "id": 15651,
+     "firstName": "Девин",
+     "lastName": "Броссо",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "857ac06f3b32c4927d9947.png",
+      "subDir": "857/ac0",
+      "version": 0
+     },
+     "number": 57
+    },
+    {
+     "id": 13504,
+     "firstName": "Данил",
+     "lastName": "Алалыкин",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "0c09fceba6872c37bef50b.png",
+      "subDir": "0c0/9fc",
+      "version": 0
+     },
+     "number": 61
+    },
+    {
+     "id": 6521,
+     "firstName": "Владислав",
+     "lastName": "Ефремов",
+     "tag": {
+      "id": 17477,
+      "name": "vladislav-efremov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "c417bdee1d93ce1c5a0a4f.png",
+      "subDir": "c41/7bd",
+      "version": 0
+     },
+     "number": 65
+    },
+    {
+     "id": 12654,
+     "firstName": "Егор",
+     "lastName": "Сучков",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "f916d1eaf8689ee93397ea.png",
+      "subDir": "f91/6d1",
+      "version": 0
+     },
+     "number": 72
+    },
+    {
+     "id": 17857,
+     "firstName": "Мэттью",
+     "lastName": "Маджо",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 81
+    },
+    {
+     "id": 2762,
+     "firstName": "Вадим",
+     "lastName": "Шипачев",
+     "tag": {
+      "id": 5478,
+      "name": "vadim-shipachev"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "6f0a033da0019e43661a6f.png",
+      "subDir": "6f0/a03",
+      "version": 0
+     },
+     "number": 87
+    },
+    {
+     "id": 17308,
+     "firstName": "Алан",
+     "lastName": "Шайхлисламов",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 91
+    },
+    {
+     "id": 17162,
+     "firstName": "Александр",
+     "lastName": "Жаровский",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "2d9d1edfa1042612b1b07d.png",
+      "subDir": "2d9/d1e",
+      "version": 0
+     },
+     "number": 97
+    }
+   ],
+   "guestPersons": [
+    {
+     "id": 17854,
+     "firstName": "Федор",
+     "lastName": "Храпов",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 4
+    },
+    {
+     "id": 16915,
+     "firstName": "Андрей",
+     "lastName": "Крутов",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 9
+    },
+    {
+     "id": 9004,
+     "firstName": "Виталий",
+     "lastName": "Абрамов",
+     "tag": {
+      "id": 13675,
+      "name": "vitaliy-abramov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "7332d11fbf907d23077a72.jpg",
+      "subDir": "733/2d1",
+      "version": 0
+     },
+     "number": 11
+    },
+    {
+     "id": 16173,
+     "firstName": "Александр",
+     "lastName": "Филатьев",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "d199fdac8783ed101f422f.png",
+      "subDir": "d19/9fd",
+      "version": 0
+     },
+     "number": 12
+    },
+    {
+     "id": 15703,
+     "firstName": "Иван",
+     "lastName": "Климович",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "92a19513572446faef519a.jpg",
+      "subDir": "92a/195",
+      "version": 0
+     },
+     "number": 16
+    },
+    {
+     "id": 9033,
+     "firstName": "Кирилл",
+     "lastName": "Ураков",
+     "tag": {
+      "id": 12953,
+      "name": "kirill-urakov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "307f5c1e06b864179f4530.png",
+      "subDir": "307/f5c",
+      "version": 0
+     },
+     "number": 21
+    },
+    {
+     "id": 17853,
+     "firstName": "Борис",
+     "lastName": "Борин",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 25
+    },
+    {
+     "id": 12797,
+     "firstName": "Константин",
+     "lastName": "Лукин",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 34
+    },
+    {
+     "id": 8992,
+     "firstName": "Данил",
+     "lastName": "Юртайкин",
+     "tag": {
+      "id": 16157,
+      "name": "danil-yurtaykin"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "4a1bf193b84256212e696d.png",
+      "subDir": "4a1/bf1",
+      "version": 0
+     },
+     "number": 50
+    },
+    {
+     "id": 17954,
+     "firstName": "Семен",
+     "lastName": "Кочурин",
+     "photo": {
+      "moduleName": "stubs/hockey",
+      "name": "man.jpg",
+      "subDir": "player",
+      "version": 0
+     },
+     "number": 67
+    },
+    {
+     "id": 13797,
+     "firstName": "Артем",
+     "lastName": "Шварев",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "4aeff5b673d5bb4d8f3c6d.png",
+      "subDir": "4ae/ff5",
+      "version": 0
+     },
+     "number": 77
+    },
+    {
+     "id": 4449,
+     "firstName": "Олег",
+     "lastName": "Ли",
+     "tag": {
+      "id": 12702,
+      "name": "oleg-li"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "a1aa64c48863bd7150ac68.jpg",
+      "subDir": "a1a/a64",
+      "version": 0
+     },
+     "number": 90
+    },
+    {
+     "id": 8872,
+     "firstName": "Кирилл",
+     "lastName": "Петьков",
+     "photo": {
+      "moduleName": "hockey",
+      "name": "41d04eb35decc45d5b2130.jpg",
+      "subDir": "41d/04e",
+      "version": 0
+     },
+     "number": 98
+    }
+   ]
+  }
+ ],
+ "__meta": null
+}

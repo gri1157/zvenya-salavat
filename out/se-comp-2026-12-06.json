@@ -1,0 +1,71 @@
+{
+ "homeTeam": {
+  "id": 8,
+  "name": "Салават Юлаев",
+  "tag": {
+   "id": 11,
+   "_displayName": null,
+   "name": "salavat-yulaev"
+  },
+  "logo": {
+   "moduleName": "hockey",
+   "name": "6771ad44fb025788afb6a1.png",
+   "subDir": "677/1ad",
+   "version": 0
+  }
+ },
+ "guestTeam": {
+  "id": 15,
+  "name": "Северсталь",
+  "tag": {
+   "id": 758,
+   "_displayName": null,
+   "name": "severstal-hokkey"
+  },
+  "logo": {
+   "moduleName": "hockey",
+   "name": "0758153f217f1d295b35eb.png",
+   "subDir": "075/815",
+   "version": 0
+  }
+ },
+ "personsByRole": [
+  {
+   "role": "trainer",
+   "title": "Тренеры",
+   "homePersons": [
+    {
+     "id": 374,
+     "firstName": "Виктор",
+     "lastName": "Козлов",
+     "tag": {
+      "id": 1447,
+      "_displayName": null,
+      "name": "viktor-kozlov"
+     },
+     "photo": {
+      "moduleName": "hockey",
+      "name": "b9012d9b64d32b29a56e95.jpg",
+      "subDir": "b90/12d",
+      "version": 0
+     }
+    }
+   ],
+   "guestPersons": [
+    {
+     "id": 453,
+     "firstName": "Андрей",
+     "lastName": "Козырев",
+     "tag": null,
+     "photo": {
+      "moduleName": "hockey",
+      "name": "b38fee98de263484e6d3c9.png",
+      "subDir": "b38/fee",
+      "version": 0
+     }
+    }
+   ]
+  }
+ ],
+ "__meta": null
+}
