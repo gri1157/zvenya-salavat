@@ -16,7 +16,10 @@ if [ "$NEW" = "$OLD" ] && [ -s "$OUT/index.html" ]; then exit 0; fi
 
 # 1. Если менялся index.html — ждём зелёную автопроверку именно для этого коммита
 if ! git diff --quiet "$OLD" "$NEW" -- index.html; then
-  URL=${ZV_CI_URL:-https://api.github.com/repos/$SLUG/commits/$NEW/check-runs?per_page=50}
+  # Автопроверка запускается только на коммиты, где менялся index.html; после них в main бывают коммиты одних данных
+  # (например, «Очки Телеграм-игры»), у которых проверки нет. Поэтому смотрим проверку последнего коммита с index.html.
+  CIC=$(git log -1 --format=%H "$NEW" -- index.html)
+  URL=${ZV_CI_URL:-https://api.github.com/repos/$SLUG/commits/$CIC/check-runs?per_page=50}
   JSON=$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' "$URL" 2>/dev/null || echo '')
   STATE=$(printf '%s' "$JSON" | python3 -c '
 import sys, json
@@ -31,9 +34,9 @@ elif all(x.get("conclusion") == "success" for x in r): print("ok")
 else: print("fail")')
   case "$STATE" in
     ok) ;;
-    wait) echo "ждём автопроверку для ${NEW:0:7}"; exit 0 ;;
-    fail) echo "ОТКАЗ: автопроверка ${NEW:0:7} красная, остаёмся на ${OLD:0:7}"; exit 0 ;;
-    *) echo "не удалось узнать результат автопроверки ${NEW:0:7}, остаёмся на ${OLD:0:7}"; exit 0 ;;
+    wait) echo "ждём автопроверку для ${CIC:0:7}"; exit 0 ;;
+    fail) echo "ОТКАЗ: автопроверка ${CIC:0:7} красная, остаёмся на ${OLD:0:7}"; exit 0 ;;
+    *) echo "не удалось узнать результат автопроверки ${CIC:0:7}, остаёмся на ${OLD:0:7}"; exit 0 ;;
   esac
 fi
 
