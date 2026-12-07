@@ -1,0 +1,53 @@
+"""Проверка бота снаружи: берёт /api/public/status сервера и печатает, что ушло в Телеграм и что нет.
+Код выхода 1, если какая-то проверка не прошла или на сервере старая версия приложения.
+
+    python3 .github/server/botcheck.py https://72-56-92-163.sslip.io
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+UFA = timezone(timedelta(hours=5))
+host = (sys.argv[1] if len(sys.argv) > 1 else "https://72-56-92-163.sslip.io").rstrip("/")
+fmt = lambda ts: datetime.fromtimestamp(ts, UFA).strftime("%d.%m %H:%M")
+try:
+    with urllib.request.urlopen(host + "/api/public/status", timeout=30) as r:
+        st = json.loads(r.read())
+except Exception as e:
+    print(f"✗ сервер не отвечает: {e}")
+    sys.exit(1)
+bad = []
+print(f"Сервер: версия {st.get('version')}, коммит {st.get('commit')}, бот запущен {fmt(st['started'])}")
+print(f"Последний матч в приложении: {st.get('last_game')}; разбор на сервере: {st.get('razbor')}")
+if st.get("next"):
+    print(f"Ближайший матч: {st['next']['d']} с {st['next']['o']}, начало {fmt(st['next']['kickoff'])} по Уфе")
+# версия на сервере против main (если запущено из репозитория)
+try:
+    main_v = re.search(r'APP_VERSION="([^"]+)"', open("index.html", encoding="utf8").read()).group(1)
+    age = time.time() - int(subprocess.run(["git", "log", "-1", "--format=%ct", "--", "index.html"], capture_output=True, text=True).stdout.strip() or 0)
+    if st.get("version") != main_v and age > 40 * 60:
+        bad.append(f"на сервере версия {st.get('version')}, в main {main_v} уже {int(age // 60)} мин")
+except Exception:
+    pass
+print("\nПроверки:")
+for c in st.get("checks", []):
+    print(f"  {'✓' if c['ok'] else '✗'} {c['name']}{'' if c['ok'] or not c.get('detail') else ' — ' + c['detail']}")
+    if not c["ok"]:
+        bad.append(c["name"] + (f" — {c['detail']}" if c.get("detail") else ""))
+if not st.get("checks"):
+    print("  (сейчас проверять нечего: матча не было)")
+print("\nПоследние рассылки в Телеграм (время по Уфе · дошло/не дошло · начало текста):")
+for r in st.get("sent", [])[-25:]:
+    first = r["text"].replace("\n", " / ")[:90]
+    print(f"  {fmt(r['t'])} · {r['ok']}/{r['fail']}{' · ' + ', '.join(r['err']) if r.get('err') else ''} · {first}")
+if bad:
+    print("\nНЕ ДОШЛО ИЛИ НЕ СДЕЛАНО:")
+    for b in bad:
+        print(" ! " + b)
+    sys.exit(1)
+print("\nВсё дошло.")

@@ -1,0 +1,17 @@
+name: Проверка бота
+# Каждые полчаса спрашивает сервер (/api/public/status), что бот прислал в Телеграм и что должен был: начало и конец матча,
+# итоги, состав на матч из канала клуба, разбор утром, свежая ли на сервере версия приложения. Если что-то не дошло —
+# задача краснеет, и бот присылает владельцу сообщение «упала задача Проверка бота» с шагом и ссылкой.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Что пришло в Телеграм и чего не хватает
+        run: python3 .github/server/botcheck.py "$(cat .github/server/host.txt)"

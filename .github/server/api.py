@@ -387,12 +387,13 @@ def kb_url(text="🏒 Играть", param="game"):
     return {"inline_keyboard": [[{"text": text, "url": f"https://t.me/{n}?startapp={param}", "style": "success"}]]}
 
 
-def group_push(text, silent=False, **extra):
+def group_push(text, silent=False, log=True, **extra):
     """Сообщение во все чаты болельщиков; возвращает [(чат, номер сообщения)] — по ним потом дописываем передачи."""
-    out = []
+    out, n = [], 0
     for cid, gr in list(load("groups").items()):
         if not gr.get("on"):
             continue
+        n += 1
         r = tg("sendMessage", chat_id=int(cid), text=text, disable_notification=silent, **extra)
         if r and r.get("error_code") == 403:
             with LOCK:
@@ -402,6 +403,11 @@ def group_push(text, silent=False, **extra):
         if mid:
             out.append([int(cid), mid])
         time.sleep(0.05)
+    if log and n:
+        try:
+            botlog_add("[чаты болельщиков] " + text, len(out), n - len(out))
+        except Exception as e:
+            print("журнал рассылок:", e, file=sys.stderr)
     return out
 
 
@@ -990,6 +996,74 @@ def lineup_tick(now, get=None, get_bytes=None):
     return rec["ok"]
 
 
+def bot_status(now=None):
+    """Что бот должен был прислать и что прислал: версия, последние рассылки и проверки. Для задачи «Проверка бота» на GitHub
+    (она краснеет, и владельцу приходит сообщение) и для ручной проверки: /api/public/status. Без id и имён получателей."""
+    now = now or time.time()
+    t = datetime.fromtimestamp(now, UFA)
+    out = {"now": int(now), "started": int(_BOT_T0)}
+    try:
+        with open(PAGE, encoding="utf8") as f:
+            page = f.read()
+        out["version"] = (re.search(r'APP_VERSION="([^"]+)"', page) or [None, None])[1]
+        out["last_game"] = (re.findall(r'\{d:"(\d{4}-\d\d-\d\d)"', page[page.find("const GAMES="):page.find("const GAMES=") + 400000]) or [None])[-1]
+    except Exception:
+        page = ""
+    try:
+        out["commit"] = subprocess.run(["git", "-c", "safe.directory=*", "-C", os.path.dirname(PAGE), "log", "-1", "--format=%h %cI %s"],
+                                       capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception:
+        pass
+    with LOCK:
+        rows = list(BOTLOG) or list(load("botlog").get("rows", []))
+    out["sent"] = rows[-60:]
+    sent = load("sent")
+    checks = []
+
+    def chk(name, ok, detail=""):
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    cal = calendar()
+    past = sorted(d for d, g in cal.items() if g["kickoff"] + 3 * 3600 < now)
+    last = past[-1] if past else None
+    if last:
+        g, live = cal[last], sent.get(last + "live") or {}
+        age = (t.date() - datetime.strptime(last, "%Y-%m-%d").date()).days
+        after = [r for r in rows if r["t"] >= g["kickoff"]]
+        has = lambda w: any(w in r["text"] for r in after)
+        if age <= 2:
+            chk(f"{last}: начало матча", has("Матч начинается") or has("Матч онлайн подключился"))
+            chk(f"{last}: «Матч окончен»", has("Матч окончен"), "" if live.get("fin") else "бот не увидел конец матча")
+            chk(f"{last}: итоги матча за весь матч", has("Итоги матча"))
+            bad = [r for r in after if r["ok"] == 0 and r["fail"] > 0]
+            chk(f"{last}: все рассылки дошли", not bad, "; ".join(f"{r['text'][:40]} — {', '.join(r.get('err') or [])}" for r in bad[:3]))
+            ln = load("lineups").get(last) or {}
+            chk(f"{last}: состав на матч из канала клуба", ln.get("ok"), ln.get("error") or ("" if ln else "картинку не нашли"))
+        if age == 1 and t.hour >= 14:
+            chk(f"{last}: разбор утром", sent.get(last + "razbor"), "разбор не ушёл: проверь razbor.json в репозитории сервера")
+    rd = None
+    try:
+        with open(RAZBOR, encoding="utf8") as f:
+            r = json.load(f)
+        rd = r.get("d")
+        out["razbor"] = {"d": rd, "full": r.get("full"), "sent": bool(sent.get(f"{rd}razbor"))}
+    except Exception:
+        out["razbor"] = None
+    if last and (t.date() - datetime.strptime(last, "%Y-%m-%d").date()).days == 1 and t.hour >= 12:
+        chk("на сервере разбор последнего матча", rd == last, f"в razbor.json матч {rd}")
+        chk("на сервере последний матч в приложении", out.get("last_game") == last, f"в приложении последний {out.get('last_game')}")
+    nxt = sorted(d for d, g in cal.items() if g["kickoff"] + 3 * 3600 >= now)
+    if nxt:
+        g = cal[nxt[0]]
+        out["next"] = {"d": nxt[0], "o": g["o"], "kickoff": int(g["kickoff"])}
+        if g["kickoff"] - 1800 <= now <= g["kickoff"] + 3 * 3600:
+            ln = load("lineups").get(nxt[0]) or {}
+            chk(f"{nxt[0]}: состав на матч (за 30 минут до начала)", ln.get("ok"), ln.get("error") or "картинка ещё не распознана")
+    out["checks"] = checks
+    out["ok"] = all(c["ok"] for c in checks)
+    return out
+
+
 def public_lineup(now=None):
     """Состав на ближайший или только что сыгранный матч (не старше трёх дней) — для вкладки «Состав»."""
     t = datetime.fromtimestamp(now or time.time(), UFA).date()
@@ -1038,6 +1112,7 @@ def razbor_tick(now):
 
 # ---------- псевдонимы: в открытой выдаче для GitHub нет ни id, ни имён
 import secrets
+import subprocess
 
 
 def pid_of(uid):
@@ -1431,11 +1506,30 @@ def score_line(g, us, them):
     return f"Салават Юлаев {us}:{them} {g['o']}" if g.get("home") else f"{g['o']} {them}:{us} Салават Юлаев"
 
 
+BOTLOG = []  # последние рассылки: что ушло и скольким дошло (без id и имён получателей) — для /api/public/status
+_BOT_T0 = time.time()
+
+
+def botlog_add(text, ok, fail, err=None):
+    rec = {"t": int(time.time()), "text": text[:400], "ok": ok, "fail": fail}
+    if err:
+        rec["err"] = err
+    with LOCK:
+        if not BOTLOG:
+            BOTLOG.extend(load("botlog").get("rows", []))
+        BOTLOG.append(rec)
+        del BOTLOG[:-300]
+        load("botlog")["rows"] = list(BOTLOG)
+        save("botlog")
+
+
 def push(text, silent=False, groups=True, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
     Шлёт в 4 потока (до ~25 сообщений в секунду, лимит Telegram — 30), чтобы последний подписчик не ждал минуту.
     Возвращает [(чат, номер сообщения)]."""
     uids = [uid for uid, sb in list(load("subs").items()) if sb.get("on") and sb.get("goals", True)]
+
+    errs = []
 
     def one(uid):
         r = tg("sendMessage", chat_id=int(uid), text=text, disable_notification=silent, **extra)
@@ -1443,12 +1537,19 @@ def push(text, silent=False, groups=True, **extra):
             set_sub(uid, False)
         time.sleep(0.05)
         mid = ((r or {}).get("result") or {}).get("message_id")
+        if not mid:
+            errs.append(str((r or {}).get("description") or (r or {}).get("error_code") or "нет ответа Telegram"))
         return [int(uid), mid] if mid else None
 
     with ThreadPoolExecutor(max_workers=4) as ex:
         out = [x for x in ex.map(one, uids) if x]
+    n_ok = len(out)
     if groups:
-        out += group_push(text, silent=silent, **extra)
+        out += group_push(text, silent=silent, log=False, **extra)
+    try:
+        botlog_add(text, n_ok, len(uids) - n_ok, sorted(set(errs))[:3] or None)
+    except Exception as e:
+        print("журнал рассылок:", e, file=sys.stderr)
     return out
 
 
@@ -2217,6 +2318,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, dict(LIVE))
         if p[:3] == ["api", "public", "lineup"]:
             return self.send(200, public_lineup())
+        if p[:3] == ["api", "public", "status"]:
+            return self.send(200, bot_status())
         u = self.user()
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
