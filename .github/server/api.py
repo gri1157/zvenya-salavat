@@ -1006,7 +1006,8 @@ def bot_status(now=None):
         with open(PAGE, encoding="utf8") as f:
             page = f.read()
         out["version"] = (re.search(r'APP_VERSION="([^"]+)"', page) or [None, None])[1]
-        out["last_game"] = (re.findall(r'\{d:"(\d{4}-\d\d-\d\d)"', page[page.find("const GAMES="):page.find("const GAMES=") + 400000]) or [None])[-1]
+        gi = page.find("const GAMES=")
+        out["last_game"] = (re.findall(r'\{"?d"?:"(\d{4}-\d\d-\d\d)"', page[gi:page.find("\n", gi)]) or [None])[-1] if gi >= 0 else None
     except Exception:
         page = ""
     try:

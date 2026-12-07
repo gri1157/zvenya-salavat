@@ -5,6 +5,7 @@
 Матч проигрывается по минутам, проверяются сообщения бота и ответ /api/public/live.
 """
 import os
+import re
 import sys
 import tempfile
 
@@ -672,6 +673,10 @@ for _r in api.BOTLOG:
 st_ = api.bot_status(KICK + 5 * 3600)
 expect("статус: рассылки в журнале и проверки матча", (len(st_["sent"]) > 0, any("Матч начинается" in r["text"] for r in st_["sent"]),
        [c["name"] for c in st_["checks"]][:2]), (True, True, ["2026-11-16: начало матча", "2026-11-16: «Матч окончен»"]))
+_pg0 = api.PAGE
+api.PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "index.html")
+expect("статус: последний матч в приложении", bool(re.match(r"\d{4}-\d\d-\d\d$", api.bot_status(KICK)["last_game"] or "")), True)
+api.PAGE = _pg0
 expect("статус: без id получателей", any(k in api.json.dumps(st_["sent"]) for k in ('"chat_id"', '"uid"')), False)
 
 # состав на матч: картинка канала клуба @hcsu61
