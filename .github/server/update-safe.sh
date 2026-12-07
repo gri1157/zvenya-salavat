@@ -16,22 +16,27 @@ if [ "$NEW" = "$OLD" ] && [ -s "$OUT/index.html" ]; then exit 0; fi
 
 # 1. Если менялся index.html — ждём зелёную автопроверку именно для этого коммита
 if ! git diff --quiet "$OLD" "$NEW" -- index.html; then
-  # Автопроверка запускается только на коммиты, где менялся index.html; после них в main бывают коммиты одних данных
-  # (например, «Очки Телеграм-игры»), у которых проверки нет. Поэтому смотрим проверку последнего коммита с index.html.
+  # Нужна зелёная «Автопроверка» для текущего index.html. Он один и тот же во всех коммитах от последнего, где его меняли
+  # (CIC), до NEW, а проверка может висеть на любом из них: на PR — на самом коммите, на коммиты данных («Сборщик матча»,
+  # «Протоколы КХЛ»…) она запускается после их задачи и встаёт на тогдашнюю вершину main. Ищем от новых к старым.
   CIC=$(git log -1 --format=%H "$NEW" -- index.html)
-  URL=${ZV_CI_URL:-https://api.github.com/repos/$SLUG/commits/$CIC/check-runs?per_page=50}
-  JSON=$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' "$URL" 2>/dev/null || echo '')
-  STATE=$(printf '%s' "$JSON" | python3 -c '
+  STATE=wait
+  for C in $(git rev-list --max-count=40 "$NEW" ^"$CIC" ) "$CIC"; do
+    URL=${ZV_CI_URL:-https://api.github.com/repos/$SLUG/commits/$C/check-runs?per_page=50}
+    JSON=$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' "$URL" 2>/dev/null || echo '')
+    S=$(printf '%s' "$JSON" | python3 -c '
 import sys, json
 try:
     runs = json.load(sys.stdin).get("check_runs", [])
 except Exception:
     print("unknown"); sys.exit()
 r = [x for x in runs if x.get("name") == "Автопроверка"]
-if not r: print("wait")
-elif any(x.get("status") != "completed" for x in r): print("wait")
+if not r or any(x.get("status") != "completed" for x in r): print("wait")
 elif all(x.get("conclusion") == "success" for x in r): print("ok")
 else: print("fail")')
+    if [ "$S" = ok ] || [ "$S" = fail ]; then STATE=$S; break; fi
+    [ "$S" = unknown ] && STATE=unknown
+  done
   case "$STATE" in
     ok) ;;
     wait) echo "ждём автопроверку для ${CIC:0:7}"; exit 0 ;;

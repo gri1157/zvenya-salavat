@@ -7,10 +7,17 @@ on:
     paths: [index.html]
   pull_request:
   workflow_dispatch:
+  # коммиты данных пушит сама задача (GITHUB_TOKEN), push от них проверку не запускает — запускаем после задачи;
+  # проверка встаёт на вершину main, и автообновление сервера (update-safe.sh) выкладывает страницу только после неё
+  workflow_run:
+    workflows: ['Сборщик матча', 'Протоколы КХЛ', 'MyScore', 'Торос и Толпар', 'Статистика клубов КХЛ', 'Таблица КХЛ',
+                'Журнал прогнозов', 'Привратник данных', 'Очки Телеграм-игры', 'Серия буллитов', 'Разбор матча для Telegram', 'Сверка игроков']
+    types: [completed]
 
 jobs:
   check:
     name: Автопроверка
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
