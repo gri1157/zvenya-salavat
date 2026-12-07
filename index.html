@@ -1150,7 +1150,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.140";
+const APP_VERSION="1.115.141";
 const UPDATED={n:7,date:"5 декабря 2026",table:"5 декабря",after:"матча с Амур (4 декабря, 3:2 Б)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1315,9 +1315,15 @@ const AHBY=Object.fromEntries(AH.map(a=>[a[0],a]));
 GAMES.forEach(g=>{const a=AHBY[g.d];if(!a)return;g.sf=a[1];g.sa=a[2];g.gks=a[3];const m=[...a[3]].sort((x,y)=>y[1]-x[1])[0];if(m)g.gk=[m[0],m[2],m[3]]});
 const gLines=x=>x.gks||(x.gk&&x.gk[0]!=="?"&&x.gk[1]?[[x.gk[0],3600,x.gk[1],x.gk[2]]]:[]);
 // неполное время на льду (TOI_BAD) заменяем средним игрока за остальные матчи, чтобы не портить средние, нагрузку и цифры «за 60 минут»
-const TOI_EST=new Set();(()=>{const bad=(d,i)=>TOI_BAD[d]&&(TOI_BAD[d]==="all"||TOI_BAD[d].includes(i));const s={},n={};
-  AH.forEach(a=>(a[4]||[]).forEach(r=>{if(!bad(a[0],r[0])){s[r[0]]=(s[r[0]]||0)+r[1];n[r[0]]=(n[r[0]]||0)+1}}));
-  AH.forEach(a=>(a[4]||[]).forEach(r=>{if(bad(a[0],r[0])){TOI_EST.add(a[0]+"|"+r[0]);if(n[r[0]])r[1]=Math.round(s[r[0]]/n[r[0]])}}))})();
+// если по игроку есть официальное среднее за сезон и протоколы всех его матчей, недостающее время берём из него:
+// официальное × матчи − время в целых протоколах, поровну на неполные (06.12 у Шайхлисламова среднее по остальным
+// матчам дало 8:06 при официальных 6:38, и «Сборщик матча» не внёс матч)
+const TOI_EST=new Set();(()=>{const bad=(d,i)=>TOI_BAD[d]&&(TOI_BAD[d]==="all"||TOI_BAD[d].includes(i));const s={},n={},nb={};
+  const sec=x=>{const[m,y]=String(x||"").split(":").map(Number);return m>=0&&y>=0?m*60+y:NaN};
+  AH.forEach(a=>(a[4]||[]).forEach(r=>{if(!bad(a[0],r[0])){s[r[0]]=(s[r[0]]||0)+r[1];n[r[0]]=(n[r[0]]||0)+1}else nb[r[0]]=(nb[r[0]]||0)+1}));
+  const est=i=>{const R=RAW[i],off=R&&sec(R[8]);if(R&&off>0&&R[3]===(n[i]||0)+nb[i]){const v=(off*R[3]-(s[i]||0))/nb[i];if(v>=60&&v<=1800)return Math.round(v)}
+    return n[i]?Math.round(s[i]/n[i]):null};
+  AH.forEach(a=>(a[4]||[]).forEach(r=>{if(bad(a[0],r[0])){TOI_EST.add(a[0]+"|"+r[0]);const v=est(r[0]);if(v!=null)r[1]=v}}))})();
 const toiOK=(d,i)=>!TOI_EST.has(d+"|"+i);
 const AHS=P.map(()=>({gp:0,toi:0,pm:0,sog:0,g:0,a:0,log:[]}));
 GAMES.forEach(g=>{const a=AHBY[g.d];if(!a||!a[4])return;a[4].forEach(([i,s,pm,sog])=>{const x=AHS[i];if(!x)return;const gg=g.g.filter(e=>e[0]&&e[2]===i).length,aa=g.g.filter(e=>e[0]&&(e[3]===i||e[4]===i)).length;
