@@ -667,6 +667,8 @@ expect("серия: утром после матча уходит одно со�
 expect("серия: второй раз не шлём", (api.shootout_tick(_ufa(2026, 12, 5, 11)), len(msgs)), (False, 1))
 
 # журнал рассылок и /api/public/status
+for _r in api.BOTLOG:
+    _r["t"] = KICK + 10  # журнал пишет настоящее время, а матч в тесте — 16.11
 st_ = api.bot_status(KICK + 5 * 3600)
 expect("статус: рассылки в журнале и проверки матча", (len(st_["sent"]) > 0, any("Матч начинается" in r["text"] for r in st_["sent"]),
        [c["name"] for c in st_["checks"]][:2]), (True, True, ["2026-11-16: начало матча", "2026-11-16: «Матч окончен»"]))

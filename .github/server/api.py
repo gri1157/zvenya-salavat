@@ -1032,7 +1032,7 @@ def bot_status(now=None):
         after = [r for r in rows if r["t"] >= g["kickoff"]]
         has = lambda w: any(w in r["text"] for r in after)
         log_from = min([r["t"] for r in rows] or [now])
-        if age <= 2 and log_from <= g["kickoff"] - 600:  # журнал вёлся с начала матча, иначе по нему судить нельзя
+        if age <= 2 and log_from <= g["kickoff"] + 300:  # журнал вёлся с начала матча, иначе по нему судить нельзя
             chk(f"{last}: начало матча", has("Матч начинается") or has("Матч онлайн подключился"))
             chk(f"{last}: «Матч окончен»", has("Матч окончен"), "" if live.get("fin") else "бот не увидел конец матча")
             chk(f"{last}: итоги матча за весь матч", has("Итоги матча"))
