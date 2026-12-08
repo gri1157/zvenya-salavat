@@ -1,0 +1,11 @@
+name: explore-nat
+on:
+  push:
+    branches: [claude/explore-natteam]
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/explore/nat.py
