@@ -10,4 +10,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 .github/explore/nat.py
       - uses: actions/upload-artifact@v4
-        with: { name: se, path: /tmp/se.html }
+        with: { name: se, path: /tmp/se_*.html }
