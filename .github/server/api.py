@@ -765,6 +765,10 @@ def reminders():
             lineup_tick(time.time())
         except Exception as e:
             print("состав на матч:", e, file=sys.stderr)
+        try:
+            news_tick(time.time())
+        except Exception as e:
+            print("объявления:", e, file=sys.stderr)
         time.sleep(60)
 
 
@@ -1091,6 +1095,11 @@ def bot_status(now=None):
         out["teams"] = {"error": str(e)[:200]}
     out["checks"] = checks
     out["ok"] = all(c["ok"] for c in checks)
+    try:  # объявления из news.json: какие запланированы и ушли ли
+        with open(NEWS, encoding="utf8") as f:
+            out["news"] = [{"id": x.get("id"), "at": x.get("at"), "sent": bool(load("sent").get("news|" + str(x.get("id"))))} for x in json.load(f)]
+    except (OSError, ValueError, AttributeError):
+        out["news"] = []
     return out
 
 
@@ -1197,6 +1206,37 @@ def results():
 def ru_pts(n):
     n = abs(int(n))
     return "очко" if n % 10 == 1 and n % 100 != 11 else "очка" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "очков"
+
+
+NEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news.json")
+
+
+def news_tick(now):
+    """Объявления владельца из news.json (лежит в репозитории, меняется через PR): [{"id", "at", "text", "button"?, "frag"?}].
+    В назначенное время ("at" с часовым поясом, например 2026-12-09T10:00:00+05:00) — один раз всем, у кого бот включён.
+    Опоздали больше чем на 6 часов (сервер не работал) — не шлём: старое объявление хуже, чем никакого."""
+    try:
+        with open(NEWS, encoding="utf8") as f:
+            items = json.load(f)
+    except FileNotFoundError:
+        return
+    sent = load("sent")
+    for it in items:
+        key = "news|" + str(it.get("id") or "")
+        try:
+            at = datetime.fromisoformat(it["at"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not it.get("id") or not it.get("text") or sent.get(key) or not (at <= now < at + 6 * 3600):
+            continue
+        with LOCK:  # сначала отмечаем: если сервер упадёт посреди рассылки, второй раз не пошлём
+            sent[key] = int(now)
+            save("sent")
+        mk = {"reply_markup": kb(it["button"], it.get("frag", ""))} if it.get("button") else {}
+        out = push(it["text"], groups=False, kind="news", **mk)
+        o = owner_id()
+        if o:
+            tg("sendMessage", chat_id=int(o), text=f"📣 Объявление «{it['id']}» разослано: {pl_ru(len(out), ('получатель', 'получателя', 'получателей'))}.")
 
 
 def announce():
@@ -1557,6 +1597,10 @@ def wants(sb, team, kind):
     """Прислать ли подписчику: «Салават» — «Матч онлайн» (/goals); другие команды — режим из /settings: все голы, только итог, выкл."""
     if not sb.get("on"):
         return False
+    if kind == "news":  # объявление владельца (news.json) — всем, у кого бот включён
+        return True
+    if kind == "move":  # вызовы между «Салаватом», «Торосом» и «Толпаром» — свой переключатель в /settings
+        return sb.get("mv", True)
     if not team:
         return sb.get("goals", True)
     m = team_mode(sb, team)
@@ -2848,14 +2892,65 @@ def team_next(key, now):
         ko = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(hh), int(mm), tzinfo=MSK).timestamp()
         if ko < now - 4 * 3600 or (best and best["_ko"] <= ko):
             continue
-        best = {"d": d, "o": a if team_is(key, h) else h, "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
+        best = {"d": d, "o": se_name(a if team_is(key, h) else h), "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
                 "t": TEAMS[key].get("league", ""), "_ko": ko}
     if best:
         best.pop("_ko")
     return best
 
 
-_t_next = {}
+def se_name(n):
+    """«Динамо СПб СПб», «Металлург Нк Нк» (так в таблице «Спорт-Экспресса») → «Динамо СПб», «Металлург Нк»."""
+    return re.sub(r"(\S+) \1$", r"\1", (n or "").strip())
+
+
+def team_games(key, now):
+    """Расписание и результаты для приложения: (ближайшие до 5, последние до 5).
+    «Торос», «Толпар» — таблица «Расписание/результаты» на теге «Спорт-Экспресса» (время — из таблицы ближайших матчей),
+    плюс итоги, сохранённые сервером (tfin), если «Спорт-Экспресс» ещё не обновил таблицу. Сборная — календарь и tfin с голами."""
+    fins = {k.split("|", 1)[1]: f for k, f in load("tfin").items() if k.startswith(key + "|")}
+    res = {}
+    for d, f in fins.items():
+        r = {"d": d, "o": f.get("o", ""), "home": bool(f.get("home", True)), "us": f.get("us", 0), "them": f.get("them", 0), "x": f.get("x", "")}
+        if key == "nat":
+            r.update(t=f.get("t", ""), goals=[{k: g.get(k) for k in ("t", "p", "min", "who", "a", "mine", "us", "them", "sy")} for g in f.get("goals", [])])
+        res[d] = r
+    if key == "nat":
+        up = [{"d": d, "o": g["o"], "home": True, "kickoff": int(g["kickoff"]), "t": g.get("t", "")}
+              for d, g in sorted(nat_calendar().items()) if g["kickoff"] > now - 4 * 3600 and d not in res]
+        return up[:5], [res[d] for d in sorted(res, reverse=True)[:5]]
+    L = text_lines(page_cached(SE + TEAMS[key]["tag"], 3 * 3600))
+    times, up = {}, {}
+    for i in range(len(L) - 5):
+        m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", L[i])
+        if not m:
+            continue
+        d = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+        if re.fullmatch(r"[а-я]{2}", L[i + 1]) and re.fullmatch(r"\d{1,2}:\d{2}", L[i + 2]):  # ближайшие: «11.12.2026 | пт | 19:00 | …»
+            if L[i + 2] != "00:00" and (team_is(key, L[i + 3]) or team_is(key, L[i + 4])):
+                hh, mm = L[i + 2].split(":")
+                times[d] = int(datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(hh), int(mm), tzinfo=MSK).timestamp())
+            continue
+        if i + 7 >= len(L) or L[i + 3] != "-":  # весь сезон: «03.09.2026 | Регулярный чемпионат | Торос | - | Молот | 1 | : | 2 | Б»
+            continue
+        h, a = L[i + 2], L[i + 4]
+        if team_is(key, h) == team_is(key, a):
+            continue
+        home, o = team_is(key, h), se_name(a if team_is(key, h) else h)
+        if L[i + 5] == "-:-":
+            up.setdefault(d, {"d": d, "o": o, "home": home, "kickoff": 0, "t": TEAMS[key].get("league", "")})
+        elif re.fullmatch(r"\d+", L[i + 5]) and L[i + 6] == ":" and re.fullmatch(r"\d+", L[i + 7]) and d not in res:
+            hs, as_ = int(L[i + 5]), int(L[i + 7])
+            x = L[i + 8] if i + 8 < len(L) and L[i + 8] in ("ОТ", "Б") else ""
+            res[d] = {"d": d, "o": o, "home": home, "us": hs if home else as_, "them": as_ if home else hs, "x": x}
+    for d, g in up.items():
+        g["kickoff"] = times.get(d, 0)
+    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    nxt = [up[d] for d in sorted(up) if d >= day and d not in res][:5]
+    return nxt, [res[d] for d in sorted(res, reverse=True)[:5]]
+
+
+_t_next, _t_games = {}, {}
 
 
 def teams_public(now=None):
@@ -2869,7 +2964,13 @@ def teams_public(now=None):
             except Exception as e:
                 print("расписание", k, e, file=sys.stderr)
                 _t_next[k] = (now, None)
-        out[k] = dict(TL[k], next=_t_next[k][1])
+            try:
+                _t_games[k] = team_games(k, now)
+            except Exception as e:
+                print("расписание и результаты", k, e, file=sys.stderr)
+                _t_games.setdefault(k, ([], []))
+        sched, res = _t_games.get(k, ([], []))
+        out[k] = dict(TL[k], next=_t_next[k][1], sched=sched, res=res)
     return out
 
 
@@ -2882,7 +2983,154 @@ def nat_loop():
                 on = (bool(TOKEN) and team_tick(k, time.time())) or on
             except Exception as e:
                 print(f"{TEAMS[k]['title']} онлайн:", e, file=sys.stderr)
+        try:
+            if TOKEN:
+                moves_tick(time.time())
+        except Exception as e:
+            print("вызовы:", e, file=sys.stderr)
         time.sleep(10 if on else 60)
+
+
+# ---------- вызовы между «Салаватом» и фарм-клубами
+FARM_ROWS = {"toros": (("TOROS_F", 2, 5), ("TOROS_D", 2, 5), ("TOROS_G", 2, None)), "tolpar": (("TOLPAR", 3, 6), ("TOLPAR_G", 2, None))}
+_mv = {"m": None, "d": None}
+
+
+def page_const(txt, name):
+    """JSON-константа index.html (const NAME=[...]) или None."""
+    i = txt.find("const " + name + "=")
+    if i < 0:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(txt, i + len(name) + 7)[0]
+    except ValueError:
+        return None
+
+
+def nk(name):
+    return re.sub(r"\s+", " ", str(name or "").replace("ё", "е").replace("Ё", "Е")).strip().lower()
+
+
+def moves_data():
+    """Из index.html: кто играл в каждом матче «Салавата» (GAMES: dr — номера в RAW, gk — вратарь), матчи за «Салават»
+    и матчи и очки у игроков «Тороса» и «Толпара». Кэш по времени изменения файла."""
+    m = os.path.getmtime(PAGE)
+    if _mv["m"] != m:
+        with open(PAGE, encoding="utf8") as f:
+            txt = f.read()
+        raw, games = page_const(txt, "RAW") or [], page_const(txt, "GAMES") or []
+        played, sal = [], {nk(r[1]): r[3] for r in raw}
+        for g in games:
+            ps = {raw[i][1] for i in g.get("dr") or [] if isinstance(i, int) and 0 <= i < len(raw)}
+            if g.get("gk"):
+                ps.add(g["gk"][0])
+                if nk(g["gk"][0]) not in {nk(r[1]) for r in raw}:
+                    sal[nk(g["gk"][0])] = sal.get(nk(g["gk"][0]), 0) + 1
+            played.append({"d": g["d"], "o": g.get("o", ""), "ps": ps})
+        farm = {}
+        for k, specs in FARM_ROWS.items():
+            farm[k] = {}
+            for c, gi, pi in specs:
+                for r in page_const(txt, c) or []:
+                    farm[k][nk(r[0])] = {"name": r[0], "gp": r[gi], "pts": r[pi] if pi is not None else None}
+        if not raw or not games or not all(farm.values()):
+            return None  # файл не дочитался или сломан — ничего не решаем
+        _mv.update(m=m, d={"played": played, "sal": sal, "farm": farm})
+    return _mv["d"]
+
+
+def farm_of(D, name):
+    """В каком фарм-клубе игрок играл в этом сезоне (где больше матчей): ключ или None."""
+    hits = [(D["farm"][k][nk(name)]["gp"], k) for k in D["farm"] if (D["farm"][k].get(nk(name)) or {}).get("gp")]
+    return max(hits)[1] if hits else None
+
+
+def pl_ru(n, forms):
+    """«1 матч», «3 матча», «11 матчей»."""
+    a, b = abs(n) % 100, abs(n) % 10
+    return f"{n} {forms[2] if 10 < a < 20 else forms[0] if b == 1 else forms[1] if 2 <= b <= 4 else forms[2]}"
+
+
+GP_RU, PTS_RU = ("матч", "матча", "матчей"), ("очко", "очка", "очков")
+
+
+def farm_line(D, k, name):
+    r = D["farm"][k][nk(name)]
+    return f"в {TEAMS[k]['league']} в этом сезоне {pl_ru(r['gp'], GP_RU)}" + (f", {pl_ru(r['pts'], PTS_RU)}" if r["pts"] is not None else "")
+
+
+def moves_tick(now):
+    """Вызовы: игрок «Тороса» или «Толпара» в составе «Салавата» (картинка состава в канале клуба до матча или протокол после)
+    и игрок «Салавата», сыгравший за фарм-клуб (утренняя статистика ВХЛ и МХЛ). Только по фактам из данных приложения.
+    Где игрок играл последним, помним (moves.last), чтобы не писать о каждом матче того, кто и так там играет."""
+    D = moves_data()
+    if not D:
+        return
+    st = load("moves")
+    last = st.setdefault("last", {})
+    ch = False
+    if "sal" not in st:  # первый запуск: запоминаем, как есть, ничего не рассылаем
+        st["sal"] = D["played"][-1]["d"]
+        for g in D["played"][-3:]:
+            for n in g["ps"]:
+                last[nk(n)] = "sal"
+        st["snap"] = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
+        with LOCK:
+            save("moves")
+        return
+    ann = st.setdefault("ann", {})
+
+    def called(names, d):
+        """Кто из names пришёл из фарм-клуба: не играл в прошлом матче «Салавата» и последним играл не за «Салават»."""
+        prev = next((g["ps"] for g in reversed(D["played"]) if g["d"] < d), set())
+        pn = {nk(x) for x in prev}
+        out = []
+        for n in names:
+            k = farm_of(D, n)
+            if k and nk(n) not in pn and last.get(nk(n)) != "sal" and nk(n) not in {nk(x) for x in ann.get(d, [])}:
+                out.append((n, k))
+        return out
+
+    # 1) состав на сегодня — с картинки в канале клуба (lineups.json), до начала матча
+    d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    ln = load("lineups").get(d) or {}
+    if ln.get("ok") and d not in ann:
+        names = list(ln.get("g") or []) + [x for row in (ln.get("f") or []) + (ln.get("d") or []) for x in row]
+        new = called(names, d)
+        ann[d] = [n for n, _ in new]
+        for n in names:
+            last[nk(n)] = "sal"
+        ch = True
+        for n, k in new:
+            push(f"🔁 Вызов из {TEAMS[k]['gen']}\nВ составе «Салавата» на матч с «{ln.get('opp', '')}» — {n}: {farm_line(D, k, n)}.\n"
+                 "Выключить такие сообщения — /settings.", groups=False, kind="move")
+    # 2) сыгранные матчи «Салавата» (протокол в приложении)
+    for g in [g for g in D["played"] if g["d"] > st["sal"]]:
+        new = called(sorted(g["ps"]), g["d"])
+        for n in g["ps"]:
+            last[nk(n)] = "sal"
+        for n, k in new:
+            push(f"🔁 Вызов из {TEAMS[k]['gen']}\n{n} сыграл за «Салават» с «{g['o']}» ({int(g['d'][8:])} {list(MONTHS)[int(g['d'][5:7]) - 1]}): "
+                 f"{farm_line(D, k, n)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+        ann.setdefault(g["d"], []).extend(n for n, _ in new)
+        st["sal"], ch = g["d"], True
+    # 3) игроки «Салавата», сыгравшие за фарм-клуб: матчей в ВХЛ или МХЛ стало больше
+    cur = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
+    if cur != st.get("snap"):
+        for k in cur:
+            for n, gp in cur[k].items():
+                if gp > (st.get("snap") or {}).get(k, {}).get(n, 0) and D["sal"].get(n, 0) > 0:
+                    if last.get(n) == "sal":
+                        r = D["farm"][k][n]
+                        push(f"⬇️ Игрок «Салавата» сыграл за {TEAMS[k]['title']}\n{r['name']}: {farm_line(D, k, r['name'])}; "
+                             f"за «Салават» в КХЛ — {pl_ru(D['sal'][n], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+                    last[n] = k
+        st["snap"], ch = cur, True
+    for k in [k for k in ann if k < d][:-10]:  # старое не храним
+        ann.pop(k)
+    if ch:
+        with LOCK:
+            save("moves")
 
 
 NT_MODES = (("all", "все голы"), ("fin", "только итог"), ("off", "выкл"))
@@ -2925,6 +3173,10 @@ def notify_menu(uid):
         lines.append(f"{TEAMS[k]['title'] if k != 'nat' else 'Сборная'}: {dict(NT_MODES)[m] if m != 'off' else 'выключено'}")
         rows.append([{"text": ("✅ " if m == v else "") + (f"{names[k]}: {lab}" if i == 0 else lab), "callback_data": f"nt|{k}|{v}"}
                      for i, (v, lab) in enumerate(NT_MODES)])
+    mv = sb.get("mv", True)
+    lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
+    rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
+                 {"text": ("" if mv else "✅ ") + "выкл", "callback_data": "nt|mv|off"}])
     text = "🔔 Что присылать во время матчей\n\n" + "\n".join(lines) + "\n\n«Только итог» — одно сообщение после матча."
     if not sb.get("on", True) or uid not in load("subs"):
         text += "\nСейчас все сообщения бота выключены — включатся, как только выберешь что-нибудь здесь (или /remind)."
@@ -2948,6 +3200,13 @@ def notify_callback(q):
                 sb.setdefault("m_" + t, team_mode(sb, t))
             save("subs")
         set_goals(uid, v == "on")
+    elif k == "mv" and v in ("on", "off"):
+        with LOCK:
+            sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
+            sb["mv"] = v == "on"
+            if v == "on":
+                sb["on"] = True
+            save("subs")
     elif k in TEAMS and v in dict(NT_MODES):
         set_team_mode(uid, k, v)
     else:

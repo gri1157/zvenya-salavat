@@ -26,6 +26,13 @@ print(f"Сервер: версия {st.get('version')}, коммит {st.get('co
 print(f"Последний матч в приложении: {st.get('last_game')}; разбор на сервере: {st.get('razbor')}")
 if st.get("next"):
     print(f"Ближайший матч: {st['next']['d']} с {st['next']['o']}, начало {fmt(st['next']['kickoff'])} по Уфе")
+for k, v in (st.get("teams") or {}).items():  # сборная, «Торос», «Толпар»: сервер видит их расписание
+    if not isinstance(v, dict):
+        print(f"Другие команды: {v}")
+        continue
+    n = v.get("next")
+    live = f", трансляция: {v.get('d')} {v['score'][0]}:{v['score'][1]}{' (итог)' if v.get('fin') else ''}" if v.get("on") else ""
+    print(f"{k}: ближайший матч — " + (f"{n['d']} с {n['o']}" + (f", начало {fmt(n['kickoff'])} по Уфе" if n.get("kickoff") else ", время не объявлено") if n else "не найден") + live)
 # версия на сервере против main (если запущено из репозитория)
 try:
     main_v = re.search(r'APP_VERSION="([^"]+)"', open("index.html", encoding="utf8").read()).group(1)
