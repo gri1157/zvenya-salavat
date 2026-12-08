@@ -260,8 +260,8 @@ api._cache["subs"]["7"] = {"on": True, "goals": False}
 del msgs[:]
 r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/settings"}})
 rows = r["reply_markup"]["inline_keyboard"]
-expect("/settings: меню — «Салават» и три команды", (len(rows), [b["callback_data"] for b in rows[1]]), (4, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
-expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:])), (True, True))
+expect("/settings: меню — «Салават», три команды и вызовы", (len(rows), [b["callback_data"] for b in rows[1]]), (5, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
+expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:4]), "✅" in rows[4][0]["text"]), (True, True, True))
 q = {"id": "q1", "from": {"id": 7}, "data": "nt|toros|fin", "message": {"message_id": 5, "chat": {"id": 7}}}
 r = api.bot_update({"callback_query": q})
 sb7 = api.load("subs")["7"]
@@ -284,6 +284,77 @@ api._cache["subs"]["8"] = {"on": True}
 r = api.bot_update({"message": {"chat": {"id": 8, "type": "private"}, "text": "/goals"}})
 expect("/goals без /settings — как раньше, с подсказкой", (api.team_mode(api.load("subs")["8"], "toros"), "/settings" in r["text"]), ("off", True))
 del api._cache["subs"]["7"], api._cache["subs"]["8"]
+
+# ---------- вызовы между «Салаватом» и фарм-клубами (данные приложения: GAMES, RAW, TOROS_*, TOLPAR*)
+MV = {"RAW": [[4, "Александр Алексеев", "D", 18, 1, 13, -3, 8], [7, "Иван Иванов", "F", 5, 0, 1, 0, 0], [9, "Пётр Сидоров", "F", 20, 2, 2, 0, 0]],
+      "GAMES": [{"d": "2026-12-01", "o": "Трактор", "dr": [0, 1, 2], "gk": ["Семен Вязовой", 30, 28]},
+                {"d": "2026-12-04", "o": "Северсталь", "dr": [0, 2], "gk": ["Семен Вязовой", 25, 24]}],
+      "TOROS_F": [["Олег Седанцов", 22, 29, 12, 13, 25], ["Иван Иванов", 7, 10, 2, 3, 5]], "TOROS_D": [["Дмитрий Сидляров", 23, 29, 11, 15, 26]],
+      "TOROS_G": [["Егор Бай", 31, 21, 11, 5]], "TOLPAR": [["Александр Ранерт", 8, "F", 21, 12, 13, 25]], "TOLPAR_G": [["Михаил Поваров", 30, 21, 9]]}
+mvpage = os.path.join(os.environ["ZV_DATA"], "page.html")
+mvt = [1_800_000_000]
+
+
+def mv_write():
+    with open(mvpage, "w", encoding="utf8") as f:
+        f.write("<script>\n" + "".join(f"const {k}={json.dumps(v, ensure_ascii=False)};\n" for k, v in MV.items()) + "</script>")
+    mvt[0] += 10
+    os.utime(mvpage, (mvt[0], mvt[0]))
+
+
+def mv_tick(at):
+    del msgs[:]
+    api.moves_tick(at)
+    return [t for c, t in msgs if c == 1]
+
+
+real_page, api.PAGE = api.PAGE, mvpage
+NOW = datetime.fromisoformat("2026-12-08T12:00:00").replace(tzinfo=api.UFA).timestamp()
+mv_write()
+expect("склонение: 1 матч, 3 матча, 11 матчей, 21 очко", [api.pl_ru(n, f) for n, f in ((1, api.GP_RU), (3, api.GP_RU), (11, api.GP_RU), (21, api.PTS_RU))],
+       ["1 матч", "3 матча", "11 матчей", "21 очко"])
+expect("вызовы: первый запуск — запоминаем, не рассылаем", (mv_tick(NOW), api.load("moves")["sal"], api.load("moves")["last"].get("иван иванов")), ([], "2026-12-04", "sal"))
+MV["TOROS_F"][1][2], MV["TOROS_F"][1][5] = 11, 6
+mv_write()
+expect("игрок «Салавата» сыграл за «Торос» — сообщение", mv_tick(NOW + 60),
+       ["⬇️ Игрок «Салавата» сыграл за «Торос»\nИван Иванов: в ВХЛ в этом сезоне 11 матчей, 6 очков; за «Салават» в КХЛ — 5 матчей.\nВыключить такие сообщения — /settings."])
+expect("кто получил: все с включённым ботом (и без «Матча онлайн»)", sorted({c for c, _ in msgs}), [1, 2, 3])
+MV["TOROS_F"][1][2] = 12
+mv_write()
+expect("он же снова за «Торос» — не повторяем", mv_tick(NOW + 120), [])
+expect("игрок без матчей за «Салават» играет за «Торос» — молчим", api.load("moves")["last"].get("олег седанцов"), None)
+D8 = "2026-12-08"
+api._cache["lineups"] = {D8: {"ok": True, "opp": "Химик", "g": ["Семен Вязовой", "Егор Бай"], "f": [["Олег Седанцов", "Иван Иванов", "Пётр Сидоров"]], "d": [["Александр Алексеев"]]}}
+got = mv_tick(NOW + 180)
+expect("состав с картинки: вызваны из «Тороса» — по сообщению на игрока", got,
+       ["🔁 Вызов из «Тороса»\nВ составе «Салавата» на матч с «Химик» — Егор Бай: в ВХЛ в этом сезоне 21 матч.\nВыключить такие сообщения — /settings.",
+        "🔁 Вызов из «Тороса»\nВ составе «Салавата» на матч с «Химик» — Олег Седанцов: в ВХЛ в этом сезоне 29 матчей, 25 очков.\nВыключить такие сообщения — /settings.",
+        "🔁 Вызов из «Тороса»\nВ составе «Салавата» на матч с «Химик» — Иван Иванов: в ВХЛ в этом сезоне 12 матчей, 6 очков.\nВыключить такие сообщения — /settings."])
+expect("состав второй раз не разбираем", mv_tick(NOW + 240), [])
+MV["RAW"].append([22, "Олег Седанцов", "F", 1, 0, 0, 0, 0])
+MV["GAMES"].append({"d": D8, "o": "Химик", "dr": [0, 1, 2, 3], "gk": ["Семен Вязовой", 20, 19]})
+MV["GAMES"].append({"d": "2026-12-10", "o": "Авангард", "dr": [0, 1, 2, 3], "gk": ["Семен Вязовой", 20, 19]})
+MV["RAW"].append([8, "Александр Ранерт", "F", 1, 0, 0, 0, 0])
+MV["GAMES"][-1]["dr"].append(4)
+mv_write()
+expect("протокол после матча: о вызванных до матча не повторяем, новый — из «Толпара»", mv_tick(NOW + 3 * 86400),
+       ["🔁 Вызов из «Толпара»\nАлександр Ранерт сыграл за «Салават» с «Авангард» (10 декабря): в МХЛ в этом сезоне 21 матч, 25 очков.\nВыключить такие сообщения — /settings."])
+MV["TOROS_F"][1][2] = 13
+mv_write()
+expect("вызванный снова сыграл за «Торос» — это новость", [t.split("\n")[0] for t in mv_tick(NOW + 4 * 86400)], ["⬇️ Игрок «Салавата» сыграл за «Торос»"])
+r = api.bot_update({"message": {"chat": {"id": 2, "type": "private"}, "text": "/settings"}})
+expect("/settings: строка «Вызовы»", [b["callback_data"] for b in r["reply_markup"]["inline_keyboard"][-1]], ["nt|mv|on", "nt|mv|off"])
+api.bot_update({"callback_query": {"id": "q9", "from": {"id": 2}, "data": "nt|mv|off", "message": {"message_id": 3, "chat": {"id": 2}}}})
+MV["TOROS_F"][1][2] = 14
+api.load("moves")["last"]["иван иванов"] = "sal"
+mv_write()
+mv_tick(NOW + 5 * 86400)
+expect("выключил вызовы — не получает", sorted({c for c, _ in msgs}), [1, 3])
+open(mvpage, "w").write("<html>битый файл</html>")
+mvt[0] += 10
+os.utime(mvpage, (mvt[0], mvt[0]))
+expect("файл приложения не прочитался — тишина, без ошибки", mv_tick(NOW + 6 * 86400), [])
+api.PAGE = real_page
 
 # ---------- разбор протокола ВХЛ и страницы КХЛ-вёрстки
 expect("протокол ВХЛ: время, счёт, автор, передачи",

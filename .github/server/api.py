@@ -1557,6 +1557,8 @@ def wants(sb, team, kind):
     """Прислать ли подписчику: «Салават» — «Матч онлайн» (/goals); другие команды — режим из /settings: все голы, только итог, выкл."""
     if not sb.get("on"):
         return False
+    if kind == "move":  # вызовы между «Салаватом», «Торосом» и «Толпаром» — свой переключатель в /settings
+        return sb.get("mv", True)
     if not team:
         return sb.get("goals", True)
     m = team_mode(sb, team)
@@ -2939,7 +2941,154 @@ def nat_loop():
                 on = (bool(TOKEN) and team_tick(k, time.time())) or on
             except Exception as e:
                 print(f"{TEAMS[k]['title']} онлайн:", e, file=sys.stderr)
+        try:
+            if TOKEN:
+                moves_tick(time.time())
+        except Exception as e:
+            print("вызовы:", e, file=sys.stderr)
         time.sleep(10 if on else 60)
+
+
+# ---------- вызовы между «Салаватом» и фарм-клубами
+FARM_ROWS = {"toros": (("TOROS_F", 2, 5), ("TOROS_D", 2, 5), ("TOROS_G", 2, None)), "tolpar": (("TOLPAR", 3, 6), ("TOLPAR_G", 2, None))}
+_mv = {"m": None, "d": None}
+
+
+def page_const(txt, name):
+    """JSON-константа index.html (const NAME=[...]) или None."""
+    i = txt.find("const " + name + "=")
+    if i < 0:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(txt, i + len(name) + 7)[0]
+    except ValueError:
+        return None
+
+
+def nk(name):
+    return re.sub(r"\s+", " ", str(name or "").replace("ё", "е").replace("Ё", "Е")).strip().lower()
+
+
+def moves_data():
+    """Из index.html: кто играл в каждом матче «Салавата» (GAMES: dr — номера в RAW, gk — вратарь), матчи за «Салават»
+    и матчи и очки у игроков «Тороса» и «Толпара». Кэш по времени изменения файла."""
+    m = os.path.getmtime(PAGE)
+    if _mv["m"] != m:
+        with open(PAGE, encoding="utf8") as f:
+            txt = f.read()
+        raw, games = page_const(txt, "RAW") or [], page_const(txt, "GAMES") or []
+        played, sal = [], {nk(r[1]): r[3] for r in raw}
+        for g in games:
+            ps = {raw[i][1] for i in g.get("dr") or [] if isinstance(i, int) and 0 <= i < len(raw)}
+            if g.get("gk"):
+                ps.add(g["gk"][0])
+                if nk(g["gk"][0]) not in {nk(r[1]) for r in raw}:
+                    sal[nk(g["gk"][0])] = sal.get(nk(g["gk"][0]), 0) + 1
+            played.append({"d": g["d"], "o": g.get("o", ""), "ps": ps})
+        farm = {}
+        for k, specs in FARM_ROWS.items():
+            farm[k] = {}
+            for c, gi, pi in specs:
+                for r in page_const(txt, c) or []:
+                    farm[k][nk(r[0])] = {"name": r[0], "gp": r[gi], "pts": r[pi] if pi is not None else None}
+        if not raw or not games or not all(farm.values()):
+            return None  # файл не дочитался или сломан — ничего не решаем
+        _mv.update(m=m, d={"played": played, "sal": sal, "farm": farm})
+    return _mv["d"]
+
+
+def farm_of(D, name):
+    """В каком фарм-клубе игрок играл в этом сезоне (где больше матчей): ключ или None."""
+    hits = [(D["farm"][k][nk(name)]["gp"], k) for k in D["farm"] if (D["farm"][k].get(nk(name)) or {}).get("gp")]
+    return max(hits)[1] if hits else None
+
+
+def pl_ru(n, forms):
+    """«1 матч», «3 матча», «11 матчей»."""
+    a, b = abs(n) % 100, abs(n) % 10
+    return f"{n} {forms[2] if 10 < a < 20 else forms[0] if b == 1 else forms[1] if 2 <= b <= 4 else forms[2]}"
+
+
+GP_RU, PTS_RU = ("матч", "матча", "матчей"), ("очко", "очка", "очков")
+
+
+def farm_line(D, k, name):
+    r = D["farm"][k][nk(name)]
+    return f"в {TEAMS[k]['league']} в этом сезоне {pl_ru(r['gp'], GP_RU)}" + (f", {pl_ru(r['pts'], PTS_RU)}" if r["pts"] is not None else "")
+
+
+def moves_tick(now):
+    """Вызовы: игрок «Тороса» или «Толпара» в составе «Салавата» (картинка состава в канале клуба до матча или протокол после)
+    и игрок «Салавата», сыгравший за фарм-клуб (утренняя статистика ВХЛ и МХЛ). Только по фактам из данных приложения.
+    Где игрок играл последним, помним (moves.last), чтобы не писать о каждом матче того, кто и так там играет."""
+    D = moves_data()
+    if not D:
+        return
+    st = load("moves")
+    last = st.setdefault("last", {})
+    ch = False
+    if "sal" not in st:  # первый запуск: запоминаем, как есть, ничего не рассылаем
+        st["sal"] = D["played"][-1]["d"]
+        for g in D["played"][-3:]:
+            for n in g["ps"]:
+                last[nk(n)] = "sal"
+        st["snap"] = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
+        with LOCK:
+            save("moves")
+        return
+    ann = st.setdefault("ann", {})
+
+    def called(names, d):
+        """Кто из names пришёл из фарм-клуба: не играл в прошлом матче «Салавата» и последним играл не за «Салават»."""
+        prev = next((g["ps"] for g in reversed(D["played"]) if g["d"] < d), set())
+        pn = {nk(x) for x in prev}
+        out = []
+        for n in names:
+            k = farm_of(D, n)
+            if k and nk(n) not in pn and last.get(nk(n)) != "sal" and nk(n) not in {nk(x) for x in ann.get(d, [])}:
+                out.append((n, k))
+        return out
+
+    # 1) состав на сегодня — с картинки в канале клуба (lineups.json), до начала матча
+    d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    ln = load("lineups").get(d) or {}
+    if ln.get("ok") and d not in ann:
+        names = list(ln.get("g") or []) + [x for row in (ln.get("f") or []) + (ln.get("d") or []) for x in row]
+        new = called(names, d)
+        ann[d] = [n for n, _ in new]
+        for n in names:
+            last[nk(n)] = "sal"
+        ch = True
+        for n, k in new:
+            push(f"🔁 Вызов из {TEAMS[k]['gen']}\nВ составе «Салавата» на матч с «{ln.get('opp', '')}» — {n}: {farm_line(D, k, n)}.\n"
+                 "Выключить такие сообщения — /settings.", groups=False, kind="move")
+    # 2) сыгранные матчи «Салавата» (протокол в приложении)
+    for g in [g for g in D["played"] if g["d"] > st["sal"]]:
+        new = called(sorted(g["ps"]), g["d"])
+        for n in g["ps"]:
+            last[nk(n)] = "sal"
+        for n, k in new:
+            push(f"🔁 Вызов из {TEAMS[k]['gen']}\n{n} сыграл за «Салават» с «{g['o']}» ({int(g['d'][8:])} {list(MONTHS)[int(g['d'][5:7]) - 1]}): "
+                 f"{farm_line(D, k, n)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+        ann.setdefault(g["d"], []).extend(n for n, _ in new)
+        st["sal"], ch = g["d"], True
+    # 3) игроки «Салавата», сыгравшие за фарм-клуб: матчей в ВХЛ или МХЛ стало больше
+    cur = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
+    if cur != st.get("snap"):
+        for k in cur:
+            for n, gp in cur[k].items():
+                if gp > (st.get("snap") or {}).get(k, {}).get(n, 0) and D["sal"].get(n, 0) > 0:
+                    if last.get(n) == "sal":
+                        r = D["farm"][k][n]
+                        push(f"⬇️ Игрок «Салавата» сыграл за {TEAMS[k]['title']}\n{r['name']}: {farm_line(D, k, r['name'])}; "
+                             f"за «Салават» в КХЛ — {pl_ru(D['sal'][n], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+                    last[n] = k
+        st["snap"], ch = cur, True
+    for k in [k for k in ann if k < d][:-10]:  # старое не храним
+        ann.pop(k)
+    if ch:
+        with LOCK:
+            save("moves")
 
 
 NT_MODES = (("all", "все голы"), ("fin", "только итог"), ("off", "выкл"))
@@ -2982,6 +3131,10 @@ def notify_menu(uid):
         lines.append(f"{TEAMS[k]['title'] if k != 'nat' else 'Сборная'}: {dict(NT_MODES)[m] if m != 'off' else 'выключено'}")
         rows.append([{"text": ("✅ " if m == v else "") + (f"{names[k]}: {lab}" if i == 0 else lab), "callback_data": f"nt|{k}|{v}"}
                      for i, (v, lab) in enumerate(NT_MODES)])
+    mv = sb.get("mv", True)
+    lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
+    rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
+                 {"text": ("" if mv else "✅ ") + "выкл", "callback_data": "nt|mv|off"}])
     text = "🔔 Что присылать во время матчей\n\n" + "\n".join(lines) + "\n\n«Только итог» — одно сообщение после матча."
     if not sb.get("on", True) or uid not in load("subs"):
         text += "\nСейчас все сообщения бота выключены — включатся, как только выберешь что-нибудь здесь (или /remind)."
@@ -3005,6 +3158,13 @@ def notify_callback(q):
                 sb.setdefault("m_" + t, team_mode(sb, t))
             save("subs")
         set_goals(uid, v == "on")
+    elif k == "mv" and v in ("on", "off"):
+        with LOCK:
+            sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
+            sb["mv"] = v == "on"
+            if v == "on":
+                sb["on"] = True
+            save("subs")
     elif k in TEAMS and v in dict(NT_MODES):
         set_team_mode(uid, k, v)
     else:
