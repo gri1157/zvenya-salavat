@@ -1,0 +1,13 @@
+name: explore-farm
+on:
+  push:
+    branches: [claude/explore-farm]
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/explore/farm.py
+      - uses: actions/upload-artifact@v4
+        with: { name: se, path: /tmp/se_*.html }
