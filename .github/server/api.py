@@ -2261,6 +2261,193 @@ def live_loop():
         time.sleep(10 if on else 60)  # во время матча — раз в 10 секунд
 
 
+# ----- Сборная: трансляция матчей сборной России в перерыв КХЛ (только просмотр — прогнозов и очков нет)
+# Расписание — строка const NAT=[[дата, время МСК, соперник, турнир], …] в index.html. Матч ищем в дневном списке
+# хоккейных матчей «Спорт-Экспресса», страницу матча читаем тем же разбором, что и матчи «Салавата» (parse_se).
+# Всё своё: состояние NATL, файлы natids и natfin, ключи «nat…» в sent. «Матч онлайн» клуба, прогнозы и очки не трогаются.
+NAT_TEAM = "Россия"
+NATL = {"on": False}
+_nat = {"mtime": 0, "games": {}}
+_nat_try = {}
+_nat_seen = {}  # номер матча → названия команд (страницу каждого чужого матча открываем один раз)
+NAT_TITLE = re.compile(r"Онлайн трансляция (.+?) - (.+?), \d{1,2} [а-яё]+ \d{4}")
+
+
+def nat_calendar():
+    try:
+        m = os.path.getmtime(PAGE)
+    except OSError:
+        return _nat["games"]
+    if m != _nat["mtime"]:
+        games = {}
+        try:
+            with open(PAGE, encoding="utf8") as f:
+                row = re.search(r"^const NAT=(\[.*?\]);?\s*$", f.read(), re.M)
+            for g in json.loads(row.group(1)) if row else []:
+                kick = datetime.fromisoformat(f"{g[0]}T{g[1]}:00").replace(tzinfo=MSK).timestamp()
+                games[g[0]] = {"o": g[2], "t": g[3] if len(g) > 3 else "", "kickoff": kick}
+        except Exception as e:
+            print("расписание сборной не прочитано:", e, file=sys.stderr)
+        _nat.update(mtime=m, games=games)
+    return _nat["games"]
+
+
+def nat_is_ru(name):
+    return name == NAT_TEAM or name.startswith(NAT_TEAM + " ")
+
+
+def nat_match_id(d, opp, now=None):
+    """Номер матча сборной в матч-центре «Спорт-Экспресса»: дневной список хоккейных матчей → страница,
+    где в заголовке «Россия - Соперник» (или наоборот). Возвращает (номер, Россия дома?) или (None, None)."""
+    ids = load("natids")
+    if d in ids:
+        return ids[d]["id"], ids[d]["home"]
+    now = now or time.time()
+    if now - _nat_try.get(d, 0) < 300:  # список дня не дёргаем чаще раза в 5 минут
+        return None, None
+    _nat_try[d] = now
+    day = fetch(f"{SE}/live/hockey/{d[8:10]}-{d[5:7]}-{d[:4]}/")
+    for mid in dict.fromkeys(re.findall(r"matchcenter/(\d+)", day)):
+        if mid not in _nat_seen:
+            try:
+                m = NAT_TITLE.search(" ".join(text_lines(fetch(f"{SE}/hockey/L/matchcenter/{mid}/"))[:3]))
+            except Exception:
+                continue
+            _nat_seen[mid] = (m.group(1).strip(), m.group(2).strip()) if m else ("", "")
+        h, a = _nat_seen[mid]
+        if (nat_is_ru(h) and opp.split()[0] in a) or (nat_is_ru(a) and opp.split()[0] in h):
+            with LOCK:
+                ids[d] = {"id": mid, "home": nat_is_ru(h)}
+                save("natids")
+            return mid, nat_is_ru(h)
+    return None, None
+
+
+def nat_line(g, ru, op):
+    return f"{NAT_TEAM} {ru}:{op} {g['o']}"
+
+
+def nat_tick(now):
+    """Раз в 10 секунд во время матча сборной: счёт, голы, удаления → NATL (/api/public/nat) и сообщения в бот.
+    В боте: за 30 минут до начала, начало, каждый гол, итог. Шлём тем же, кому «Матч онлайн» (/goals)."""
+    d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    g = nat_calendar().get(d)
+    if not (g and g["kickoff"] - 3600 <= now <= g["kickoff"] + 5 * 3600):
+        nat_pinned(now)
+        return False
+    sent = load("sent")
+    st = sent.get(d + "nat")
+    late = st is None and now - g["kickoff"] > 900  # сервер запустили посреди матча: старое не рассылаем
+    if st is None:
+        st = {"pre": False, "kick": False, "goals": [], "fin": False}
+    k = datetime.fromtimestamp(g["kickoff"], UFA).strftime("%H:%M")
+    if not st["pre"] and now >= g["kickoff"] - 1800:
+        st["pre"] = True
+        if now < g["kickoff"]:
+            text = (f"🇷🇺 Сегодня играет сборная: {NAT_TEAM} — {g['o']}{(' (' + g['t'] + ')') if g.get('t') else ''}, начало в {k} по Уфе.\n"
+                    "Трансляция — в приложении, во вкладке «Матч». Это матч сборной: прогнозов и очков нет.")
+            push(text, groups=False, reply_markup=kb("Смотреть трансляцию", "#games"))
+            gk = kb_url("🏒 Смотреть трансляцию", "games")  # в группах кнопка-приложение запрещена — ссылка на бота
+            group_push(text, **({"reply_markup": gk} if gk else {}))
+    if not st["kick"] and now >= g["kickoff"]:
+        st["kick"] = True
+        if not late:
+            push(f"🏒 Сборная: матч начался!\n{NAT_TEAM} — {g['o']}")
+    se = None
+    try:
+        mid, home = nat_match_id(d, g["o"], now)
+        if mid:
+            page = fetch(f"{SE}/hockey/L/matchcenter/{mid}/")
+            se = parse_se(page)
+            se["state"] = se_state(page, mid) or {}
+            se["home"] = home
+    except Exception as e:
+        print("сборная онлайн:", e, file=sys.stderr)
+    if se and now >= g["kickoff"] - 60:
+        ours = our_surnames()
+        home = se["home"]
+        goals = []
+        ph = pa = 0
+        for t, who, h, a in se["goals"]:
+            ru_goal = (h > ph) == home if (h > ph) != (a > pa) else None
+            ph, pa = h, a
+            ru, op = (h, a) if home else (a, h)
+            goals.append({"t": t, "who": who, "ru": ru_goal, "sy": bool(ru_goal is not False and is_ours(who, ours)),
+                          "us": ru, "them": op})
+        for f in goals:
+            key = f"{f['us']}:{f['them']}|{f['t']}"
+            if key in st["goals"]:
+                continue
+            st["goals"].append(key)
+            if late or st["fin"]:
+                continue
+            head = ("🚨 ГОЛ СБОРНОЙ РОССИИ!" if f["ru"] else f"Гол — {g['o']}" if f["ru"] is False else "Гол!")
+            mark = " — игрок «Салавата Юлаева»! 💚" if f["sy"] else ""
+            push(f"{head}\n{nat_line(g, f['us'], f['them'])}\n🏒 {f['who']}{mark}\n⏱ {goal_time(f['t'])}", silent=f["ru"] is False)
+        stt = se["state"]
+        ru, op = (goals[-1]["us"], goals[-1]["them"]) if goals else (0, 0)
+        fin = stt.get("code") == "finished"
+        if fin and stt.get("home") is not None:
+            ru, op = (stt["home"], stt["guest"]) if home else (stt["guest"], stt["home"])
+        x = "Б" if se["period"] == 5 or "bul" in stt.get("type", "").lower() else "ОТ" if se["period"] == 4 or stt.get("ot") else ""
+        if fin and not st["fin"]:
+            st["fin"] = True
+            if not late:
+                sy = list(dict.fromkeys(f["who"] for f in goals if f["sy"]))
+                res = "Победа" if ru > op else "Поражение" if ru < op else "Матч окончен"
+                res += " по буллитам" if x == "Б" and ru != op else " в овертайме" if x == "ОТ" and ru != op else ""
+                push(f"🏁 Сборная: {res.lower() if ru != op else res}!\n{nat_line(g, ru, op)}"
+                     + (f"\n💚 Голы игроков «Салавата»: {', '.join(sy)}" if sy else "")
+                     + "\nМатч сборной — очки в игре не начисляются.")
+        pens = [{"t": t, "who": who, "why": why, "sy": bool(is_ours(who, ours))} for t, who, why in se.get("pens", [])][-40:]
+        nat_set(d, g, now, ru, op, se["period"], goals, pens, fin or now > g["kickoff"] + 4 * 3600, x)
+    elif NATL.get("on") and NATL.get("d") == d and not NATL.get("kept"):
+        NATL["wait"] = not se  # источник пропал посреди матча: показываем последнее, что видели
+    else:
+        nat_set(d, g, now, 0, 0, 0, [], [], False, "", wait=not se)
+    with LOCK:
+        sent[d + "nat"] = st
+        save("sent")
+    return now >= g["kickoff"] - 120
+
+
+def nat_set(d, g, now, ru, op, period, goals, pens, fin, x, wait=False):
+    NATL.clear()
+    NATL.update(on=True, d=d, o=g["o"], t=g.get("t", ""), kickoff=int(g["kickoff"]), ru=ru, them=op, period=period, x=x,
+                goals=goals[-40:], pens=pens, fin=bool(fin), ts=int(now))
+    if wait:
+        NATL["wait"] = True  # страница матча ещё не найдена
+    if fin:
+        keep = {k: v for k, v in NATL.items() if k not in ("on", "ts", "wait")}
+        with LOCK:
+            fins = load("natfin")
+            if {k: v for k, v in fins.get(d, {}).items() if k != "ts"} != keep:
+                fins[d] = dict(keep, ts=int(now))
+                save("natfin")
+
+
+def nat_pinned(now):
+    """Итог последнего матча сборной — 36 часов после начала."""
+    fins = load("natfin")
+    d = max((k for k, f in fins.items() if 0 <= now - f.get("kickoff", 0) < 36 * 3600), default=None)
+    NATL.clear()
+    if d:
+        NATL.update(fins[d], on=True, fin=True, kept=True)
+    else:
+        NATL["on"] = False
+
+
+def nat_loop():
+    """Отдельный поток для сборной: ошибка здесь не задевает трансляцию матчей «Салавата»."""
+    while True:
+        on = False
+        try:
+            on = bool(TOKEN) and nat_tick(time.time())
+        except Exception as e:
+            print("сборная онлайн:", e, file=sys.stderr)
+        time.sleep(10 if on else 60)
+
+
 def set_goals(uid, on):
     with LOCK:
         subs = load("subs")
@@ -2318,6 +2505,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, (mvp_tally(max(mv)) if mv else None) or {})
         if p[:3] == ["api", "public", "live"]:
             return self.send(200, dict(LIVE))
+        if p[:3] == ["api", "public", "nat"]:
+            return self.send(200, dict(NATL))
         if p[:3] == ["api", "public", "lineup"]:
             return self.send(200, public_lineup())
         if p[:3] == ["api", "public", "status"]:
@@ -2530,6 +2719,8 @@ def watch_self(check=60):
                 continue
             if LIVE.get("on") and not LIVE.get("fin"):
                 continue  # идёт матч — перезапустимся после финальной сирены
+            if NATL.get("on") and not NATL.get("fin") and time.time() >= NATL.get("kickoff", 0):
+                continue  # идёт матч сборной — тоже ждём итога
             os._exit(0)
         except OSError:
             pass
@@ -2583,5 +2774,6 @@ if __name__ == "__main__":
     threading.Thread(target=bot_setup, daemon=True).start()
     threading.Thread(target=reminders, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
+    threading.Thread(target=nat_loop, daemon=True).start()
     print(f"api на 127.0.0.1:{PORT}, матчей в календаре: {len(calendar())}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
