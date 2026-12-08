@@ -2848,14 +2848,65 @@ def team_next(key, now):
         ko = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(hh), int(mm), tzinfo=MSK).timestamp()
         if ko < now - 4 * 3600 or (best and best["_ko"] <= ko):
             continue
-        best = {"d": d, "o": a if team_is(key, h) else h, "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
+        best = {"d": d, "o": se_name(a if team_is(key, h) else h), "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
                 "t": TEAMS[key].get("league", ""), "_ko": ko}
     if best:
         best.pop("_ko")
     return best
 
 
-_t_next = {}
+def se_name(n):
+    """«Динамо СПб СПб», «Металлург Нк Нк» (так в таблице «Спорт-Экспресса») → «Динамо СПб», «Металлург Нк»."""
+    return re.sub(r"(\S+) \1$", r"\1", (n or "").strip())
+
+
+def team_games(key, now):
+    """Расписание и результаты для приложения: (ближайшие до 5, последние до 5).
+    «Торос», «Толпар» — таблица «Расписание/результаты» на теге «Спорт-Экспресса» (время — из таблицы ближайших матчей),
+    плюс итоги, сохранённые сервером (tfin), если «Спорт-Экспресс» ещё не обновил таблицу. Сборная — календарь и tfin с голами."""
+    fins = {k.split("|", 1)[1]: f for k, f in load("tfin").items() if k.startswith(key + "|")}
+    res = {}
+    for d, f in fins.items():
+        r = {"d": d, "o": f.get("o", ""), "home": bool(f.get("home", True)), "us": f.get("us", 0), "them": f.get("them", 0), "x": f.get("x", "")}
+        if key == "nat":
+            r.update(t=f.get("t", ""), goals=[{k: g.get(k) for k in ("t", "p", "min", "who", "a", "mine", "us", "them", "sy")} for g in f.get("goals", [])])
+        res[d] = r
+    if key == "nat":
+        up = [{"d": d, "o": g["o"], "home": True, "kickoff": int(g["kickoff"]), "t": g.get("t", "")}
+              for d, g in sorted(nat_calendar().items()) if g["kickoff"] > now - 4 * 3600 and d not in res]
+        return up[:5], [res[d] for d in sorted(res, reverse=True)[:5]]
+    L = text_lines(page_cached(SE + TEAMS[key]["tag"], 3 * 3600))
+    times, up = {}, {}
+    for i in range(len(L) - 5):
+        m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", L[i])
+        if not m:
+            continue
+        d = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+        if re.fullmatch(r"[а-я]{2}", L[i + 1]) and re.fullmatch(r"\d{1,2}:\d{2}", L[i + 2]):  # ближайшие: «11.12.2026 | пт | 19:00 | …»
+            if L[i + 2] != "00:00" and (team_is(key, L[i + 3]) or team_is(key, L[i + 4])):
+                hh, mm = L[i + 2].split(":")
+                times[d] = int(datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(hh), int(mm), tzinfo=MSK).timestamp())
+            continue
+        if i + 7 >= len(L) or L[i + 3] != "-":  # весь сезон: «03.09.2026 | Регулярный чемпионат | Торос | - | Молот | 1 | : | 2 | Б»
+            continue
+        h, a = L[i + 2], L[i + 4]
+        if team_is(key, h) == team_is(key, a):
+            continue
+        home, o = team_is(key, h), se_name(a if team_is(key, h) else h)
+        if L[i + 5] == "-:-":
+            up.setdefault(d, {"d": d, "o": o, "home": home, "kickoff": 0, "t": TEAMS[key].get("league", "")})
+        elif re.fullmatch(r"\d+", L[i + 5]) and L[i + 6] == ":" and re.fullmatch(r"\d+", L[i + 7]) and d not in res:
+            hs, as_ = int(L[i + 5]), int(L[i + 7])
+            x = L[i + 8] if i + 8 < len(L) and L[i + 8] in ("ОТ", "Б") else ""
+            res[d] = {"d": d, "o": o, "home": home, "us": hs if home else as_, "them": as_ if home else hs, "x": x}
+    for d, g in up.items():
+        g["kickoff"] = times.get(d, 0)
+    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    nxt = [up[d] for d in sorted(up) if d >= day and d not in res][:5]
+    return nxt, [res[d] for d in sorted(res, reverse=True)[:5]]
+
+
+_t_next, _t_games = {}, {}
 
 
 def teams_public(now=None):
@@ -2869,7 +2920,13 @@ def teams_public(now=None):
             except Exception as e:
                 print("расписание", k, e, file=sys.stderr)
                 _t_next[k] = (now, None)
-        out[k] = dict(TL[k], next=_t_next[k][1])
+            try:
+                _t_games[k] = team_games(k, now)
+            except Exception as e:
+                print("расписание и результаты", k, e, file=sys.stderr)
+                _t_games.setdefault(k, ([], []))
+        sched, res = _t_games.get(k, ([], []))
+        out[k] = dict(TL[k], next=_t_next[k][1], sched=sched, res=res)
     return out
 
 
