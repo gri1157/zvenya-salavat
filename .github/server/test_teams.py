@@ -356,6 +356,32 @@ os.utime(mvpage, (mvt[0], mvt[0]))
 expect("файл приложения не прочитался — тишина, без ошибки", mv_tick(NOW + 6 * 86400), [])
 api.PAGE = real_page
 
+# ---------- объявления владельца (news.json)
+real_news = api.NEWS
+nw = json.load(open(real_news, encoding="utf8"))
+expect("news.json в репозитории читается, время — с часовым поясом", all(datetime.fromisoformat(x["at"]).utcoffset() is not None and x["id"] and x["text"] for x in nw), True)
+expect("объявление об обновлении — 9 декабря в 10:00 по Уфе, про /settings",
+       [(datetime.fromisoformat(x["at"]).astimezone(api.UFA).strftime("%d.%m %H:%M"), "/settings" in x["text"]) for x in nw if x["id"] == "2026-12-09-settings"], [("09.12 10:00", True)])
+api.NEWS = os.path.join(os.environ["ZV_DATA"], "news.json")
+with open(api.NEWS, "w", encoding="utf8") as f:
+    json.dump([{"id": "t1", "at": "2026-12-20T10:00:00+05:00", "text": "🆕 Новое: /settings", "button": "Открыть Звенья", "frag": "#games"},
+               {"id": "old", "at": "2026-12-19T22:00:00+05:00", "text": "опоздало"}], f, ensure_ascii=False)
+AT = datetime.fromisoformat("2026-12-20T10:00:00+05:00").timestamp()
+
+
+def news_at(t):
+    del msgs[:], kbs[:]
+    api.news_tick(t)
+    return sorted(c for c, _ in msgs)
+
+
+expect("объявление: до времени — тишина", news_at(AT - 60), [])
+expect("объявление: в 10:00 — всем, у кого бот включён (и без «Матча онлайн», и с выключенным «Торосом»)", news_at(AT + 30), [1, 2, 3])
+expect("объявление: текст и кнопка приложения", (msgs[0][1], kbs[0]["inline_keyboard"][0][0]["web_app"]["url"]), ("🆕 Новое: /settings", api.APP + "/#games"))
+expect("объявление: второй раз не шлём; опоздавшее больше чем на 6 часов — не шлём", news_at(AT + 90), [])
+expect("объявление: опоздавшее не отмечено как отправленное", "news|old" in api.load("sent"), False)
+api.NEWS = real_news
+
 # ---------- разбор протокола ВХЛ и страницы КХЛ-вёрстки
 expect("протокол ВХЛ: время, счёт, автор, передачи",
        api.vhl_goals("<td>25:53</td><td>0:1</td><td>рав.</td><td>34.Тагиров Кирилл(2)</td><td>27.Давыдов Денис А.(2)</td><td>17:57</td><td>71. Смолёв Иван</td>"),

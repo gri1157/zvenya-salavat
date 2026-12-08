@@ -765,6 +765,10 @@ def reminders():
             lineup_tick(time.time())
         except Exception as e:
             print("состав на матч:", e, file=sys.stderr)
+        try:
+            news_tick(time.time())
+        except Exception as e:
+            print("объявления:", e, file=sys.stderr)
         time.sleep(60)
 
 
@@ -1091,6 +1095,11 @@ def bot_status(now=None):
         out["teams"] = {"error": str(e)[:200]}
     out["checks"] = checks
     out["ok"] = all(c["ok"] for c in checks)
+    try:  # объявления из news.json: какие запланированы и ушли ли
+        with open(NEWS, encoding="utf8") as f:
+            out["news"] = [{"id": x.get("id"), "at": x.get("at"), "sent": bool(load("sent").get("news|" + str(x.get("id"))))} for x in json.load(f)]
+    except (OSError, ValueError, AttributeError):
+        out["news"] = []
     return out
 
 
@@ -1197,6 +1206,37 @@ def results():
 def ru_pts(n):
     n = abs(int(n))
     return "очко" if n % 10 == 1 and n % 100 != 11 else "очка" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "очков"
+
+
+NEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news.json")
+
+
+def news_tick(now):
+    """Объявления владельца из news.json (лежит в репозитории, меняется через PR): [{"id", "at", "text", "button"?, "frag"?}].
+    В назначенное время ("at" с часовым поясом, например 2026-12-09T10:00:00+05:00) — один раз всем, у кого бот включён.
+    Опоздали больше чем на 6 часов (сервер не работал) — не шлём: старое объявление хуже, чем никакого."""
+    try:
+        with open(NEWS, encoding="utf8") as f:
+            items = json.load(f)
+    except FileNotFoundError:
+        return
+    sent = load("sent")
+    for it in items:
+        key = "news|" + str(it.get("id") or "")
+        try:
+            at = datetime.fromisoformat(it["at"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not it.get("id") or not it.get("text") or sent.get(key) or not (at <= now < at + 6 * 3600):
+            continue
+        with LOCK:  # сначала отмечаем: если сервер упадёт посреди рассылки, второй раз не пошлём
+            sent[key] = int(now)
+            save("sent")
+        mk = {"reply_markup": kb(it["button"], it.get("frag", ""))} if it.get("button") else {}
+        out = push(it["text"], groups=False, kind="news", **mk)
+        o = owner_id()
+        if o:
+            tg("sendMessage", chat_id=int(o), text=f"📣 Объявление «{it['id']}» разослано: {pl_ru(len(out), ('получатель', 'получателя', 'получателей'))}.")
 
 
 def announce():
@@ -1557,6 +1597,8 @@ def wants(sb, team, kind):
     """Прислать ли подписчику: «Салават» — «Матч онлайн» (/goals); другие команды — режим из /settings: все голы, только итог, выкл."""
     if not sb.get("on"):
         return False
+    if kind == "news":  # объявление владельца (news.json) — всем, у кого бот включён
+        return True
     if kind == "move":  # вызовы между «Салаватом», «Торосом» и «Толпаром» — свой переключатель в /settings
         return sb.get("mv", True)
     if not team:
