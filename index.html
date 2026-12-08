@@ -363,6 +363,17 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .tmbox .natfeed{margin-bottom:12px}
 .tmbox .tm-ros{display:inline-block;margin:4px 0 14px;text-decoration:none}
 .tmbox h3{margin:16px 0 4px;font-size:15px}
+.tmlist{list-style:none;margin:4px 0 8px;padding:0}
+.tmlist li{display:flex;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tmlist li:last-child{border-bottom:0}
+.tmlist .d{flex:none;min-width:92px;font-size:12px;color:var(--muted)}
+.tmlist .m{flex:1;min-width:0;overflow-wrap:anywhere}
+.tmlist .s{flex:none;font-weight:700;font-variant-numeric:tabular-nums}
+.tmlist .r{flex:none;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--sunk);color:var(--muted)}
+.tmlist .r.w{background:var(--sy-soft);color:var(--accent)}
+.tmlist small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.tmtab tr.me td{background:var(--sy-soft);font-weight:700}
+.tmbox details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 .tmtab th,.tmtab td{padding:7px 6px}
 .tmtab td.l{white-space:normal;min-width:118px}
 .tmtab td.l small{display:block;font-size:11px;color:var(--muted)}
@@ -1197,7 +1208,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.151";
+const APP_VERSION="1.115.152";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2975,6 +2986,8 @@ const TOROS_ZERO=["Никита Щербаков","Иван Ананьев","Я�
 const TOLPAR=[["Александр Ранерт",8,"F",21,12,13,25,-4,8,73,"17:08"],["Алан Шайхлисламов",91,"F",15,11,10,21,-6,4,60,"18:19"],["Матвей Карасёв",24,"D",25,5,15,20,2,10,61,"21:50"],["Михаил Дегтярёв",26,"F",21,3,13,16,-4,12,40,"15:22"],["Амир Хабибуллин",67,"F",23,8,7,15,-4,4,48,"14:58"],["Фёдор Сергеев",72,"F",20,4,11,15,-1,2,18,"14:46"],["Валерий Буздыганов",87,"F",25,5,9,14,5,8,47,"17:06"],["Илья Базанов",19,"F",24,7,6,13,3,2,63,"15:37"],["Артемий Ласкавый",29,"F",20,5,8,13,1,13,50,"14:23"],["Даниил Заец",98,"D",26,2,11,13,-2,12,47,"19:51"],["Артур Жук",17,"F",23,4,8,12,-1,2,25,"12:45"],["Ярослав Ахметов",14,"F",24,4,5,9,-6,2,26,"12:53"],["Михаил Шебякин",75,"F",20,3,6,9,-3,0,30,"13:31"],["Эмиль Шайбаков",36,"D",25,2,5,7,-8,12,33,"17:32"],["Руслан Баширов",21,"F",19,2,3,5,-1,40,18,"11:19"],["Александр Шермаков",78,"F",22,2,3,5,-6,4,31,"13:05"],["Артём Макаркин",63,"F",16,2,2,4,-3,10,18,"13:13"],["Александр Красник",28,"F",12,1,3,4,0,0,17,"13:14"],["Данил Коновалов",62,"D",16,1,2,3,-1,0,9,"11:33"],["Амир Хафизов",44,"D",18,1,1,2,-5,4,10,"11:10"],["Артур Хафзетдинов",23,"D",1,0,2,2,1,0,1,"22:31"],["Дмитрий Плотников",22,"D",18,0,2,2,-4,9,16,"13:15"],["Ярослав Мещеряков",88,"F",3,1,0,1,1,0,4,"11:49"],["Мирон Карпов",4,"D",14,1,0,1,-3,4,20,"15:09"],["Михаил Музычко",13,"F",1,0,1,1,-1,0,2,"15:51"],["Тимур Резяпов",82,"F",3,0,1,1,-1,0,2,"14:10"],["Егор Плотников",95,"D",3,0,0,0,1,0,4,"14:59"],["Салим Аглиуллин",70,"D",3,0,0,0,0,2,3,"12:28"],["Константин Панов",18,"F",6,0,0,0,0,0,4,"10:53"],["Григорий Лабзин",16,"D",10,0,0,0,-6,4,7,"10:18"],["Никита Макаров",71,"F",13,0,0,0,-6,4,9,"8:20"],["Максим Белевцев",5,"D",25,0,0,0,2,4,21,"17:14"]];
 // вратари: [имя, номер, М, победы, поражения, броски, пропущено, "минут", % отражённых, КН]
 const TOLPAR_G=[["Михаил Поваров",30,21,9,10,579,54,"1134:39",90.7,2.86],["Кирилл Ткачёв",94,7,2,3,162,20,"315:34",87.7,3.8],["Матвей Будай",79,2,0,0,39,8,"59:14",79.5,8.1],["Иван Васильев",31,1,1,0,18,0,"45:37",100,0]];
+// турнирные таблицы (сборщик farm.yml): ВХЛ — общая, МХЛ — дивизион «Толпара»; строки [место, клуб, игры, очки, шайбы]
+const LEAGUE_ST={};
 const minS=s=>{const[m,x]=String(s).split(":").map(Number);return m+(x||0)/60};
 const salRow=n=>RAW.find(r=>r[1]===n);
 const salG=n=>{const g=G.find(q=>q.name===n);return g&&(g.s["26"]||[]).find(r=>r[0]==="Салават Юлаев")};
@@ -3664,7 +3677,7 @@ function natPer(l,k="nat"){const en=LANG==="en";if(l.fin){const x=l.x==="Б"?(en
 function natScore(n,l){const en=LANG==="en",k=n.key||"nat",us=TMUS[k][en?1:0],o=lvName(n.o||"");
   return `<div class="lv-score"><span class="lv-team">${esc(us)}</span><span class="lv-num">${l?`${tmUs(l)}:${+l.them||0}`:"—:—"}</span><span class="lv-team">${esc(o)}</span></div>`}
 function natHead(n){const en=LANG==="en",l=n.l,live=tmOn(l),k=n.key||"nat";
-  const lab=k==="nat"?(l&&l.fin?(en?"National team · final":"Сборная · итог"):live?(en?"National team · live":"Сборная · матч идёт"):(en?"National team · KHL break":"Сборная · перерыв в КХЛ"))
+  const lab=k==="nat"?(l&&l.fin?(en?"National team · final":"Сборная · итог"):live?(en?"National team · live":"Сборная · матч идёт"):n.done?(en?"National team · results":"Сборная · итоги"):(en?"National team · KHL break":"Сборная · перерыв в КХЛ"))
     :`${TMN[k][en?1:0]} · ${TMLG[k][en?1:0]} · `+(l&&l.fin?(en?"final":"итог"):live?(en?"live":"матч идёт"):(en?"next game":"ближайший матч"));
   return `<div class="nat-top">${live?'<span class="lv-dot"></span>':""}<span>${lab}</span>${l&&(live||l.fin)?`<span class="lv-per">${esc(natPer(l,k))}</span>`:""}</div>`}
 const natSy=l=>[...new Set((l&&l.goals||[]).filter(g=>g.sy).map(g=>g.who))];
@@ -3718,11 +3731,35 @@ function tmNow(k,wide){
   const nx=TMS&&TMS[k]&&TMS[k].next;return nx?{key:k,d:nx.d,o:nx.o,t:nx.t||"",kick:nx.kickoff||0,home:nx.home,l:null}:null}
 /* плашка над вкладками: идущий матч любой команды, иначе сборная в окне */
 function tmBar(){for(const k of ["nat","toros","tolpar"])if(tmOn(tmL(k)))return tmNow(k);return tmNow("nat")}
+/* ближайшие матчи, результаты (сервер: /api/public/teams) и турнирная таблица (LEAGUE_ST, сборщик farm.yml) */
+const tmPair=(k,g)=>{const us=TMUS[k][LANG==="en"?1:0],o=lvName(g.o);return esc(k==="nat"||g.home?`${us} — ${o}`:`${o} — ${us}`)};
+function tmListsHTML(k,skip){const en=LANG==="en",j=TMS&&TMS[k]||{},H=(a,b)=>`<h3>${en?b:a}</h3>`;let h="";
+  const up=(j.sched||[]).filter(g=>g.d!==skip).slice(0,4);
+  if(up.length)h+=H("Ближайшие матчи","Upcoming games")+`<ul class="tmlist">${up.map(g=>`<li><span class="d">${tmDay(g.d)}${g.kickoff?" · "+natTime(g.kickoff):""}</span><span class="m">${tmPair(k,g)}</span></li>`).join("")}</ul>`;
+  const res=(j.res||[]).filter(g=>g.d!==skip||k==="nat");
+  if(res.length){const cup=k==="nat"&&res.every(g=>g.t&&g.t===res[0].t);
+    h+=H(cup?`Итоги: ${res[0].t}`:"Последние результаты",cup?`Results: ${NAT_EN[res[0].t]||trLat(res[0].t)}`:"Recent results")+`<ul class="tmlist">${res.map(g=>{
+      const w=g.us>g.them,x=g.x==="Б"?(en?"SO":"Б"):g.x==="ОТ"?(en?"OT":"О"):"",sc=k==="nat"||g.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;
+      const gw=k==="nat"?(g.goals||[]).filter(tmMine).map(x=>x.who).filter(Boolean):[],sy=[...new Set(gw)];
+      const who=sy.length?`<small>${en?"Goals":"Голы"}: ${esc(sy.map(w=>{const c=gw.filter(x=>x===w).length;return lvName(w)+(c>1?` (${c})`:"")}).join(", "))}</small>`:"";
+      return `<li><span class="d">${tmDay(g.d)}</span><span class="m">${tmPair(k,g)}${who}</span><span class="s">${sc}</span><span class="r${w?" w":""}">${g.us===g.them?"—":en?x+(w?"W":"L"):(w?"В":"П")+x}</span></li>`}).join("")}</ul>`
+    +`<p class="nat-sub">${en?"W — win, L — loss, OT — in overtime, SO — in a shootout.":"В — победа, П — поражение; О — в овертайме, Б — по буллитам."}</p>`}
+  return h}
+function tmTableHTML(k){const en=LANG==="en",t=typeof LEAGUE_ST==="object"&&LEAGUE_ST[k];if(!t||!t.rows||!t.rows.length)return "";
+  const me=t.rows.find(r=>r[1]===TMN[k][0]);if(!me)return "";
+  const row=r=>`<tr${r===me?' class="me"':""}><td>${r[0]}</td><td class="l">${esc(lvName(r[1]))}</td><td>${r[2]}</td><td><b>${r[3]}</b></td><td>${esc(r[4])}</td></tr>`;
+  const tab=rows=>`<div class="tablewrap"><table class="tight tmtab"><thead><tr><th>#</th><th class="l">${en?"Club":"Клуб"}</th><th>${en?"GP":"И"}</th><th>${en?"Pts":"О"}</th><th>${en?"Goals":"Ш"}</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>`;
+  const g=t.g?" · "+(en?t.g.replace("Восток","East").replace("Запад","West").replace(/дивизион «([^»]+)»/,(m,x)=>`${{"Золотой":"Gold","Серебряный":"Silver"}[x]||trLat(x)} division`):t.g):"",at=t.at?(en?` · as of ${t.at.replace(/^(\d+) (\S+)$/,(m,d,mo)=>TR_MON.includes(mo)?`${TR_MON_EN[TR_MON.indexOf(mo)]} ${d}`:m)}`:` · на ${t.at}`):"";
+  const near=t.rows.length>12?t.rows.filter(r=>Math.abs(r[0]-me[0])<=3):t.rows;
+  return `<h3>${en?"Standings":"Турнирная таблица"}</h3><p class="nat-sub">${esc(TMLG[k][en?1:0])}${esc(g)}${esc(at)}. ${en?`${TMN[k][1]}: place ${me[0]}, ${me[3]} pts in ${me[2]} games.`:`${TMN[k][0]}: ${me[0]}-е место, ${me[3]} ${pl(me[3],["очко","очка","очков"])} в ${me[2]} ${pl(me[2],["матче","матчах","матчах"])}.`}</p>`
+    +tab(near)+(near.length<t.rows.length?`<details><summary>${en?"Full table":"Вся таблица"}</summary>${tab(t.rows)}</details>`:"")}
 function tmGamesHTML(k){const en=LANG==="en",n=tmNow(k,true);let h;
   if(n){h=`<div class="natfeed${n.l&&n.l.fin?" fin":""}">${natFeed(n)}</div>`;const nx=TMS&&TMS[k]&&TMS[k].next;
     if(k!=="nat"&&n.l&&n.l.fin&&nx&&nx.d!==n.d)h+=`<p class="note">${en?"Next game":"Следующий матч"}: ${esc(TMUS[k][en?1:0])} — ${esc(lvName(nx.o))}, ${natWhen({key:k,d:nx.d,kick:nx.kickoff||0,home:nx.home})}</p>`}
-  else h=`<div class="natfeed">${natHead({key:k,l:null})}<p class="nat-sub">${TMS?(en?"The next game is not in the schedule yet.":"Ближайшего матча пока нет в расписании."):(en?"The schedule and the live feed come from the app server in Telegram.":"Расписание и трансляция приходят с сервера приложения в Telegram.")}</p><p class="nat-free">${NATFREE(k)}</p></div>`;
-  return h+`<p class="note">${en?`The bot sends ${k==="nat"?"national team":TMN[k][1]} goals to subscribers. To turn them off, send ${TMCMD[k]}.`:`Голы ${TMGEN[k]} бот присылает подписчикам. Выключить — команда ${TMCMD[k]}.`}</p>`
+  else{const done=k==="nat"&&TMS&&TMS.nat&&(TMS.nat.res||[]).length;
+    h=`<div class="natfeed">${natHead({key:k,l:null,done})}<p class="nat-sub">${done?(en?"No new national team games in the schedule yet — the results are below.":"Новых матчей сборной в расписании пока нет — итоги ниже."):TMS?(en?"The next game is not in the schedule yet.":"Ближайшего матча пока нет в расписании."):(en?"The schedule and the live feed come from the app server in Telegram.":"Расписание и трансляция приходят с сервера приложения в Telegram.")}</p>${done?"":`<p class="nat-free">${NATFREE(k)}</p>`}</div>`}
+  h+=tmListsHTML(k,n?n.d:"")+tmTableHTML(k);
+  return h+`<p class="note">${en?`The bot sends ${k==="nat"?"national team":TMN[k][1]} goals to subscribers. Only the final score or nothing — send /settings.`:`Голы ${TMGEN[k]} бот присылает подписчикам. Только итог или выключить — команда /settings.`}</p>`
     +`<a class="btn tm-ros" href="#players">${en?"Roster and stats →":"Состав и статистика →"}</a>`}
 /* состав со статистикой */
 const tmSal=n=>{const r=salRow(n);return r&&r[3]>0?(LANG==="en"?`Salavat: ${r[3]} GP`:`за «Салават»: ${r[3]} ${pl(r[3],MATCH)}`):""};

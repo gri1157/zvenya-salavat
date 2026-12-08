@@ -65,13 +65,17 @@ def chan_page(ch):
         out += (f'<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message" data-post="{ch}/{100 + i}">'
                 f'<div class="tgme_widget_message_text js-message_text" dir="auto">{text}</div><time datetime="{ts}" class="time">t</time></div></div>')
     return "<html><body>" + out + "</body></html>"
-TAG_T = ("<table><tr><td>07.12.2026</td><td>Химик</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150000/'>5:2</a></td></tr>"
-         "<tr><td>12.12.2026</td><td>Регулярный чемпионат</td><td>СКА-ВМФ</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150001/'>-:-</a></td></tr>"
-         "<tr><td>20.12.2026</td><td>Торос</td><td>-</td><td>ЦСК ВВС</td><td><a href='/hockey/L/matchcenter/150002/'>-:-</a></td></tr></table>"
+# как на настоящей странице 08.12: весь сезон («03.09.2026 | Регулярный чемпионат | Торос | - | Молот | 1 | : | 2 | Б | Протокол»), ниже — ближайшие со временем
+TAG_T = ("<table><tr><td>03.09.2026</td><td>Регулярный чемпионат</td><td>Торос</td><td>-</td><td>Молот</td><td><a href='/hockey/L/matchcenter/149000/'><b>1</b><i>:</i><b>2</b></a></td><td>Б</td><td>Протокол</td></tr>"
+         "<tr><td>07.12.2026</td><td>Регулярный чемпионат</td><td>Химик</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150000/'><b>5</b><i>:</i><b>2</b></a></td><td>Протокол</td></tr>"
+         "<tr><td>11.12.2026</td><td>Регулярный чемпионат</td><td>Динамо СПб СПб</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150003/'>-:-</a></td><td>Превью</td></tr>"
+         "<tr><td>12.12.2026</td><td>Регулярный чемпионат</td><td>СКА-ВМФ</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150001/'>-:-</a></td><td>Превью</td></tr>"
+         "<tr><td>20.12.2026</td><td>Регулярный чемпионат</td><td>Торос</td><td>-</td><td>ЦСК ВВС</td><td><a href='/hockey/L/matchcenter/150002/'>-:-</a></td><td>Превью</td></tr></table>"
          "<table><tr><td>20.12.2026</td><td>вс</td><td>17:00</td><td>Торос</td><td>ЦСК ВВС</td><td>Превью</td></tr>"
          "<tr><td>12.12.2026</td><td>сб</td><td>17:00</td><td>СКА-ВМФ</td><td>Торос</td><td>Превью</td></tr>"
+         "<tr><td>11.12.2026</td><td>пт</td><td>19:00</td><td>Динамо СПб СПб</td><td>Торос</td><td>Превью</td></tr>"
          "<tr><td>07.12.2026</td><td>пн</td><td>18:30</td><td>Химик</td><td>Торос</td><td>5</td></tr></table>")
-TAG_P = ("<table><tr><td>12.12.2026</td><td>МХК Молот</td><td>-</td><td>Толпар</td><td><a href='/hockey/L/matchcenter/160001/'>-:-</a></td></tr></table>"
+TAG_P = ("<table><tr><td>12.12.2026</td><td>Регулярный чемпионат</td><td>МХК Молот</td><td>-</td><td>Толпар</td><td><a href='/hockey/L/matchcenter/160001/'>-:-</a></td></tr></table>"
          "<table><tr><td>12.12.2026</td><td>сб</td><td>00:00</td><td>МХК Молот</td><td>Толпар</td><td>Превью</td></tr></table>")
 
 
@@ -211,11 +215,28 @@ t = api.TL["tolpar"]
 expect("Толпар: лента для приложения — автор и минута", [(g["who"], g["min"], g["p"]) for g in t["goals"]], [("Александр Ранерт", 8, 1), ("", 0, 1), ("", 0, 2)])
 
 # ---------- расписание и /api/public/teams
-nx = api.team_next("toros", KT - 86400)
+nx = api.team_next("toros", KT - 86400 + 7 * 3600)  # полночь 12.12: матч 11.12 в 19:00 уже прошёл
 expect("ближайший матч «Тороса» из расписания (новые сверху, прошедшие пропускаем)", nx, {"d": D, "o": "СКА-ВМФ", "home": False, "kickoff": int(KT), "t": "ВХЛ"})
 expect("ближайший матч «Толпара»: время не объявлено", api.team_next("tolpar", KT - 86400)["kickoff"], 0)
 pub = api.teams_public(KT + 700)
 expect("/api/public/teams: три команды", sorted(pub), ["nat", "tolpar", "toros"])
+expect("/api/public/teams: расписание и результаты у каждой", all("sched" in v and "res" in v for v in pub.values()), True)
+up, res = api.team_games("toros", KT - 86400)
+expect("Торос: ближайшие матчи — со временем, имя без повтора города", [(g["d"], g["o"], g["home"], g["kickoff"]) for g in up],
+       [("2026-12-11", "Динамо СПб", False, int(datetime.fromisoformat("2026-12-11T19:00:00").replace(tzinfo=api.MSK).timestamp())),
+        ("2026-12-20", "ЦСК ВВС", True, int(datetime.fromisoformat("2026-12-20T17:00:00").replace(tzinfo=api.MSK).timestamp()))])
+expect("Торос: результаты — сыгранный 12.12 из итога сервера, остальные со «Спорт-Экспресса» (ОТ/Б)",
+       [(g["d"], g["o"], g["home"], g["us"], g["them"], g["x"]) for g in res],
+       [(D, "СКА-ВМФ", False, 2, 1, ""), ("2026-12-07", "Химик", False, 2, 5, ""), ("2026-09-03", "Молот", True, 1, 2, "Б")])
+expect("ближайший матч — без повтора города", api.team_next("toros", KT - 2 * 86400)["o"], "Динамо СПб")
+up, res = api.team_games("nat", KN + 86400)
+expect("сборная: после матча — итог с голами, в ближайших его нет", (up, [(g["o"], g["us"], g["them"], g["t"]) for g in res], [g["who"] for g in res[0]["goals"]]),
+       ([], [("Беларусь", 2, 1, "Кубок Первого канала")], ["Александр Жаровский", "Павел Петров", "Никита Нестеров"]))
+expect("сборная: до матча — в ближайших", [g["o"] for g in api.team_games("nat", KN - 86400)[0]], [])
+api._cache["tfin"].pop(f"nat|{D}")
+expect("сборная: без итога — матч в ближайших до конца окна", [g["o"] for g in api.team_games("nat", KN - 86400)[0]], ["Беларусь"])
+up, res = api.team_games("tolpar", KT - 86400)
+expect("Толпар: ближайший без времени (00:00)", [(g["o"], g["kickoff"]) for g in up], [("МХК Молот", 0)])
 expect("трансляция «Салавата» и игра не задеты", (api.LIVE, api.load("game"), api.load("finals")), ({"on": False}, {}, {}))
 
 # ---------- команды бота
