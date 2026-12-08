@@ -5,7 +5,13 @@ on:
 jobs:
   x:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 .github/explore/comp.py
+      - run: |
+          curl -fsS -m 60 https://72-56-92-163.sslip.io/api/public/teams | python3 -c '
+          import sys, json
+          j = json.load(sys.stdin)
+          for k, v in j.items():
+              print(k, "next:", v.get("next"))
+              print("  sched:", [(g["d"], g["o"], g["home"], g["kickoff"]) for g in v.get("sched", [])])
+              print("  res:", [(g["d"], g["o"], g["us"], g["them"], g["x"]) for g in v.get("res", [])])'
