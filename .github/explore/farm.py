@@ -1,45 +1,44 @@
-import os, re, sys, tempfile, json
+import os, re, sys, tempfile, json, urllib.request
 os.environ.setdefault("ZV_DATA", tempfile.mkdtemp()); os.environ.setdefault("ZV_PAGE", "index.html")
 sys.path.insert(0, ".github/server")
 import api
-def get(u):
-    try: return api.fetch(u)
+def get(u, h=None):
+    try:
+        req = urllib.request.Request(u, headers=h or api.UA)
+        with urllib.request.urlopen(req, timeout=25) as r: return r.read().decode("utf8", "replace")
     except Exception as e: print("ERR", u, repr(e)[:200]); return ""
-def obj(p, key):
-    i = p.find(key)
-    if i < 0: return None
-    s = p.find("{", i); d = 0; q = False; j = s
-    while j < len(p):
-        c = p[j]
-        if q:
-            if c == "\\": j += 1
-            elif c == '"': q = False
-        elif c == '"': q = True
-        elif c == "{": d += 1
-        elif c == "}":
-            d -= 1
-            if d == 0: break
-        j += 1
-    return json.loads(p[s:j+1])
-def strip(o):
-    if isinstance(o, dict): return {k: strip(v) for k, v in o.items() if k not in ("logo", "tag", "photo", "image", "__meta", "avatar")}
-    if isinstance(o, list): return [strip(x) for x in o]
-    return o
-for mid in ["132580", "131626", "129446"]:
-    p = get(f"{api.SE}/hockey/L/matchcenter/{mid}/")
-    g = obj(p, '"goalsAndPenalties":')
-    s = json.dumps(strip(g), ensure_ascii=False)
-    print("== GP", mid, len(s)); print(s[:2500])
-    t = obj(p, '"matchTimeline":'); print("TIMELINE", json.dumps(strip(t), ensure_ascii=False)[:600])
-    for k in ['"lineups"', '"composition"', '"teamsComposition"', '"players":[']:
-        i = p.find(k); print("KEY", k, i, re.sub(r"\s+", " ", p[i:i+300]) if i >= 0 else "")
-a = get("https://www.sport-express.net/hockey/kubok-pervogo-kanala/news/obyavlen-sostav-sbornoy-rossiya-25-na-kubok-pervogo-kanala-v-dekabre-2026-2476130/")
-LL = api.text_lines(a)
-for j, x in enumerate(LL):
-    if re.search(r"^Нападающие", x): print("FWD", LL[j+1])
-n = get("https://www.sport-express.net/hockey/kubok-pervogo-kanala/news/")
-for m in re.finditer(r'href="(/hockey/kubok-pervogo-kanala/news/[^"]+)"[^>]*>([^<]{10,200})<', n):
-    if re.search(r"Дронов|Юдин|замен|состав|травм|вместо", m.group(2), re.I): print("NEWS", m.group(2), m.group(1))
 v = get("https://www.vhlru.ru/calendar/")
-i = v.find("Торос")
-print("VHL links:", sorted(set(re.findall(r'href="(/[^"]*game[^"]*|/[^"]*match[^"]*)"', v)))[:15])
+for m in re.finditer(r'idgame=(\d+)', v):
+    seg = v[max(0, m.start()-2500):m.start()+300]
+    if "Торос" in seg and ("07.12" in seg or "7 декабря" in seg or "2026-12-07" in seg):
+        print("VHL cand", m.group(1)); break
+ids = [m.group(1) for m in re.finditer(r'idgame=(\d+)', v)]
+# найдём игру Тороса 07.12: перебираем отчёты, где Химик и Торос
+seen = 0
+for gid in dict.fromkeys(ids):
+    i = v.find(f"idgame={gid}")
+    seg = " ".join(api.text_lines(v[max(0, i-1500):i+200]))
+    if "Торос" in seg and "Химик" in seg:
+        print("SEG", gid, seg[-300:])
+        r = get(f"https://www.vhlru.ru/report/1430/?idgame={gid}")
+        L = api.text_lines(r)
+        print("REPORT lines", len(L))
+        for j, x in enumerate(L):
+            if re.search(r"^\d{1,2}:\d{2}$|Гол|Удал|Штраф|Бол|ГБ|ГМ|Торос|Химик", x) and len(x) < 100: print(f"   [{j}] {x}")
+            if j > 900: break
+        seen += 1
+        if seen >= 1: break
+B = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "ru-RU,ru;q=0.9"}
+for u in ["https://mhl.khl.ru/", "https://mhl.khl.ru/calendar/1440/00/"]:
+    r = get(u, B); print("== MHL", u, len(r), r[:200].replace("\n", " "))
+for u in ["https://www.sport-express.net/tag/toros-1591/schedule/", "https://www.sport-express.net/tag/tolpar-3191/schedule/"]:
+    r = get(u)
+    L = api.text_lines(r)
+    print("== TAG", u, len(r), "ids:", list(dict.fromkeys(re.findall(r"matchcenter/(\d+)", r)))[:8])
+    for j, x in enumerate(L):
+        if re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", x): print("   ", " | ".join(L[j:j+6])); 
+# состав в JSON на странице КХЛ
+p = get(f"{api.SE}/hockey/L/matchcenter/129446/")
+i = p.find('"players":[')
+print("COMPOSITION sample:", re.sub(r'"(tag|photo)":\{[^}]*\}', '', p[i:i+1500]))
