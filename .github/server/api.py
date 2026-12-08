@@ -2288,7 +2288,7 @@ def live_loop():
 TEAMS = {
     "nat": {"name": "Россия", "title": "Сборная России", "gen": "сборной России", "cmd": "/nat", "first": True},
     "toros": {"name": "Торос", "title": "«Торос»", "gen": "«Тороса»", "cmd": "/toros", "tag": "/tag/toros-1591/schedule/",
-              "league": "ВХЛ", "vhl": "https://www.vhlru.ru/teams/15531/"},
+              "league": "ВХЛ", "vhl": "https://www.vhlru.ru/teams/15531/", "abbr": "ТРС"},
     "tolpar": {"name": "Толпар", "title": "«Толпар»", "gen": "«Толпара»", "cmd": "/tolpar", "tag": "/tag/tolpar-3191/schedule/",
                "league": "МХЛ"},
 }
@@ -2518,6 +2518,9 @@ def vhl_goals(page):
     return out
 
 
+VHL_MON = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+
+
 def vhl_report(key, d, rec, now):
     """Протокол матча «Тороса» на vhlru.ru (номер игры ищем на странице клуба по дате и сопернику). Не открылся — []."""
     url = TEAMS[key].get("vhl")
@@ -2531,12 +2534,18 @@ def vhl_report(key, d, rec, now):
             if now - _t_try.get(k, 0) < 600:
                 return []
             _t_try[k] = now
-            team = page_cached(url, 6 * 3600)
-            stamp = f"{d[8:10]}.{d[5:7]}.{d[:4]}"
-            for g in dict.fromkeys(re.findall(r"idgame=(\d+)", team)):
+            team = page_cached(url, 1800)  # календарь лиги на странице клуба: матчи последних дней, «07 | Дек | ХИМ … ТРС»
+            stamps = (f"{d[8:10]}.{d[5:7]}.{d[:4]}", f"{d[8:10]} {VHL_MON[int(d[5:7]) - 1]} {d[:4]}")  # «07 Декабрь 2026, Понедельник, 18:30»
+            ids, ours, prev = [], set(), 0
+            for m in re.finditer(r"idgame=(\d+)", team):  # сначала матчи, где рядом стоит сокращение клуба
+                ids.append(m.group(1))
+                if TEAMS[key].get("abbr", "?") in text_lines(team[prev:m.start()]):
+                    ours.add(m.group(1))
+                prev = m.end()
+            for g in sorted(dict.fromkeys(ids), key=lambda g: g not in ours):
                 r = fetch(f"https://www.vhlru.ru/report/1430/?idgame={g}")
                 head = " ".join(text_lines(r)[:400])
-                if stamp in head and rec["o"].split()[0] in head:
+                if any(x in head for x in stamps) and rec["o"].split()[0] in head:
                     gid = g
                     with LOCK:
                         st[k] = g
@@ -2716,8 +2725,8 @@ def team_next(key, now):
     except Exception:
         return None
     L = text_lines(page)
-    me = TEAMS[key]["name"]
-    for i in range(len(L) - 5):  # «11.12.2026 | пт | 19:00 | Динамо СПб СПб | Торос | Превью»
+    best = None
+    for i in range(len(L) - 5):  # «11.12.2026 | пт | 19:00 | Динамо СПб СПб | Торос | Превью» (новые сверху — берём самый ранний)
         m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", L[i])
         if not m or not re.fullmatch(r"[а-я]{2}", L[i + 1]) or not re.fullmatch(r"\d{1,2}:\d{2}", L[i + 2]):
             continue
@@ -2727,11 +2736,13 @@ def team_next(key, now):
         d = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
         hh, mm = L[i + 2].split(":")
         ko = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(hh), int(mm), tzinfo=MSK).timestamp()
-        if ko < now - 4 * 3600:
+        if ko < now - 4 * 3600 or (best and best["_ko"] <= ko):
             continue
-        return {"d": d, "o": a if team_is(key, h) else h, "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
-                "t": TEAMS[key].get("league", "")}
-    return None
+        best = {"d": d, "o": a if team_is(key, h) else h, "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
+                "t": TEAMS[key].get("league", ""), "_ko": ko}
+    if best:
+        best.pop("_ko")
+    return best
 
 
 _t_next = {}
