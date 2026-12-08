@@ -2288,9 +2288,10 @@ def live_loop():
 TEAMS = {
     "nat": {"name": "Россия", "title": "Сборная России", "gen": "сборной России", "cmd": "/nat", "first": True},
     "toros": {"name": "Торос", "title": "«Торос»", "gen": "«Тороса»", "cmd": "/toros", "tag": "/tag/toros-1591/schedule/",
-              "league": "ВХЛ", "vhl": "https://www.vhlru.ru/teams/15531/", "abbr": "ТРС"},
+              "league": "ВХЛ", "vhl": "https://www.vhlru.ru/teams/15531/", "abbr": "ТРС", "tg": "toros_hockeyclub",
+              "roster": ("TOROS_F", "TOROS_D", "TOROS_G", "TOROS_ZERO")},
     "tolpar": {"name": "Толпар", "title": "«Толпар»", "gen": "«Толпара»", "cmd": "/tolpar", "tag": "/tag/tolpar-3191/schedule/",
-               "league": "МХЛ"},
+               "league": "МХЛ", "tg": "hctolpar", "roster": ("TOLPAR", "TOLPAR_G")},
 }
 TL = {k: {"on": False} for k in TEAMS}
 NATL = TL["nat"]  # /api/public/nat — для приложения версии 1.115.148
@@ -2518,6 +2519,82 @@ def vhl_goals(page):
     return out
 
 
+_farm = {"m": None, "n": {}}
+
+
+def farm_names(key):
+    """Полные имена игроков команды из приложения (TOROS_*, TOLPAR*): по ним узнаём автора в посте канала клуба."""
+    try:
+        m = os.path.getmtime(PAGE)
+        if _farm["m"] != m:
+            with open(PAGE, encoding="utf8") as f:
+                txt = f.read()
+            _farm["n"] = {}
+            for k, t in TEAMS.items():
+                names = []
+                for c in t.get("roster", ()):
+                    row = re.search(r"^const " + c + r"=(\[.*?\]);[ \t]*$", txt, re.M)
+                    if row:
+                        names += [r if isinstance(r, str) else r[0] for r in json.loads(row.group(1))]
+                _farm["n"][k] = list(dict.fromkeys(names))
+            _farm["m"] = m
+        return _farm["n"].get(key, [])
+    except Exception as e:
+        print("состав команды:", e, file=sys.stderr)
+        return []
+
+
+GOAL_POST = re.compile(r"🚨|го+л\b|забива|забил|забрасыва", re.I)
+
+
+def chan_score(text):
+    """Счёт из поста канала: «1️⃣ ✖️ 2️⃣», «2️⃣ ➖ 1️⃣», «3:2» → "1:2" (хозяева:гости, как пишут оба клуба). Последний в тексте."""
+    t = text.replace("\ufe0f", "").replace("\u20e3", "").replace("🔟", "10")
+    m = re.findall(r"(?<![\d’'])(\d{1,2})\s*(?:✖|➖|:|—|-)\s*(\d{1,2})(?!\d)", t)
+    return f"{int(m[-1][0])}:{int(m[-1][1])}" if m else ""
+
+
+def chan_author(text, names):
+    """Игрок команды, названный в посте первым (фамилия в любом регистре, можно с падежным окончанием). Не узнали — ""."""
+    low = text.lower().replace("ё", "е")
+    hits = []
+    for n in names:
+        w = n.lower().replace("ё", "е").split()
+        m = re.search(r"(?<![а-я])" + re.escape(w[-1]) + r"(?:а|у|ым|ом|е)?(?![а-я])", low)
+        if m:
+            hits.append((m.start(), n, w[0]))
+    if not hits:
+        return ""
+    first = min(h[0] for h in hits)
+    c = [h for h in hits if h[0] == first]
+    if len(c) > 1:  # однофамильцы: решает имя
+        c = [h for h in c if re.search(r"(?<![а-я])" + re.escape(h[2]) + r"(?![а-я])", low)]
+    return c[0][1] if len(c) == 1 else ""
+
+
+def chan_goals(key, d, ko, now):
+    """Авторы голов из текстовой трансляции в открытом канале клуба (t.me/s/…): {"h:a": (имя, минута)}. Не открылся — {}."""
+    ch = TEAMS[key].get("tg")
+    if not ch:
+        return {}
+    try:
+        posts = tg_posts(page_cached(f"https://t.me/s/{ch}", 40))
+    except Exception as e:
+        print("канал клуба:", e, file=sys.stderr)
+        return {}
+    day0 = datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=UFA).timestamp()
+    names, out = farm_names(key), {}
+    for p in sorted(posts, key=lambda p: p["id"]):
+        if not (day0 <= p["ts"] < day0 + 86400) or (ko and p["ts"] < ko - 1800) or not GOAL_POST.search(p["text"]):
+            continue
+        sc = chan_score(p["text"])
+        who = chan_author(p["text"], names) if sc else ""
+        if who and sc not in out:  # повтор поста с тем же счётом — первый остаётся
+            mm = re.match(r"\s*(\d{1,2})\s*[’']", p["text"])
+            out[sc] = (who, int(mm.group(1)) if mm else 0)
+    return out
+
+
 VHL_MON = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
 
 
@@ -2620,20 +2697,33 @@ def team_tick(key, now):
     if not st["kick"] and started:
         st["kick"] = True
         if not late:
-            push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off))
-    # авторы голов «Тороса»: «Спорт-Экспресс» их не пишет — берём из протокола ВХЛ
+            push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off),
+                      **({} if key == "nat" else {"reply_markup": kb("Смотреть трансляцию", f"?team={key}#games")}))  # в группы уходит только сборная
+    # авторы голов: «Спорт-Экспресс» в ВХЛ и МХЛ их не пишет — у «Тороса» протокол ВХЛ (с передачами), у обоих — канал клуба
+    for g in se["goals"]:
+        g.setdefault("min", 0)
     if key == "toros" and any(not g["who"] for g in se["goals"]):
         rep = {sc: (t, who, ast) for t, sc, who, ast in vhl_report(key, d, rec, now)}
         for g in se["goals"]:
             r = rep.get(f"{g['h']}:{g['a']}")
             if r and not g["who"]:
                 g["t"], g["who"], g["ast"] = r[0], r[1], r[2]
+                if r[0]:
+                    g["p"] = min(4, (r[0] - 1) // 1200 + 1)
+    if TEAMS[key].get("tg") and any(not g["who"] and g["home"] == rec["home"] for g in se["goals"]):
+        ch = chan_goals(key, d, ko, now)
+        for g in se["goals"]:
+            r = ch.get(f"{g['h']}:{g['a']}")
+            if r and not g["who"] and g["home"] == rec["home"]:
+                g["who"], g["min"] = r
+                if r[1] and not g["t"]:
+                    g["p"] = min(4, (r[1] - 1) // 20 + 1)
     ours = our_surnames()
     feed = []
     for g in se["goals"]:
         mine = g["home"] == rec["home"]
         us, them = (g["h"], g["a"]) if rec["home"] else (g["a"], g["h"])
-        feed.append({"t": g["t"], "p": g["p"], "who": g["who"], "a": g["ast"], "mine": mine, "us": us, "them": them,
+        feed.append({"t": g["t"], "p": g["p"], "min": g["min"], "who": g["who"], "a": g["ast"], "mine": mine, "ru": mine, "us": us, "them": them,
                      "sy": bool(key == "nat" and mine and g["who"] and is_ours(g["who"], ours))})
     for g, f in zip(se["goals"], feed):
         gk = f"{g['h']}:{g['a']}"
@@ -2642,8 +2732,8 @@ def team_tick(key, now):
         if late or st["fin"]:
             st["goals"].append(gk)
             continue
-        if not f["who"] and key == "toros" and now - st["wait"].setdefault(gk, now) < 120:
-            continue  # ждём автора из протокола ВХЛ до 2 минут, потом шлём без него
+        if not f["who"] and (key == "toros" or (TEAMS[key].get("tg") and f["mine"])) and now - st["wait"].setdefault(gk, now) < 180:
+            continue  # ждём автора (протокол ВХЛ, канал клуба) до 3 минут, потом шлём без него
         st["goals"].append(gk)
         if key == "nat":
             head = "🚨 ГОЛ СБОРНОЙ РОССИИ!" if f["mine"] else f"Гол — {rec['o']}"
@@ -2651,7 +2741,7 @@ def team_tick(key, now):
             head = f"🚨 Гол {T['gen']}!" if f["mine"] else f"Гол — {rec['o']}"
         who = f["who"] + (f" ({', '.join(f['a'])})" if f["a"] else "") if f["who"] else ""
         mark = " — игрок «Салавата Юлаева»! 💚" if f["sy"] else ""
-        when = goal_time(f["t"]) if f["t"] else (PERIOD_NAME.get(f["p"]) or "")
+        when = goal_time(f["t"]) if f["t"] else f"{f['min']}-я минута" if f["min"] else (PERIOD_NAME.get(f["p"]) or "")
         push_team(key, f"{head}\n{team_line(key, rec, g['h'], g['a'])}" + (f"\n🏒 {who}{mark}" if who else "") + (f"\n⏱ {when}" if when else ""),
                   silent=not f["mine"])
     us, them = (se["h"], se["a"]) if rec["home"] else (se["a"], se["h"])

@@ -1,23 +1,24 @@
-import os, re, sys, tempfile, urllib.request
-from datetime import datetime, timezone, timedelta
-os.environ.setdefault("ZV_DATA", tempfile.mkdtemp()); os.environ.setdefault("ZV_PAGE", "index.html")
+import os, re, sys, tempfile
+from datetime import datetime
+os.environ.setdefault("ZV_DATA", tempfile.mkdtemp())
+os.environ["ZV_PAGE"] = os.path.abspath("index.html")
 sys.path.insert(0, ".github/server")
 import api
-UFA = timezone(timedelta(hours=5))
-for ch, days in [("hctolpar", ("2026-12-06", "2026-12-05", "2026-12-07")), ("toros_hockeyclub", ("2026-12-07", "2026-12-05", "2026-12-08"))]:
-    posts, before = [], ""
-    for _ in range(12):
-        try:
-            pg = api.fetch(f"https://t.me/s/{ch}" + (f"?before={before}" if before else ""))
-        except Exception as e:
-            print("ERR", ch, e); break
+def history(ch, n=6):
+    pages, before = [], ""
+    for _ in range(n):
+        pg = api.fetch(f"https://t.me/s/{ch}" + (f"?before={before}" if before else ""))
         ps = api.tg_posts(pg)
         if not ps: break
-        posts += ps
-        before = min(p["id"] for p in ps)
-        if min(datetime.fromtimestamp(p["ts"], UFA).strftime("%Y-%m-%d") for p in ps) < min(days): break
-    print("=====", ch, len(posts), "posts")
-    for p in sorted({p["id"]: p for p in posts}.values(), key=lambda p: p["id"]):
-        d = datetime.fromtimestamp(p["ts"], UFA)
-        if d.strftime("%Y-%m-%d") in days:
-            print(d.strftime("%m-%d %H:%M"), p["id"], "ph" if p["photos"] else "  ", p["text"][:230])
+        pages.append(pg); before = min(p["id"] for p in ps)
+    return "".join(pages)
+real = api.page_cached
+for key, d, ko in [("tolpar", "2026-12-06", datetime.fromisoformat("2026-12-06T13:00:00+05:00").timestamp()),
+                   ("toros", "2026-12-07", datetime.fromisoformat("2026-12-07T20:30:00+05:00").timestamp())]:
+    h = history(api.TEAMS[key]["tg"])
+    api.page_cached = lambda url, ttl, h=h: h
+    print(key, d, "имён в составе:", len(api.farm_names(key)))
+    for sc, v in sorted(api.chan_goals(key, d, ko, ko + 4 * 3600).items(), key=lambda x: sum(map(int, x[0].split(":")))):
+        print("  ", sc, v)
+api.page_cached = real
+print("live page now:", len(api.tg_posts(api.fetch("https://t.me/s/hctolpar"))), "posts")
