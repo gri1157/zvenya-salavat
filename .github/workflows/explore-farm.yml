@@ -5,9 +5,10 @@ on:
 jobs:
   x:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/explore/farm.py
-      - uses: actions/upload-artifact@v4
-        with: { name: se, path: /tmp/se_*.html }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - run: node .github/explore/mhl.js
