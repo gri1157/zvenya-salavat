@@ -4,11 +4,11 @@ on:
     inputs:
       date: { description: 'Дата матча ГГГГ-ММ-ДД', required: true }
       opp: { description: 'Соперник', required: true }
-      nat: { description: 'Матч сборной России (а не «Салавата»)', type: boolean, default: false }
+      team: { description: 'Чей матч', type: choice, options: [salavat, nat, toros, tolpar], default: salavat }
 jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/server/probe.py "${{ inputs.date }}" "${{ inputs.opp }}" ${{ inputs.nat && 'nat' || '' }}
+      - run: python3 .github/server/probe.py "${{ inputs.date }}" "${{ inputs.opp }}" ${{ inputs.team != 'salavat' && inputs.team || '' }}
