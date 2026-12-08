@@ -2,7 +2,8 @@
 """Трансляции других команд без сети: python3 .github/server/test_teams.py
 
 Сборная России, «Торос» (ВХЛ) и «Толпар» (МХЛ). Страницы — в вёрстке матч-центра «Спорт-Экспресса» (данные goalsAndPenalties):
-у сборной голы с авторами, у ВХЛ и МХЛ сайт авторов не пишет — для «Тороса» их даёт протокол vhlru.ru.
+у сборной голы с авторами, у ВХЛ и МХЛ сайт авторов не пишет — для «Тороса» их даёт протокол vhlru.ru,
+для обоих клубов — текстовая трансляция в открытом канале клуба (t.me/s/toros_hockeyclub, t.me/s/hctolpar).
 Проверяются сообщения бота, отключение команд (/toros), /api/public/teams и что «Матч онлайн» «Салавата» и игра не задеваются.
 """
 import json
@@ -53,7 +54,17 @@ def se_page(mid, home, away, goals, code, ko, pens=()):
 
 
 S = {"nat": {"goals": [], "code": "not-started", "pens": []}, "toros": {"goals": [], "code": "not-started"},
-     "tolpar": {"goals": [], "code": "not-started"}, "vhl": [], "down": set()}
+     "tolpar": {"goals": [], "code": "not-started"}, "vhl": [], "down": set(), "chan": {"toros_hockeyclub": [], "hctolpar": []}}
+
+
+def chan_page(ch):
+    """Открытая лента канала в вёрстке t.me/s/: посты (минута после начала «Толпара», текст)."""
+    out = ""
+    for i, (mins, text) in enumerate(S["chan"][ch]):
+        ts = datetime.fromtimestamp(KT + mins * 60, api.UFA).isoformat()
+        out += (f'<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message" data-post="{ch}/{100 + i}">'
+                f'<div class="tgme_widget_message_text js-message_text" dir="auto">{text}</div><time datetime="{ts}" class="time">t</time></div></div>')
+    return "<html><body>" + out + "</body></html>"
 TAG_T = ("<table><tr><td>07.12.2026</td><td>Химик</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150000/'>5:2</a></td></tr>"
          "<tr><td>12.12.2026</td><td>Регулярный чемпионат</td><td>СКА-ВМФ</td><td>-</td><td>Торос</td><td><a href='/hockey/L/matchcenter/150001/'>-:-</a></td></tr>"
          "<tr><td>20.12.2026</td><td>Торос</td><td>-</td><td>ЦСК ВВС</td><td><a href='/hockey/L/matchcenter/150002/'>-:-</a></td></tr></table>"
@@ -72,6 +83,8 @@ def vhl_report():
 def fake_fetch(url):
     if any(k in url for k in S["down"]):
         raise OSError("недоступен")
+    if url.startswith("https://t.me/s/"):
+        return chan_page(url.rsplit("/", 1)[1])
     if url == f"{api.SE}/live/hockey/12-12-2026/":
         return "<a href='/hockey/L/matchcenter/139999/'>ВХЛ</a><a href='https://www.sport-express.net/hockey/L/matchcenter/140001/'>Россия - Беларусь</a>"
     if url.endswith("/matchcenter/139999/"):
@@ -102,6 +115,8 @@ def fake_fetch(url):
 
 api.fetch = fake_fetch
 api.our_surnames = lambda: {"Жаровский", "Вязовой", "Цулыгин"}
+api.farm_names = lambda key: {"toros": ["Дмитрий Сидляров", "Олег Седанцов", "Павел Волокитин", "Николай Хворов"],
+                              "tolpar": ["Александр Ранерт", "Ярослав Ахметов", "Михаил Шебякин", "Артемий Ласкавый"]}.get(key, [])
 kbs = []
 api.tg = lambda method, **kw: (msgs.append((kw["chat_id"], kw["text"])) if "text" in kw else None) or kbs.append(kw.get("reply_markup")) or {"ok": True, "result": {"message_id": 1}}
 api.calendar = lambda: {}
@@ -112,6 +127,7 @@ api._cache["subs"] = {"1": {"on": True, "goals": True}, "2": {"on": True, "goals
 
 def tick(key, at):
     del msgs[:]
+    [api._t_page.pop(u) for u in list(api._t_page) if u.startswith("https://t.me/")]  # лента канала кэшируется на 40 с
     api.team_tick(key, at)
     return [t for c, t in msgs if c == 1]
 
@@ -168,7 +184,8 @@ S["down"].add("vhlru.ru")
 expect("Торос: период гола — по времени из протокола", [g["p"] for g in api.TL["toros"]["goals"]], [1, 2])
 expect("Торос: для приложения 1.115.148 — поле ru", [g["ru"] for g in api.TL["toros"]["goals"]], [False, True])
 expect("Торос: протокол не открылся — гол ждёт автора", tick("toros", KT + 1500), [])
-expect("Торос: через 2 минуты уходит без автора", tick("toros", KT + 1630), ["🚨 Гол «Тороса»!\nСКА-ВМФ 1:2 Торос\n⏱ 2-й период"])
+expect("Торос: ещё ждём (2 минуты)", tick("toros", KT + 1630), [])
+expect("Торос: через 3 минуты уходит без автора", tick("toros", KT + 1690), ["🚨 Гол «Тороса»!\nСКА-ВМФ 1:2 Торос\n⏱ 2-й период"])
 S["toros"]["code"] = "finished"
 expect("Торос: итог", tick("toros", KT + 9000), ["🏁 «Торос»: победа!\nСКА-ВМФ 1:2 Торос"])
 expect("Торос: в приложении счёт «наши : соперник»", (api.TL["toros"]["us"], api.TL["toros"]["them"], api.TL["toros"]["fin"], api.TL["toros"]["home"]), (2, 1, True, False))
@@ -178,8 +195,20 @@ api._cache["tids"].pop(f"tolpar|{D}", None)
 expect("Толпар: время 00:00 — ждём весь день, без ошибки", (tick("tolpar", KT), api.TL["tolpar"].get("kickoff")), ([], 0))
 S["tolpar"]["code"] = "2st-period"
 S["tolpar"]["goals"] = [(1, 0, "", False, [])]
-expect("Толпар: начался — начало и гол сразу, без автора", tick("tolpar", KT + 600),
-       ["🏒 «Толпар»: матч начался!\nМХК Молот — Толпар\nНе присылать про «Толпара»: /tolpar", "🚨 Гол «Толпара»!\nМХК Молот 0:1 Толпар\n⏱ 1-й период"])
+expect("Толпар: начался — начало сразу, гол ждёт автора из канала", tick("tolpar", KT + 600),
+       ["🏒 «Толпар»: матч начался!\nМХК Молот — Толпар\nНе присылать про «Толпара»: /tolpar"])
+S["chan"]["hctolpar"] = [(-40, "Сегодня играем с «Молотом» 🏒 Ранерт в первом звене"),
+                         (9, "8’ АЛЕКСАНДР РАНЕРТ ДОБИВАЕТ И ЗАБИВАЕТ 🚨 0️⃣ ✖️ 1️⃣ Открываем счёт! 🎠 Пацаны с Зорге")]
+expect("Толпар: канал клуба написал — гол с автором и минутой", tick("tolpar", KT + 660),
+       ["🚨 Гол «Толпара»!\nМХК Молот 0:1 Толпар\n🏒 Александр Ранерт\n⏱ 8-я минута"])
+S["tolpar"]["goals"] += [(1, 0, "", True, [])]
+S["chan"]["hctolpar"] += [(12, "11’ Молот сравнивает 1️⃣ ✖️ 1️⃣"), (13, "8’ АЛЕКСАНДР РАНЕРТ ДОБИВАЕТ И ЗАБИВАЕТ 🚨 0️⃣ ✖️ 1️⃣")]
+expect("Толпар: гол соперника автора не ждёт", tick("tolpar", KT + 780), ["Гол — МХК Молот\nМХК Молот 1:1 Толпар\n⏱ 1-й период"])
+S["tolpar"]["goals"] += [(2, 0, "", False, [])]
+expect("Толпар: в канале пока нет — ждём", tick("tolpar", KT + 1900), [])
+expect("Толпар: через 3 минуты — без автора", tick("tolpar", KT + 2090), ["🚨 Гол «Толпара»!\nМХК Молот 1:2 Толпар\n⏱ 2-й период"])
+t = api.TL["tolpar"]
+expect("Толпар: лента для приложения — автор и минута", [(g["who"], g["min"], g["p"]) for g in t["goals"]], [("Александр Ранерт", 8, 1), ("", 0, 1), ("", 0, 2)])
 
 # ---------- расписание и /api/public/teams
 nx = api.team_next("toros", KT - 86400)
@@ -200,11 +229,26 @@ expect("протокол ВХЛ: время, счёт, автор, переда�
        api.vhl_goals("<td>25:53</td><td>0:1</td><td>рав.</td><td>34.Тагиров Кирилл(2)</td><td>27.Давыдов Денис А.(2)</td><td>17:57</td><td>71. Смолёв Иван</td>"),
        [(1553, "0:1", "Кирилл Тагиров", ["Денис Давыдов"])])
 
+# ---------- посты каналов клубов (настоящие тексты 06.12 и 07.12)
+expect("счёт из поста: цифры-эмодзи и «✖️»", api.chan_score("13’ АЛЕКСАНДР РАНЕРТ ДОБИВАЕТ И ЗАБИВАЕТ 🚨 1️⃣ ✖️ 2️⃣ Отыгрываем одну шайбу!"), "1:2")
+expect("счёт из поста: «➖» и минута не путается со счётом", api.chan_score("12’ ГОООЛ 🚨 Отыгрываем первую! Волокитин! 🏒 2️⃣ ➖ 1️⃣ 🏒"), "2:1")
+expect("счёт из поста: 10 голов", api.chan_score("58’ гол 🚨 1️⃣0️⃣ ✖️ 2️⃣"), "10:2")
+expect("счёт: в посте без счёта — пусто", api.chan_score("Замена вратаря! Поваров 🔁 Васильев"), "")
+TP = ["Александр Ранерт", "Ярослав Ахметов", "Артемий Ласкавый", "Михаил Дегтярёв", "Михаил Шебякин"]
+expect("автор: имя прописными", api.chan_author("34’ МИХАИЛ ШЕБЯКИН ЗАЕЗЖАЕТ НА ПЯТАК И КЛАДЁТ ШАЙБУ ПОД ПЕРЕКЛАДИНУ 🚨 3️⃣ ✖️ 3️⃣", TP), "Михаил Шебякин")
+expect("автор: только фамилия", api.chan_author("12’ ГОООЛ 🚨 Отыгрываем первую! Волокитин! 🏒 2️⃣ ➖ 1️⃣", ["Павел Волокитин", "Николай Хворов"]), "Павел Волокитин")
+expect("автор: первый названный (дальше — передача)", api.chan_author("30’ Ярослав Ахметов добивает шайбу после броска Ласкавого 🚨", TP), "Ярослав Ахметов")
+expect("автор: чужой игрок — пусто", api.chan_author("6’ Москвичи открывают счёт матча 0️⃣ ✖️ 1️⃣", TP), "")
+expect("автор: однофамильцы без имени — пусто", api.chan_author("Гол! Иванов 🚨 1:0", ["Пётр Иванов", "Олег Иванов"]), "")
+expect("автор: однофамильцы, решает имя", api.chan_author("Гол! Олег Иванов 🚨 1:0", ["Пётр Иванов", "Олег Иванов"]), "Олег Иванов")
+
 # ---------- расписание сборной из настоящего index.html
 import importlib  # noqa: E402
 real = importlib.reload(api)
 real.PAGE = os.path.join(HERE, "..", "..", "index.html")
 g = real.nat_calendar()
+fn = real.farm_names("tolpar"), real.farm_names("toros")
+expect("составы «Толпара» и «Тороса» читаются из index.html", (len(fn[0]) > 20, "Александр Ранерт" in fn[0], len(fn[1]) > 20, "Дмитрий Сидляров" in fn[1]), (True,) * 4)
 expect("расписание сборной читается из index.html", bool(g) and all(len(d) == 10 and v["o"] and v["kickoff"] for d, v in g.items()), True)
 
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
