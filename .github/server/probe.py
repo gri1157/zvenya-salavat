@@ -6,6 +6,17 @@ sys.path.insert(0, os.path.dirname(__file__))
 import api
 
 d, opp = sys.argv[1], sys.argv[2]
+if len(sys.argv) > 3 and sys.argv[3] == "nat":  # матч сборной: ищем в дневном списке «Спорт-Экспресса»
+    mid, home = api.nat_match_id(d, opp)
+    print("Сборная: SE id:", mid, "Россия дома:", home)
+    if mid:
+        page = api.fetch(f"{api.SE}/hockey/L/matchcenter/{mid}/")
+        r = api.parse_se(page)
+        print("период:", r["period"], "голов:", len(r["goals"]), "удалений:", len(r["pens"]))
+        for g in r["goals"]:
+            print("  ", g)
+        print("состояние:", api.se_state(page, mid))
+    sys.exit(0 if mid else 1)
 try:
     mid = api.se_match_id(d, opp)
     print("SE id:", mid)

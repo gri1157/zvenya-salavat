@@ -330,6 +330,29 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .lf-empty{margin:10px 0 0;color:var(--muted);font-size:13px}
 .lf-note{margin:10px 0 0;color:var(--muted);font-size:12px}
 @media (prefers-reduced-motion:reduce){.livebar .lv-dot,.livefeed .lv-dot{animation:none}}
+/* сборная: трансляция в перерыв КХЛ (Lite, без очков) */
+.natbar,.natfeed{--nat:#2f5ea8;--nat-soft:rgba(47,94,168,.08)}
+:root[data-theme="dark"] .natbar,:root[data-theme="dark"] .natfeed,:root[data-zt="dark"] .natbar,:root[data-zt="dark"] .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-zt="light"]) .natbar,:root:not([data-theme="light"]):not([data-zt="light"]) .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}}
+.natfeed .lf-pt td:nth-child(2){font-weight:400}.natfeed .lf-pt td:last-child{font-weight:800}
+.natbar{margin:10px 0 14px;padding:12px 14px;border-radius:18px;background:var(--surface);border:2px solid var(--nat);box-shadow:var(--glass-sh)}
+.natfeed{margin:0 0 14px;padding:14px;border-radius:18px;background:var(--surface);border:2px solid var(--nat);box-shadow:var(--glass-sh)}
+.nat-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--nat)}
+.nat-top .lv-dot{width:8px;height:8px;border-radius:50%;background:var(--red);flex:none;animation:lvPulse 1.4s ease-in-out infinite}
+.nat-top .lv-per{margin-left:auto;color:var(--ink);text-transform:none;letter-spacing:0;font-weight:700}
+.nat-title{margin:6px 0 2px;font-size:16px;font-weight:800;color:var(--ink)}
+.nat-sub{font-size:13px;color:var(--muted)}
+.natbar .lv-score,.natfeed .lv-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin:8px 0 4px}
+.natbar .lv-team,.natfeed .lv-team{font-size:14px;font-weight:700;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.natbar .lv-team:last-child,.natfeed .lv-team:last-child{text-align:right}
+.natbar .lv-num,.natfeed .lv-num{font-family:var(--display);font-size:30px;font-weight:800;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.nat-free{margin:10px 0 0;padding:10px 12px;border-radius:14px;border:1px dashed var(--nat);background:var(--nat-soft);font-size:13px;line-height:1.45;color:var(--ink)}
+.nat-sy{margin:10px 0 0;padding:10px 12px;border-radius:14px;background:var(--sy-soft);font-size:13px;color:var(--ink)}
+.nat-sy b{color:var(--accent)}
+.lf-ev .sy{color:var(--accent);font-weight:800}
+.natbar .lv-more{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:var(--nat);text-decoration:none}
+@media (prefers-reduced-motion:reduce){.nat-top .lv-dot{animation:none}}
+
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;max-width:calc(100% - 32px)}
 .copybox{width:100%;min-height:160px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--sunk);color:var(--ink)}
 .code{font-family:var(--display);font-size:22px;letter-spacing:.08em;user-select:all}
@@ -756,6 +779,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
     <p class="beta-note pro-only"><span class="beta">beta</span> Pro — расширенная версия в доработке: разделы и расчёты ещё улучшаются. Заметил ошибку — напиши.</p>
   </header>
   <div class="livebar" id="zvLive" role="status" aria-live="polite" hidden></div>
+  <div class="natbar" id="zvNat" role="status" aria-live="polite" hidden></div>
 
   <nav aria-label="Разделы">
     <a href="#game" class="lite-only nav-game"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg><span class="nl">Моя игра</span><span class="ns">Игра</span></a>
@@ -869,6 +893,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
   <!-- ПЛАН НА МАТЧ -->
   <section class="view" id="v-games" aria-label="Матч" hidden>
+    <div class="natfeed" id="zvNatFeed" role="log" aria-live="polite" hidden></div>
     <div class="livefeed" id="zvFeedGames" role="log" aria-live="polite" hidden></div>
     <div id="gamesBody" class="view"></div>
   </section>
@@ -1152,7 +1177,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.147";
+const APP_VERSION="1.115.148";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1283,6 +1308,8 @@ const SOS={"2026-11-10":{"r":[[0,"Тянулин Артур","Вязовой С�
 const MSI={"2026-09-05":[5331,"Ледовый дворец",null],"2026-09-07":[12011,"Арена G-Drive","Birin V., Сидоренко М."],"2026-09-09":[10035,"Барыс Арена","Morozov S., Svetilov A."],"2026-09-16":[8522,"Уфа-Арена","Soin A., Yudakov S."],"2026-09-18":[7632,"Уфа-Арена","Mochalov V., Romasko E."],"2026-09-20":[7269,"Уфа-Арена","Romasko E., Fateyev I."],"2026-09-23":[7522,"Уфа-Арена","Akuzovsky N., Сидоренко М."],"2026-09-26":[9137,"ВТБ Арена","Morozov S., Naumov D."],"2026-09-28":[12350,"VOLGA Arena","Gashilov V., Naumov D."],"2026-09-30":[5991,"Большой","Morozov S., Shalagin N."],"2026-10-02":[8522,"Уфа-Арена","Lavrentyev A., Shuvalov V."],"2026-10-05":[9058,"ЦСКА Арена","Lazarev G., Shalagin N."],"2026-10-14":[7975,"Уфа-Арена","Gamalei E., Spirin V."],"2026-10-17":[7100,"Платинум Арена","Spirin V., Shalagin N."],"2026-10-19":[3555,"Фетисов-Арена","Ovchinnikov P., Mochalov V."],"2026-10-21":[7343,"Арена Металлург","Белов А., Gofman A."],"2026-10-25":[8522,"Уфа-Арена","Belyayev S., Morozov S."],"2026-10-27":[8518,"Уфа-Арена","Дударов А., Kochetov E."],"2026-11-01":[8728,"SKA Arena","Birin V., Svetilov A."],"2026-11-04":[7588,"Уфа-Арена","Красотин Н., Oskirko Y."],"2026-11-06":[7643,"Уфа-Арена","Lavrentyev A., Oskirko Y."],"2026-11-10":[3953,"Нефтехимик","Gofman A., Дударов А."],"2026-11-12":[7952,"Уфа-Арена","Birin V., Yudakov S."],"2026-11-16":[6743,"Уфа-Арена","Belyayev D., Красотин Н."],"2026-11-18":[7012,"Уфа-Арена","Mochalov V., Ovchinnikov P."],"2026-11-24":[6783,"Уфа-Арена","Svetilov A., Fateyev I."],"2026-11-26":[8464,"Уфа-Арена","Kochetov E., Fateyev I."],"2026-11-29":[11987,"SKA Arena","Spirin V., Shalagin N."],"2026-12-01":[8565,"Татнефть-Арена","Белов А., Naumov D."],"2026-12-04":[6934,"Уфа-Арена","Akuzovsky N., Дударов А."],"2026-12-06":[8022,"Уфа-Арена","Akuzovsky N., Morozov S."]};
 // календарь (РИА Новости, Sports.ru; время московское): [дата, время, соперник, дома 1 / в гостях 0]
 const CAL=[["2026-11-06","17:00","Автомобилист",1],["2026-11-10","19:30","Нефтехимик",0],["2026-11-12","17:00","Ак Барс",1],["2026-11-16","17:00","Адмирал",1],["2026-11-18","17:00","Барыс",1],["2026-11-24","17:00","Нефтехимик",1],["2026-11-26","17:00","Динамо Мн",1],["2026-11-29","14:00","СКА",0],["2026-12-01","19:00","Ак Барс",0],["2026-12-04","17:00","Амур",1],["2026-12-06","14:30","Северсталь",1],["2026-12-16","19:00","Ак Барс",0],["2026-12-19","14:30","Адмирал",1],["2026-12-21","19:10","Динамо Мн",0],["2026-12-23","19:00","Нефтехимик",0],["2026-12-26","14:30","Автомобилист",1],["2026-12-28","17:00","Металлург Мг",1],["2027-01-04","14:00","Нефтехимик",0],["2027-01-06","14:00","Трактор",0],["2027-01-08","14:00","Авангард",0],["2027-01-11","17:00","Авангард",1],["2027-01-13","17:00","Локомотив",1],["2027-01-15","17:00","Трактор",1],["2027-01-19","17:00","Трактор",0],["2027-01-21","19:30","Спартак",0],["2027-01-23","17:00","Локомотив",0],["2027-01-26","17:00","Шанхай Дрэгонс",1],["2027-01-29","18:00","Лада",0],["2027-01-31","15:00","Автомобилист",0],["2027-02-03","17:00","СКА",1],["2027-02-09","19:00","Ак Барс",0],["2027-02-11","17:00","Автомобилист",0],["2027-02-13","14:30","ЦСКА",1],["2027-02-15","17:00","Амур",1],["2027-02-18","17:00","Сочи",1],["2027-02-20","17:00","Динамо М",1],["2027-02-23","17:00","Сочи",0],["2027-02-25","17:30","Барыс",0],["2027-03-01","17:00","Торпедо НН",1],["2027-03-06","10:00","Адмирал",0],["2027-03-08","10:00","Амур",0],["2027-03-10","15:30","Сибирь",0],["2027-03-15","17:00","Авангард",1],["2027-03-17","17:00","Барыс",1],["2027-03-20","14:30","Трактор",1]];
+// сборная России в перерыв КХЛ: [дата, начало по Москве, соперник, турнир] — только трансляция, без прогнозов и очков
+const NAT=[["2026-12-12","15:30","Беларусь","Кубок Первого канала"],["2026-12-13","15:30","Казахстан","Кубок Первого канала"]];
 // города: [город, широта, долгота, часовой пояс UTC+]
 const CITY={"Салават Юлаев":["Уфа",54.735,55.958,5],"Автомобилист":["Екатеринбург",56.838,60.605,5],"Нефтехимик":["Нижнекамск",55.636,51.821,3],"Ак Барс":["Казань",55.796,49.106,3],"Адмирал":["Владивосток",43.115,131.886,10],"Барыс":["Астана",51.169,71.449,5],"Динамо Мн":["Минск",53.904,27.562,3],"СКА":["Санкт-Петербург",59.939,30.316,3],"Амур":["Хабаровск",48.48,135.072,10],"Северсталь":["Череповец",59.127,37.903,3],"Металлург Мг":["Магнитогорск",53.407,58.98,5],"Трактор":["Челябинск",55.16,61.403,5],"Авангард":["Омск",54.989,73.369,6],"Локомотив":["Ярославль",57.626,39.894,3],"Спартак":["Москва",55.756,37.617,3],"ЦСКА":["Москва",55.756,37.617,3],"Динамо М":["Москва",55.756,37.617,3],"Шанхай Дрэгонс":["Шанхай",31.23,121.474,8],"Лада":["Тольятти",53.508,49.419,4],"Торпедо НН":["Нижний Новгород",56.327,44.006,3],"Сочи":["Сочи",43.585,39.723,3],"Сибирь":["Новосибирск",55.03,82.92,7]};
 // ориентир возвращения: с какой даты игрок может играть (null, если срок не назван)
@@ -3578,6 +3605,71 @@ function liveTick(){clearTimeout(LIVE_T);if(document.hidden){LIVE_T=setTimeout(l
    .finally(()=>{LIVE_T=setTimeout(liveTick,LIVE&&LIVE.on&&!LIVE.fin?20000:120000)})}
 if(TG){setTimeout(liveTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)liveTick()})}
 if(location.protocol.startsWith("http")){setTimeout(lineupTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)lineupTick()})}
+/* сборная: плашка над вкладками и трансляция во вкладке «Матч» (только Lite). Сервер отдаёт /api/public/nat,
+   расписание — NAT. Прогнозов, очков и статистики игроков здесь нет: это только просмотр. */
+var NATL=null,NAT_T=null;
+const natKick=n=>new Date(`${n[0]}T${n[1]}:00+03:00`).getTime()/1000;
+/* ближайший матч сборной для показа: за сутки до начала и до 36 часов после */
+function natNow(){const t=Date.now()/1000;
+  const l=NATL&&NATL.on?NATL:null;if(l)return {d:l.d,o:l.o,t:l.t,kick:l.kickoff,l};
+  const n=NAT.map(x=>({d:x[0],o:x[2],t:x[3]||"",kick:natKick(x)})).filter(x=>t>x.kick-86400&&t<x.kick+36*3600).sort((a,b)=>a.kick-b.kick)[0];
+  return n||null}
+const natTime=k=>new Date(k*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"});
+const natDay=k=>{const d=new Date(k*1000).toLocaleDateString("sv-SE",{timeZone:"Asia/Yekaterinburg"});const en=LANG==="en";
+  return d===todayISO?(en?"Today":"Сегодня"):new Date(k*1000).toLocaleDateString(en?"en-GB":"ru-RU",{day:"numeric",month:"long",timeZone:"Asia/Yekaterinburg"})};
+function natPer(l){const en=LANG==="en";if(l.fin){const x=l.x==="Б"?(en?" (SO)":" (Б)"):l.x==="ОТ"?(en?" (OT)":" (ОТ)"):"";
+    return (l.ru>l.them?(en?"Russia won":"Победа России"):l.ru<l.them?(en?"Russia lost":"Поражение России"):(en?"Final":"Матч окончен"))+x}
+  return l.period===5?(en?"Shootout":"Буллиты"):l.period===4?(en?"Overtime":"Овертайм"):l.period>0?(en?"Period "+l.period:l.period+"-й период"):(en?"Starting":"Матч начинается")}
+function natScore(n,l){const en=LANG==="en",ru=en?"Russia":"Россия",o=lvName(n.o);
+  return `<div class="lv-score"><span class="lv-team">${esc(ru)}</span><span class="lv-num">${l?`${+l.ru||0}:${+l.them||0}`:"—:—"}</span><span class="lv-team">${esc(o)}</span></div>`}
+function natHead(n){const en=LANG==="en",l=n.l,live=l&&(l.period>0||l.goals&&l.goals.length)&&!l.fin;
+  const lab=l&&l.fin?(en?"National team · final":"Сборная · итог"):live?(en?"National team · live":"Сборная · матч идёт"):(en?"National team · KHL break":"Сборная · перерыв в КХЛ");
+  return `<div class="nat-top">${live?'<span class="lv-dot"></span>':""}<span>${lab}</span>${l&&(live||l.fin)?`<span class="lv-per">${esc(natPer(l))}</span>`:""}</div>`}
+const natSy=l=>[...new Set((l&&l.goals||[]).filter(g=>g.sy).map(g=>g.who))];
+const NAT_EN={"Кубок Первого канала":"Channel One Cup"};
+function natWhen(n){const en=LANG==="en";return `${natDay(n.kick)}, ${natTime(n.kick)} ${en?"Ufa time":"по Уфе"}${n.t?" · "+esc(en?NAT_EN[n.t]||trLat(n.t):n.t):""}`}
+const NATFREE=()=>LANG==="en"?"This is a national team game: no predictions, no points in My game.":"Это матч сборной: прогнозы не принимаются, очки в «Моей игре» не начисляются.";
+function natFeed(n){const l=n.l,en=LANG==="en",ev=[];
+  if(!l||!(l.period>0||l.fin||(l.goals||[]).length)){
+    return natHead(n)+natScore(n,null)+`<p class="nat-sub">${natWhen(n)}</p>`
+      +`<p class="nat-sy">${en?"Salavat players will be highlighted in green in the live feed.":"Игроков «Салавата» подсветим зелёным в ленте событий."}</p>`
+      +`<p class="nat-free">${NATFREE()}</p>`+(l&&l.wait&&Date.now()/1000>n.kick?`<p class="lf-note">${en?"Waiting for the match page…":"Ждём страницу матча у источника…"}</p>`:"")}
+  for(const g of l.goals||[]){const so=g.t>=3900,sc=`${g.us}:${g.them}`;
+    const head=g.ru?(en?"Russia goal":"Гол России"):g.ru===false?(en?"Goal — ":"Гол — ")+lvName(n.o):(en?"Goal":"Гол");
+    ev.push({t:so?3901:g.t,ic:so?"🎯":"🏒",b:so?head:`${head} ${sc}`,s:lvName(g.who),sy:g.sy,ours:g.ru})}
+  for(const p of l.pens||[])ev.push({t:p.t,ic:"⛔",b:en?"Penalty":"Удаление",s:lvName(p.who)+(p.why&&!en?" — "+p.why:""),sy:p.sy});
+  for(let p=1;p<=Math.min(l.period||0,5);p++)ev.push({t:p===5?3899.5:(p-1)*1200-.5,per:1,ic:"▶️",b:p===5?(en?"Shootout":"Серия буллитов"):p===4?(en?"Overtime":"Овертайм"):p===1?(en?"Game on":"Матч начался"):(en?"Period "+p:p+"-й период")});
+  ev.sort((a,b)=>b.t-a.t);
+  const rows=ev.map(e=>`<li class="lf-ev${e.per?" per":""}"><span class="lf-t">${e.per?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span${e.sy?' class="sy"':""}>${esc(e.s)}${e.sy?(en?" (Salavat)":" (СЮ)"):""}</span>`:""}</div></li>`).join("");
+  const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${esc(natPer(l))}</b></div></li>`:"";
+  const per=[1,2,3].map(p=>{const gs=(l.goals||[]).filter(g=>g.t>(p-1)*1200&&g.t<=p*1200);return [gs.filter(g=>g.ru).length,gs.filter(g=>g.ru===false).length]});
+  const ot=(l.goals||[]).filter(g=>g.t>3600&&g.t<3900);
+  const ptab=l.period>0?`<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th>${ot.length?`<th scope="col">${en?"OT":"ОТ"}</th>`:""}<th scope="col">${en?"Total":"Итог"}</th></tr></thead><tbody>`
+    +`<tr><td>${en?"RUS":"Рос"}</td>${per.map(x=>`<td>${x[0]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>g.ru).length}</td>`:""}<td>${+l.ru||0}</td></tr>`
+    +`<tr><td>${esc(en?lvName(n.o).slice(0,3).toUpperCase():n.o.slice(0,3))}</td>${per.map(x=>`<td>${x[1]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>g.ru===false).length}</td>`:""}<td>${+l.them||0}</td></tr></tbody></table></div>`:"";
+  const sy=natSy(l);
+  const upd=l.ts?natTime(l.ts):"";
+  return natHead(n)+natScore(n,l)+`<p class="nat-sub">${natWhen(n)}</p>`+ptab
+    +(sy.length?`<p class="nat-sy">${en?"Salavat players scored":"Голы игроков «Салавата»"}: <b>${esc(sy.map(lvName).join(", "))}</b></p>`:"")
+    +(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
+    +`<p class="nat-free">${NATFREE()}</p>`
+    +`<p class="lf-note">${l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
+function renderNat(){const bar=document.getElementById("zvNat"),fd=document.getElementById("zvNatFeed");if(!bar||!fd)return;
+  const n=UI==="lite"?natNow():null,v=curView();
+  if(n&&v==="games"){fd.innerHTML=natFeed(n);fd.className="natfeed"+(n.l&&n.l.fin?" fin":"");fd.hidden=false}else fd.hidden=true;
+  if(!n||v==="games"){bar.hidden=true;return}
+  const l=n.l,on=l&&(l.period>0||l.fin||(l.goals||[]).length),en=LANG==="en",sy=natSy(l);
+  bar.innerHTML=natHead(n)+(on?natScore(n,l):`<div class="nat-title">${en?"Russia":"Россия"} — ${esc(lvName(n.o))}</div><div class="nat-sub">${natWhen(n)}</div>`)
+    +(sy.length?`<div class="nat-sub">💚 ${esc(sy.map(lvName).join(", "))}</div>`:"")
+    +`<a class="lv-more" href="#games">${on?(en?"Full live feed →":"Вся трансляция →"):(en?"Details · no points →":"Подробнее · без очков →")}</a>`;
+  bar.hidden=false}
+addEventListener("hashchange",()=>setTimeout(renderNat,0));
+document.addEventListener("click",e=>{if(e.target.closest("[data-uiset],[data-lang]"))setTimeout(renderNat,0)});
+function natTick(){clearTimeout(NAT_T);const t=Date.now()/1000,near=NAT.some(x=>Math.abs(t-natKick(x))<36*3600);
+  if(!near||document.hidden||!location.protocol.startsWith("http")){renderNat();NAT_T=setTimeout(natTick,near?60000:600000);return}
+  fetch("/api/public/nat",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object")NATL=j}).catch(()=>{})
+   .finally(()=>{renderNat();NAT_T=setTimeout(natTick,NATL&&NATL.on&&!NATL.fin&&t>(NATL.kickoff||0)-600?20000:60000)})}
+setTimeout(natTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)natTick()});
 var TGSUB=null,TGGOALS=null,TGMVP=null;
 if(TG)setTimeout(()=>fetch("/api/public/mvp").then(r=>r.json()).then(j=>{if(j&&j.total){TGMVP=j;if(curView()==="game")renderGame()}}).catch(()=>{}),0);
 if(TG)setTimeout(()=>tgApi("GET","/me").then(j=>{TGSUB=!!j.sub;TGGOALS=!!j.goals;proSet(j);if(curView()==="game")renderGame()}).catch(()=>{}),0);
@@ -4420,7 +4512,7 @@ function gShare(){const nx=gameNext();const pk=nx&&GMINE&&GMINE.picks&&GMINE.pic
   tgShare(`🏒 Мой прогноз на матч: ${sc}${top?`\nПервое звено: ${top}`:""}${pk.g?`\nВ воротах: ${SUR(pk.g)}`:""}${pk.a?`\nМой игрок: ${SUR(pk.a)}`:""}${pk.fg?`\nПервый гол: ${pk.fg==="S"?"Салават":nx.o}`:""}${pk.ot?`\nОвертайм: ${pk.ot==="y"?"да":"нет"}`:""}\nА ты как думаешь? Сделай свой прогноз в «Звеньях Салавата» 👇`,tgLink("game"))}
 if(TG){setTimeout(()=>{const sp=(TG.initDataUnsafe||{}).start_param||"";if(!/^L[a-z0-9]{6}$/.test(sp))leaguesLoad();
   if(/^L[a-z0-9]{6}$/.test(sp))tgApi("POST","/league/join",{id:sp.slice(1)}).then(j=>{GLEAGUES=j.leagues||GLEAGUES;GLEAGUE=sp.slice(1);const l=GLEAGUES.find(x=>x.id===GLEAGUE);toast(l?`Ты в лиге «${l.name}»`:"Ты в лиге");hap("success");location.hash="#game";leaguesLoad()}).catch(err=>{toast(err.message||"Лига не найдена");leaguesLoad()});
-  else if(sp==="game")location.hash="#game";else if(sp==="razbor")location.hash="#razbor"},300)}
+  else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor"},300)}
 
 /* ===== подсказка прокрутки вбок у таблиц и панели ===== */
 (function(){const mark=el=>{const more=el.scrollWidth-el.clientWidth;el.classList.toggle("more-r",more-el.scrollLeft>6);el.classList.toggle("more-l",el.scrollLeft>6)};
