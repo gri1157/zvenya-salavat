@@ -8,4 +8,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/explore/chan.py
+      - run: python3 .github/explore/sched.py
+      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - run: node .github/explore/stand.js
