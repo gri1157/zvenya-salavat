@@ -51,6 +51,51 @@ async function table(p, url, club) {
   throw new Error(`${url}: ${String(last).slice(0, 200)}`);
 }
 
+// Турнирные таблицы: ВХЛ — общая, МХЛ — дивизион «Толпара». Строка «1 | Омские Крылья | 30 | 19 | 2 | 2 | 1 | 2 | 4 | 75-43 | 49»
+// (в МХЛ ещё пустая ячейка с эмблемой). Сверка: игры = В+ВО+ВБ+ПБ+ПО+П, очки = 2·(В+ВО+ВБ)+ПБ+ПО.
+const ST_COLS = ['И', 'В', 'ВО', 'ВБ', 'ПБ', 'ПО', 'П', 'Ш', 'О'];
+const cap = s => s.toLowerCase().replace(/(^|«)(\S)/g, (m, a, b) => a + b.toUpperCase());
+function stRows(t, club) {
+  const cells = t.rows.map(r => r.filter(c => c !== ''));
+  const h = cells.findIndex(r => ST_COLS.every((k, i) => r[r.length - 9 + i] === k));
+  if (h < 0) return null;
+  const rows = cells.slice(h + 1).filter(r => r.length === 11 && /^\d+$/.test(r[0])).map(r => [+r[0], r[1], ...r.slice(2, 9).map(Number), r[9], +r[10]]);
+  if (rows.length < 5 || !rows.some(r => r[1] === club)) return null;
+  for (const r of rows) {
+    const [, nm, gp, w, ow, sw, sl, ol, l, , pts] = r;
+    if ([gp, w, ow, sw, sl, ol, l, pts].some(x => !Number.isInteger(x)) || gp !== w + ow + sw + sl + ol + l || pts !== 2 * (w + ow + sw) + sl + ol || !/^\d+-\d+$/.test(r[9]))
+      throw new Error(`таблица не сходится: ${nm} ${r.join(' ')}`);
+  }
+  rows.forEach((r, i) => { if (r[0] !== i + 1) throw new Error(`места не по порядку: ${r[1]} на ${i + 1}-й строке`) });
+  return rows.map(r => [r[0], r[1], r[2], r[10], r[9]]);   // место, клуб, игры, очки, шайбы
+}
+async function standings(p, url, club) {
+  let last;
+  for (let t = 0; t < 3; t++) {
+    try {
+      await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await p.waitForSelector('table', { state: 'attached', timeout: 30000 });
+      await p.waitForTimeout(2500);
+      const T = await p.evaluate(() => {
+        const heads = [...document.querySelectorAll('body *')].filter(e => !e.children.length && /^(Конференция|Дивизион)\s/i.test(e.textContent.trim()) && e.textContent.trim().length < 40);
+        return [...document.querySelectorAll('table')].map(t => ({
+          before: heads.filter(h => h.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING).map(h => h.textContent.trim().replace(/\s+/g, ' ')),
+          rows: [...t.rows].map(r => [...r.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim()))
+        }));
+      });
+      for (const tb of T) {
+        const rows = stRows(tb, club);
+        if (!rows) continue;
+        const conf = [...tb.before].reverse().find(x => /^Конференция/i.test(x)), div = [...tb.before].reverse().find(x => /^Дивизион/i.test(x));
+        const m = conf && conf.match(/«([^»]+)»/), dv = div && div.split(' ').slice(1).join(' ');
+        return { rows, g: [m ? cap(m[1]) : '', dv ? `дивизион «${cap(dv)}»` : ''].filter(Boolean).join(', ') };
+      }
+      throw new Error(`нет таблицы с клубом ${club}`);
+    } catch (e) { last = e; if (/не сходится|не по порядку/.test(String(e))) break; await p.waitForTimeout(3000) }
+  }
+  throw new Error(`${url}: ${String(last).slice(0, 200)}`);
+}
+
 const n = v => { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? 0 : x };
 const mm = v => String(v || '0:00');
 
@@ -63,6 +108,12 @@ async function main() {
   const p = await b.newPage({ locale: 'ru-RU', userAgent: UA, viewport: { width: 1400, height: 900 } });
   const get = { vd: await table(p, VHL('defenses'), 'Торос'), vf: await table(p, VHL('forwards'), 'Торос'), vg: await table(p, VHL('goalies'), 'Торос'),
     md: await table(p, MHL('defenses'), 'Толпар'), mf: await table(p, MHL('forwards'), 'Толпар'), mg: await table(p, MHL('goalies'), 'Толпар') };
+  // таблицы — отдельно: если сайт не открылся или таблица не сошлась, остаётся вчерашняя, статистика игроков обновляется
+  const st = {};
+  for (const [k, url, club, lg] of [['toros', 'https://www.vhlru.ru/standings/1430/', 'Торос', 'ВХЛ'], ['tolpar', 'https://mhl.khl.ru/standings/1440/', 'Толпар', 'МХЛ']]) {
+    try { const r = await standings(p, url, club); st[k] = { lg, g: r.g, rows: r.rows }; const me = r.rows.find(x => x[1] === club); console.log(`${club}: ${me[0]}-е место${r.g ? ' (' + r.g + ')' : ''}, ${me[3]} очков в ${me[2]} матчах; клубов в таблице ${r.rows.length}`) }
+    catch (e) { console.log(`таблица ${lg} не обновлена: ${String(e).slice(0, 300)}`) }
+  }
   await b.close();
   const errs = [];
   const sk = (rows, olds) => rows.filter(r => n(r['И']) > 0).map(r => { const num = n(r['#'] ?? r['№']); return [nameOf(r['Игрок'], num, olds), num, n(r['И']), n(r['Ш']), n(r['А']), n(r['О']), n(r['+/-']), n(r['Штр']), n(r['БВ']), mm(r['ВП/И']), n(r['СПр']), n(r['БлБ'])] })
@@ -92,11 +143,16 @@ async function main() {
   html = setConst(html, 'TOROS_D', TD); html = setConst(html, 'TOROS_F', TF); html = setConst(html, 'TOROS_G', TG); html = setConst(html, 'TOROS_ZERO', TZ);
   html = setConst(html, 'TOLPAR', TP); html = setConst(html, 'TOLPAR_G', TPG);
   html = html.replace(/const FARM_AT="[^"]*";/, `const FARM_AT="${at}";`);
+  if (Object.keys(st).length) {
+    const old = constAt(html, 'LEAGUE_ST').v;
+    for (const k in st) old[k] = Object.assign(st[k], { at });
+    html = setConst(html, 'LEAGUE_ST', old);
+  }
   html = html.replace(/статистика на \d\d\.\d\d\.\d{4}\n\/\/ защитники и нападающие/, `статистика на ${now.toISOString().slice(8, 10)}.${now.toISOString().slice(5, 7)}.${now.getUTCFullYear()}\n// защитники и нападающие`);
   html = html.replace(/личная статистика на \d\d\.\d\d\.\d{4}/, `личная статистика на ${now.toISOString().slice(8, 10)}.${now.toISOString().slice(5, 7)}.${now.getUTCFullYear()}`);
   if (dry) { console.log('проверка пройдена, запись пропущена (--dry)'); return }
   fs.writeFileSync(file, html);
   console.log('Записано, дата ' + at);
 }
-module.exports = { flip, nameOf };
+module.exports = { flip, nameOf, stRows, cap };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });

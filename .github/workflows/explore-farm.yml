@@ -5,9 +5,8 @@ on:
 jobs:
   x:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/explore/sched.py
       - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - run: node .github/explore/stand.js
+      - run: node .github/data/farm_build.js index.html && node -e 'const s=require("fs").readFileSync("index.html","utf8");const i=s.indexOf("const LEAGUE_ST=");console.log(s.slice(i,s.indexOf("\n",i)))'
