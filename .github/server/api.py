@@ -375,7 +375,8 @@ def bot_setup():
                                   {"command": "table", "description": "Рейтинг прогнозистов"},
                                   {"command": "toros", "description": "Матчи «Тороса» (ВХЛ): включить или выключить"},
                                   {"command": "tolpar", "description": "Матчи «Толпара» (МХЛ): включить или выключить"},
-                                  {"command": "nat", "description": "Матчи сборной России: включить или выключить"}])
+                                  {"command": "nat", "description": "Матчи сборной России: включить или выключить"},
+                                  {"command": "settings", "description": "Уведомления: что присылать по каждой команде"}])
     tg("setChatMenuButton", menu_button={"type": "web_app", "text": "Играть", "web_app": {"url": APP + "/"}})
     tg("setMyShortDescription", short_description=SHORT_DESCRIPTION)
     tg("setMyDescription", description=DESCRIPTION)
@@ -589,6 +590,8 @@ def bot_update(u):
     if u.get("callback_query"):
         if str(u["callback_query"].get("data") or "").startswith("pro|"):
             return pro_callback(u["callback_query"])
+        if str(u["callback_query"].get("data") or "").startswith("nt|"):
+            return notify_callback(u["callback_query"])
         return mvp_vote(u["callback_query"])
     cm = u.get("my_chat_member")
     if cm and cm.get("chat", {}).get("type") == "private":
@@ -660,16 +663,23 @@ def bot_update(u):
         set_goals(uid, on)
         msg = "⚡ Матч онлайн включён: напишу о начале матча, каждого периода и овертайма и о каждом изменении счёта." if on else \
             "Матч онлайн выключен: во время матчей писать не буду. Включить снова — /goals."
+        sb = load("subs").get(uid, {})
+        if any("m_" + k in sb for k in TEAMS):  # команды уже настроены в /settings — /goals их не трогает
+            msg = msg.replace("Матч онлайн", "Матч онлайн «Салавата»", 1).replace("во время матчей писать не буду", "про матчи «Салавата» писать не буду")
+            msg += "\nДругие команды — как выбрано в /settings."
+        else:
+            msg += "\nНастроить по командам (сборная, «Торос», «Толпар») — /settings."
         return {"method": "sendMessage", "chat_id": chat["id"], "text": msg}
+    if cmd in ("/settings", "/notify"):
+        text, mk = notify_menu(uid)
+        return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
     tk = {"/nat": "nat", "/toros": "toros", "/tolpar": "tolpar"}.get(cmd)
     if tk:
-        on = not load("subs").get(uid, {}).get("t_" + tk, True)
-        set_team(uid, tk, on)
+        on = team_mode(load("subs").get(uid, {}), tk) == "off"
+        set_team_mode(uid, tk, "all" if on else "off")
         t = TEAMS[tk]
         msg = (f"⚡ Буду присылать матчи {t['gen']}: начало, голы и итог. Выключить — {t['cmd']}." if on else
-               f"Матчи {t['gen']} присылать не буду. Включить снова — {t['cmd']}.")
-        if on and not load("subs").get(uid, {}).get("goals", True):
-            msg += "\nСейчас выключен весь «Матч онлайн» — включи его: /goals."
+               f"Матчи {t['gen']} присылать не буду. Включить снова — {t['cmd']}.") + "\nТолько итог или другие команды — /settings."
         return {"method": "sendMessage", "chat_id": chat["id"], "text": msg}
     if cmd in ("/remind", "/stop"):
         on = cmd == "/remind" and not load("subs").get(uid, {}).get("on")
@@ -1543,11 +1553,21 @@ def botlog_add(text, ok, fail, err=None):
         save("botlog")
 
 
-def push(text, silent=False, groups=True, team=None, **extra):
+def wants(sb, team, kind):
+    """Прислать ли подписчику: «Салават» — «Матч онлайн» (/goals); другие команды — режим из /settings: все голы, только итог, выкл."""
+    if not sb.get("on"):
+        return False
+    if not team:
+        return sb.get("goals", True)
+    m = team_mode(sb, team)
+    return m == "all" or (m == "fin" and kind == "final")
+
+
+def push(text, silent=False, groups=True, team=None, kind=None, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
     Шлёт в 4 потока (до ~25 сообщений в секунду, лимит Telegram — 30), чтобы последний подписчик не ждал минуту.
     Возвращает [(чат, номер сообщения)]."""
-    uids = [uid for uid, sb in list(load("subs").items()) if sb.get("on") and sb.get("goals", True) and (not team or sb.get("t_" + team, True))]
+    uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind)]
 
     errs = []
 
@@ -2636,9 +2656,9 @@ def vhl_report(key, d, rec, now):
         return []
 
 
-def push_team(key, text, silent=False, **extra):
-    """Как push(), но только тем, у кого не выключены уведомления этой команды (/nat, /toros, /tolpar)."""
-    return push(text, silent=silent, groups=key == "nat", team=key, **extra)  # в чаты болельщиков — только сборная
+def push_team(key, text, silent=False, kind=None, **extra):
+    """Как push(), но по режиму этой команды у подписчика (/settings); kind: start, goal, final («только итог» — final)."""
+    return push(text, silent=silent, groups=key == "nat", team=key, kind=kind, **extra)  # в чаты болельщиков — только сборная
 
 
 def team_tick(key, now):
@@ -2669,14 +2689,14 @@ def team_tick(key, now):
     if st is None:
         st = {"pre": False, "kick": False, "goals": [], "fin": False, "p": 0, "wait": {}}
     st.setdefault("wait", {})
-    off = f"\nНе присылать про {T['gen']}: {T['cmd']}"
+    off = f"\nНе присылать про {T['gen']}: {T['cmd']} · только итог: /settings"
     if key == "nat" and not st["pre"] and now >= ko - 1800:
         st["pre"] = True
         if now < ko:
             k5 = datetime.fromtimestamp(ko, UFA).strftime("%H:%M")
             text = (f"🇷🇺 Сегодня играет сборная: {NAT_TEAM} — {nat['o']}{(' (' + nat['t'] + ')') if nat.get('t') else ''}, начало в {k5} по Уфе.\n"
                     "Трансляция — в приложении, во вкладке «Матч». Это матч сборной: прогнозов и очков нет.")
-            push(text, groups=False, team=key, reply_markup=kb("Смотреть трансляцию", "#games"))
+            push(text, groups=False, team=key, kind="start", reply_markup=kb("Смотреть трансляцию", "#games"))
             gk = kb_url("🏒 Смотреть трансляцию", "games")  # в группах кнопка-приложение запрещена — ссылка на бота
             group_push(text, **({"reply_markup": gk} if gk else {}))
     se = None
@@ -2697,7 +2717,7 @@ def team_tick(key, now):
     if not st["kick"] and started:
         st["kick"] = True
         if not late:
-            push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off),
+            push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off), kind="start",
                       **({} if key == "nat" else {"reply_markup": kb("Смотреть трансляцию", f"?team={key}#games")}))  # в группы уходит только сборная
     # авторы голов: «Спорт-Экспресс» в ВХЛ и МХЛ их не пишет — у «Тороса» протокол ВХЛ (с передачами), у обоих — канал клуба
     for g in se["goals"]:
@@ -2743,7 +2763,7 @@ def team_tick(key, now):
         mark = " — игрок «Салавата Юлаева»! 💚" if f["sy"] else ""
         when = goal_time(f["t"]) if f["t"] else f"{f['min']}-я минута" if f["min"] else (PERIOD_NAME.get(f["p"]) or "")
         push_team(key, f"{head}\n{team_line(key, rec, g['h'], g['a'])}" + (f"\n🏒 {who}{mark}" if who else "") + (f"\n⏱ {when}" if when else ""),
-                  silent=not f["mine"])
+                  silent=not f["mine"], kind="goal")
     us, them = (se["h"], se["a"]) if rec["home"] else (se["a"], se["h"])
     if se["code"] == "finished" and not st["fin"]:
         st["fin"] = True
@@ -2754,7 +2774,7 @@ def team_tick(key, now):
             sy = list(dict.fromkeys(f["who"] for f in feed if f["sy"]))
             push_team(key, f"🏁 {T['title']}: {res}!\n{team_line(key, rec, se['h'], se['a'])}"
                       + (f"\n💚 Голы игроков «Салавата»: {', '.join(sy)}" if sy else "")
-                      + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""))
+                      + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""), kind="final")
     pens = [{"t": p["t"], "who": p["who"], "why": p["why"], "mine": None if p["home"] is None else p["home"] == rec["home"],
              "sy": bool(key == "nat" and p["who"] and is_ours(p["who"], ours))} for p in se["pens"]][-40:]
     team_set(key, d, rec, nat, now, {"us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed[-40:], "pens": pens,
@@ -2865,12 +2885,78 @@ def nat_loop():
         time.sleep(10 if on else 60)
 
 
-def set_team(uid, key, on):
+NT_MODES = (("all", "все голы"), ("fin", "только итог"), ("off", "выкл"))
+
+
+def team_mode(sb, key):
+    """Режим уведомлений команды: all, fin или off. Пока не выбран в /settings — как раньше: выключен /toros (t_) или /goals → off."""
+    m = sb.get("m_" + key)
+    if m in ("all", "fin", "off"):
+        return m
+    return "off" if sb.get("t_" + key) is False or sb.get("goals", True) is False else "all"
+
+
+def set_team_mode(uid, key, mode):
     with LOCK:
         subs = load("subs")
         sb = subs.setdefault(uid, {"on": True, "ts": int(time.time())})
-        sb["t_" + key] = on
+        for k in TEAMS:  # режимы остальных команд фиксируем, чтобы /goals их больше не задевал
+            sb.setdefault("m_" + k, team_mode(sb, k))
+        sb["m_" + key], sb["t_" + key] = mode, mode != "off"
+        if mode != "off":
+            sb["on"] = True
         save("subs")
+
+
+def set_team(uid, key, on):
+    set_team_mode(uid, key, "all" if on else "off")
+
+
+def notify_menu(uid):
+    """Текст и кнопки /settings: «Салават» — «Матч онлайн» вкл/выкл, у остальных — все голы, только итог, выкл."""
+    sb = load("subs").get(uid, {})
+    live = sb.get("goals", True)
+    names = {"nat": "Сборная", "toros": "Торос", "tolpar": "Толпар"}
+    lines = [f"«Салават»: матч онлайн {'включён' if live else 'выключен'}"]
+    rows = [[{"text": ("✅ " if live else "") + "Салават: матч онлайн", "callback_data": "nt|sal|on"},
+             {"text": ("" if live else "✅ ") + "выкл", "callback_data": "nt|sal|off"}]]
+    for k in TEAMS:
+        m = team_mode(sb, k)
+        lines.append(f"{TEAMS[k]['title'] if k != 'nat' else 'Сборная'}: {dict(NT_MODES)[m] if m != 'off' else 'выключено'}")
+        rows.append([{"text": ("✅ " if m == v else "") + (f"{names[k]}: {lab}" if i == 0 else lab), "callback_data": f"nt|{k}|{v}"}
+                     for i, (v, lab) in enumerate(NT_MODES)])
+    text = "🔔 Что присылать во время матчей\n\n" + "\n".join(lines) + "\n\n«Только итог» — одно сообщение после матча."
+    if not sb.get("on", True) or uid not in load("subs"):
+        text += "\nСейчас все сообщения бота выключены — включатся, как только выберешь что-нибудь здесь (или /remind)."
+    return text, {"inline_keyboard": rows}
+
+
+def notify_callback(q):
+    """Кнопка в /settings: сохранить режим и обновить то же сообщение."""
+    ans = {"method": "answerCallbackQuery", "callback_query_id": q.get("id")}
+    try:
+        _, k, v = (q.get("data") or "").split("|")
+    except ValueError:
+        return ans
+    uid = str((q.get("from") or {}).get("id") or "")
+    if not uid:
+        return ans
+    if k == "sal" and v in ("on", "off"):
+        with LOCK:
+            sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
+            for t in TEAMS:  # «Матч онлайн» «Салавата» больше не задевает другие команды
+                sb.setdefault("m_" + t, team_mode(sb, t))
+            save("subs")
+        set_goals(uid, v == "on")
+    elif k in TEAMS and v in dict(NT_MODES):
+        set_team_mode(uid, k, v)
+    else:
+        return ans
+    msg = q.get("message") or {}
+    if msg.get("message_id") and (msg.get("chat") or {}).get("id"):
+        text, mk = notify_menu(uid)
+        tg("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text, reply_markup=mk)
+    return dict(ans, text="Сохранено ✅")
 
 
 def set_goals(uid, on):
