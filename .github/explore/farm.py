@@ -1,16 +1,17 @@
-import os, re, sys, tempfile, json, time
+import os, re, sys, tempfile, urllib.request
 os.environ.setdefault("ZV_DATA", tempfile.mkdtemp()); os.environ.setdefault("ZV_PAGE", "index.html")
 sys.path.insert(0, ".github/server")
 import api
-for mid in ["129446", "132580", "131626"]:
-    f = api.se_feed(api.fetch(f"{api.SE}/hockey/L/matchcenter/{mid}/"), mid)
-    print("FEED", mid, {k: f[k] for k in ("code", "period", "h", "a", "x", "ko")}, "goals", len(f["goals"]), f["goals"][:2], "pens", len(f["pens"]), f["pens"][:1])
-now = time.time()
-for k in ("toros", "tolpar", "nat"):
-    print("NEXT", k, api.team_next(k, now))
-for k, d in (("toros", "2026-12-07"), ("tolpar", "2026-12-06"), ("toros", "2026-12-09"), ("tolpar", "2026-12-13")):
-    api._t_try.clear()
-    print("MATCH", k, d, api.team_match(k, d, now))
-rec = api.load("tids").get("toros|2026-12-07")
-t0 = time.time()
-print("VHL", api.vhl_report("toros", "2026-12-07", rec, now), round(time.time() - t0), "s")
+def get(u):
+    try:
+        req = urllib.request.Request(u, headers=api.UA)
+        with urllib.request.urlopen(req, timeout=60) as r: return r.read().decode("utf8", "replace")
+    except Exception as e: print("ERR", u, repr(e)[:150]); return ""
+t = get("https://www.vhlru.ru/teams/15531/")
+for m in re.finditer(r'href="([^"]+)"', t):
+    u = m.group(1)
+    if re.search(r"calendar|report|game|match|schedule", u): print("HREF", u, "|", " ".join(api.text_lines(t[m.end():m.end()+300]))[:100])
+for u in ["https://www.vhlru.ru/calendar/1430/00/?team=15531", "https://www.vhlru.ru/teams/15531/calendar/", "https://www.vhlru.ru/teams/15531/schedule/"]:
+    r = get(u); ids = list(dict.fromkeys(re.findall(r"idgame=(\d+)", r))); print("==", u, len(r), len(ids), ids[:5], ids[-5:])
+    if ids:
+        i = r.find("07.12"); print("  near 07.12:", re.findall(r"idgame=(\d+)", r[max(0,i-2000):i+2000])[:6], " ".join(api.text_lines(r[max(0,i-500):i+800]))[:400])
