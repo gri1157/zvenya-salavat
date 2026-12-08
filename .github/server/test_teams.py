@@ -172,7 +172,7 @@ expect("Торос: за 2 часа — найден в расписании к�
        ([], {"id": "150001", "home": False, "o": "СКА-ВМФ", "kickoff": KT}))
 S["toros"]["code"] = "1st-period"
 expect("Торос: начало — только тем, у кого не выключен", (who_got("toros", KT + 20), msgs[0][1] if msgs else ""),
-       ([1], "🏒 «Торос»: матч начался!\nСКА-ВМФ — Торос\nНе присылать про «Тороса»: /toros"))
+       ([1], "🏒 «Торос»: матч начался!\nСКА-ВМФ — Торос\nНе присылать про «Тороса»: /toros · только итог: /settings"))
 expect("Торос: кнопка открывает «Торос» во вкладке «Матч»", kbs[-1]["inline_keyboard"][0][0]["web_app"]["url"], api.APP + "/?team=toros#games")
 S["toros"]["goals"] = [(1, 0, "", True, []), (1, 0, "", False, [])]
 S["vhl"] = [("05:10", "1:0", "11.Петров Пётр(3)", []), ("22:31", "1:1", "23.Сидляров Дмитрий(12)", ["44.Хворов Николай(22)", "22.Седанцов Олег(13)"])]
@@ -196,7 +196,7 @@ expect("Толпар: время 00:00 — ждём весь день, без о
 S["tolpar"]["code"] = "2st-period"
 S["tolpar"]["goals"] = [(1, 0, "", False, [])]
 expect("Толпар: начался — начало сразу, гол ждёт автора из канала", tick("tolpar", KT + 600),
-       ["🏒 «Толпар»: матч начался!\nМХК Молот — Толпар\nНе присылать про «Толпара»: /tolpar"])
+       ["🏒 «Толпар»: матч начался!\nМХК Молот — Толпар\nНе присылать про «Толпара»: /tolpar · только итог: /settings"])
 S["chan"]["hctolpar"] = [(-40, "Сегодня играем с «Молотом» 🏒 Ранерт в первом звене"),
                          (9, "8’ АЛЕКСАНДР РАНЕРТ ДОБИВАЕТ И ЗАБИВАЕТ 🚨 0️⃣ ✖️ 1️⃣ Открываем счёт! 🎠 Пацаны с Зорге")]
 expect("Толпар: канал клуба написал — гол с автором и минутой", tick("tolpar", KT + 660),
@@ -223,6 +223,46 @@ r = api.bot_update({"message": {"chat": {"id": 1, "type": "private"}, "text": "/
 expect("/toros выключает «Торос»", (r["text"].startswith("Матчи «Тороса» присылать не буду"), api.load("subs")["1"].get("t_toros")), (True, False))
 r = api.bot_update({"message": {"chat": {"id": 1, "type": "private"}, "text": "/toros"}})
 expect("/toros включает снова", (r["text"].startswith("⚡ Буду присылать матчи «Тороса»"), api.load("subs")["1"].get("t_toros")), (True, True))
+
+expect("/toros подсказывает /settings", "/settings" in r["text"], True)
+
+# ---------- режимы уведомлений (/settings)
+expect("режим по умолчанию — все голы", api.team_mode({"on": True}, "toros"), "all")
+expect("старый /goals выкл — команды тоже выкл", api.team_mode({"on": True, "goals": False}, "tolpar"), "off")
+expect("старый /toros выкл", api.team_mode({"on": True, "t_toros": False}, "toros"), "off")
+expect("выбранный режим важнее старых флагов", api.team_mode({"on": True, "goals": False, "m_toros": "fin"}, "toros"), "fin")
+W = [(sb, k) for sb in ({"on": True, "m_toros": "fin"},) for k in ("start", "goal", "final")]
+expect("«только итог»: только финал", [api.wants(sb, "toros", k) for sb, k in W], [False, False, True])
+expect("«Салават» — по /goals, режимы команд не задевают", (api.wants({"on": True, "m_toros": "off"}, None, "goal"), api.wants({"on": True, "goals": False}, None, None)), (True, False))
+expect("выключенный бот — ничего", api.wants({"on": False, "m_toros": "all"}, "toros", "final"), False)
+api._cache["subs"]["7"] = {"on": True, "goals": False}
+del msgs[:]
+r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/settings"}})
+rows = r["reply_markup"]["inline_keyboard"]
+expect("/settings: меню — «Салават» и три команды", (len(rows), [b["callback_data"] for b in rows[1]]), (4, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
+expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:])), (True, True))
+q = {"id": "q1", "from": {"id": 7}, "data": "nt|toros|fin", "message": {"message_id": 5, "chat": {"id": 7}}}
+r = api.bot_update({"callback_query": q})
+sb7 = api.load("subs")["7"]
+expect("кнопка «только итог» сохраняет и фиксирует остальные", (r["method"], sb7["m_toros"], sb7["m_tolpar"], sb7["m_nat"]), ("answerCallbackQuery", "fin", "off", "off"))
+expect("меню обновилось в том же сообщении", bool(msgs) and "«Торос»: только итог" in msgs[-1][1], True)
+api.bot_update({"callback_query": dict(q, data="nt|sal|on")})
+sb7 = api.load("subs")["7"]
+expect("«Салават» вкл не задевает выбранное у команд", (sb7["goals"], sb7["m_toros"], sb7["m_tolpar"]), (True, "fin", "off"))
+expect("неизвестная кнопка — без изменений", api.bot_update({"callback_query": dict(q, data="nt|xxx|all")}), {"method": "answerCallbackQuery", "callback_query_id": "q1"})
+del msgs[:]
+api.push_team("toros", "гол", kind="goal"); g7 = [c for c, _ in msgs]
+del msgs[:]
+api.push_team("toros", "итог", kind="final"); f7 = [c for c, _ in msgs]
+expect("рассылка: «только итог» получает финал, но не гол", (7 in g7, 7 in f7), (False, True))
+r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/toros"}})
+expect("/toros из «только итог» — выключает", (api.load("subs")["7"]["m_toros"], r["text"].startswith("Матчи «Тороса» присылать не буду")), ("off", True))
+r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/goals"}})
+expect("/goals после /settings — только «Салават»", (api.load("subs")["7"]["goals"], api.load("subs")["7"]["m_toros"], "«Салавата»" in r["text"] and "/settings" in r["text"]), (False, "off", True))
+api._cache["subs"]["8"] = {"on": True}
+r = api.bot_update({"message": {"chat": {"id": 8, "type": "private"}, "text": "/goals"}})
+expect("/goals без /settings — как раньше, с подсказкой", (api.team_mode(api.load("subs")["8"], "toros"), "/settings" in r["text"]), ("off", True))
+del api._cache["subs"]["7"], api._cache["subs"]["8"]
 
 # ---------- разбор протокола ВХЛ и страницы КХЛ-вёрстки
 expect("протокол ВХЛ: время, счёт, автор, передачи",
