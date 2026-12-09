@@ -1324,6 +1324,9 @@ html.zc-open,html.zc-open body{overflow:hidden}
 <div class="tip" id="tip" role="tooltip" aria-live="polite" hidden></div>
 
 <script>
+/* Телеграм дописывает к адресу кнопки свои параметры (#chat-2026-12-16?tgWebAppData=…) — оставляем только раздел.
+   Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
+(function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
 const APP_VERSION="1.115.157";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
@@ -4797,7 +4800,7 @@ const ZC_EMO=["🔥","👏","😱","😂","😢"];
 let ZC_HIDE=new Set();try{ZC_HIDE=new Set(JSON.parse(localStorage.getItem("zv-chat-hide")||"[]"))}catch(e){}
 const zcE=id=>document.getElementById(id);
 const zcEn=()=>LANG==="en";
-const zcHash=()=>{const m=location.hash.match(/^#chat(?:-(\d{4}-\d{2}-\d{2}))?$/);return m?{d:m[1]||null}:null};
+const zcHash=()=>{const m=location.hash.match(/^#chat(?:-(\d{4}-\d{2}-\d{2}))?(?=$|[?&])/);return m?{d:m[1]||null}:null};
 const zcNowS=()=>Date.now()/1000;
 const zcSur=n=>lvName(SUR(n||""));
 const zcTime=ts=>new Date(ts*1000).toLocaleTimeString(zcEn()?"en-GB":"ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"});
