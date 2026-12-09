@@ -1328,7 +1328,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.157";
+const APP_VERSION="1.115.158";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -4795,7 +4795,7 @@ if(TG){setTimeout(()=>{const sp=(TG.initDataUnsafe||{}).start_param||"";if(!/^L[
 /* ===== ЧАТ МАТЧА (docs/fan-chat): у каждого матча «Салавата» свой чат. Экран — поверх приложения по адресу #chat или #chat-ДАТА.
    Сервер: /api/public/chat (чтение, без подписи — только чтение), /api/chat/send|react|report|vote|admin (с подписью Телеграма).
    События матча в ленте — из уже имеющихся данных: состав (LINEUP), голы и удаления (LIVE), итоги периодов (LIVE.per). ===== */
-const ZC={want:null,d:null,data:null,msgs:new Map(),last:0,t:null,re:null,busy:false,foot:"",lastLive:0,came:false,hidSeen:new Set(),lp:null};
+const ZC={want:null,d:null,data:null,msgs:new Map(),last:0,t:null,re:null,busy:false,foot:"",lastLive:0,came:false,hidSeen:new Set(),lp:null,ok:null,okAt:0};
 const ZC_EMO=["🔥","👏","😱","😂","😢"];
 let ZC_HIDE=new Set();try{ZC_HIDE=new Set(JSON.parse(localStorage.getItem("zv-chat-hide")||"[]"))}catch(e){}
 const zcE=id=>document.getElementById(id);
@@ -4821,7 +4821,7 @@ function zcClose(){if(ZC.came&&history.length>1)history.back();else location.has
 function zcTick(){clearTimeout(ZC.t);const box=zcE("zvChat");if(!box||box.hidden||document.hidden)return;
   const d=ZC.d||ZC.want,q=`/api/public/chat?${d?"d="+d+"&":""}after=${ZC.last}`;
   const hd=TG?{"X-Tg-Init":TG.initData}:{};
-  fetch(q,{cache:"no-store",headers:hd}).then(r=>r.ok?r.json():null).then(j=>{if(!j||zcE("zvChat").hidden)return;
+  fetch(q,{cache:"no-store",headers:hd}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&!ZC.ok){ZC.ok=true;zcEntry()}if(!j||zcE("zvChat").hidden)return;
     if(!j.d){ZC.data={none:true};zcRender();return}
     if(ZC.d&&j.d!==ZC.d){ZC.msgs.clear();ZC.last=0}
     ZC.d=j.d;for(const m of j.msgs||[])ZC.msgs.set(m.id,m);
@@ -4963,13 +4963,17 @@ function zcAct(act,b){const id=+b.closest("[data-zmid]")?.dataset.zmid,m=ZC.msgs
   if(act==="del")return zcApi("admin",{act:"del",id}).then(()=>{m.hid="del";delete m.tx;ZC.html="";zcRender()}).catch(e=>zcToast(e.message||"…"));
   if(act==="ban")return zcApi("admin",{act:"ban",id}).then(()=>zcToast(en?"Chat closed for this person":"Чат ему закрыт")).catch(e=>zcToast(e.message||"…"))}
 
-/* вход во вкладке «Матч»: ближайший или идущий матч «Салавата» */
+/* вход во вкладке «Матч»: ближайший или идущий матч «Салавата». Только если сервер чата отвечает
+   (в копии приложения без сервера, например на claude.ai, входа нет) */
+function zcProbe(){if(ZC.ok!==null&&(ZC.ok||Date.now()-ZC.okAt<60000))return;ZC.ok=false;ZC.okAt=Date.now();
+  fetch("/api/public/chat",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"){ZC.ok=true;zcEntry()}}).catch(()=>{})}
 /* смена языка: чат и вход в него рисуются заново (тексты — тернарии, не автоперевод) */
 function zcLang(){const en=LANG==="en",bk=document.querySelector("#zvChat .zc-back");if(bk)bk.setAttribute("aria-label",en?"Back":"Назад");zcE("zvChat").setAttribute("aria-label",en?"Match chat":"Чат матча");
   const eb=zcE("zcEb");if(eb&&zcE("zvChat").hidden)eb.textContent=en?"Match chat":"Чат матча";ZC.html="";ZC.foot="";zcRender();zcEntry()}
 function zcEntry(){const all=[...document.querySelectorAll(".zc-entry")];if(!all.length)return;const en=LANG==="en",n=zcNowS();
   const a={set hidden(v){all.forEach(e=>e.hidden=v)},set innerHTML(v){all.forEach(e=>{if(e.innerHTML!==v)e.innerHTML=v})}};
   if(UI==="lite"&&typeof ZTEAM!=="undefined"&&ZTEAM!=="sal"){a.hidden=true;return}
+  if(!ZC.ok){a.hidden=true;zcProbe();return}
   const ko=c=>Date.parse(`${c[0]}T${c[1]&&/^\d\d:\d\d$/.test(c[1])?c[1]:"23:59"}:00+03:00`)/1000;
   const open=CAL.find(c=>n>=ko(c)-3600&&n<=ko(c)+86400),nx=CAL.find(c=>ko(c)>n);let sub;
   if(open)sub=n<ko(open)?(en?`open · the game starts at ${zcTime(ko(open))}`:`открыт · матч в ${zcTime(ko(open))}`):(en?"open · discuss the game with other fans":"открыт · обсуждайте игру с болельщиками");
