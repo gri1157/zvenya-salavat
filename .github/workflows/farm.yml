@@ -2,6 +2,7 @@ name: Торос и Толпар
 
 # Без ИИ: каждое утро берёт личную статистику Тороса (ВХЛ, vhlru.ru) и Толпара (МХЛ, mhl.khl.ru)
 # и обновляет раздел «Фарм и молодёжь» (TOROS_*, TOLPAR*). Если что-то не сходится — ничего не меняет, запуск краснеет.
+# Потом farm_moves.py: кого сервер видел в заявке «Тороса» (онлайн-трансляция ВХЛ), тот в составе «Салавата» «в Торосе».
 on:
   schedule:
     - cron: '20 4 * * *'   # 09:20 по Уфе
@@ -27,6 +28,7 @@ jobs:
         run: |
           cp index.html /tmp/old.html
           node .github/data/farm_build.js index.html
+          python3 .github/data/farm_moves.py index.html "$(cat .github/server/host.txt)"
           git status --porcelain index.html | grep -q . || { echo "без изменений"; echo "SKIP=1" >> "$GITHUB_ENV"; }
       - name: Защита качества
         if: env.SKIP != '1'

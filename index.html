@@ -1328,7 +1328,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.160";
+const APP_VERSION="1.115.161";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3810,10 +3810,15 @@ function natWhen(n){const en=LANG==="en",k=n.key||"nat",t=k==="nat"?n.t:"";
 const NATFREE=(k="nat")=>k==="nat"?(LANG==="en"?"This is a national team game: no predictions, no points in My game.":"Это матч сборной: прогнозы не принимаются, очки в «Моей игре» не начисляются.")
   :LANG==="en"?`This is a ${TMN[k][1]} game: no predictions, no points in My game.`:`Это матч ${TMGEN[k]}: прогнозы не принимаются, очки в «Моей игре» не начисляются.`;
 function tmSrc(k,l){const en=LANG==="en",gl=l.goals||[];if(l.fin)return "";
-  if(k==="toros"&&gl.some(g=>!g.who))return en?"The scorer appears once the club channel or the VHL game report names him.":"Автор гола появится, когда его назовёт канал клуба или протокол ВХЛ.";
-  if(k==="tolpar"&&gl.some(g=>!g.who&&tmMine(g)))return en?"The scorer appears once the club channel names him.":"Автор гола появится, когда его назовёт канал клуба.";
-  if(k==="tolpar"&&gl.some(g=>!g.who))return en?"Opponent scorers are not published.":"Авторов голов соперника источник не публикует.";
+  if(gl.some(g=>!g.who))return en?`The scorer and assists appear once the ${TMLG[k][1]} live feed or the club channel names them.`:`Автор гола и передачи появятся, когда их назовёт онлайн-трансляция ${TMLG[k][0]} или канал клуба.`;
   return ""}
+/* игроки «Салавата», которых сервер видел в составе «Тороса» на матч (онлайн-трансляция ВХЛ) и с тех пор не за «Салават»:
+   в составе «Салавата» — «в Торосе», как в INJ/GINJ (там это запишет сборщик farm_moves.py утром) */
+function tmFromSal(j){let ch=false;
+  for(const x of (j&&j.toros&&j.toros.from_sal)||[]){const isG=G.some(g=>g.name===x.name),m=isG?GINJ:INJ;
+    if(!isG&&!RAW.some(r=>r[1]===x.name)||m[x.name]&&/Торос/.test(m[x.name][0]))continue;
+    m[x.name]=["в Торосе",`в составе «Тороса» на матч с «${x.o}» ${+x.d.slice(8)}.${+x.d.slice(5,7)} (онлайн-трансляция ВХЛ)`];ch=true}
+  return ch}
 function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[];
   if(!l||!(l.period>0||l.fin||(l.goals||[]).length)){
     return natHead(n)+natScore(n,null)+`<p class="nat-sub">${natWhen(n)}</p>`
@@ -3824,7 +3829,9 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
     const head=m?(nat?(en?"Russia goal":"Гол России"):(en?TMN[k][1]+" goal":"Гол "+TMGEN[k])):m===false?(en?"Goal — ":"Гол — ")+lvName(n.o):(en?"Goal":"Гол");
     const a=(g.a||[]).map(lvName).join(", ");
     ev.push({t:so?3901+i*.01:at,clk:g.t>0&&!so,mn:g.t>0?0:g.min||0,ic:so?"🎯":"🏒",b:so?head:`${head} ${sc}`,s:g.who?lvName(g.who)+(a?` (${a})`:""):"",sy:g.sy,ours:m})});
-  for(const p of l.pens||[])ev.push({t:p.t>0?p.t:last+.005,clk:p.t>0,ic:"⛔",b:en?"Penalty":"Удаление",s:lvName(p.who)+(p.why&&!en?" — "+p.why:""),sy:p.sy});
+  for(const p of l.pens||[]){const tm=p.mine?(nat?(en?"Russia":"Россия"):TMN[k][en?1:0]):p.mine===false?lvName(n.o):"";
+    const who=p.who?lvName(p.who):p.served?(en?`Bench minor (served by ${lvName(p.served)})`:`Командный штраф (отбывал ${p.served})`):"";
+    ev.push({t:p.t>0?p.t:last+.005,clk:p.t>0,ic:"⛔",b:(en?"Penalty":"Удаление")+(tm?" · "+tm:""),s:who+(p.why&&!en?" — "+p.why:"")+(p.min?`, ${p.min} ${en?"min":"мин"}`:""),sy:p.sy})}
   if(timed)for(let p=1;p<=Math.min(l.period||0,5);p++)ev.push({t:p===5?3899.5:(p-1)*1200-.5,per:1,ic:"▶️",b:p===5?(en?"Shootout":"Серия буллитов"):p===4?(en?"Overtime":"Овертайм"):p===1?(en?"Game on":"Матч начался"):(en?"Period "+p:p+"-й период")});
   ev.sort((a,b)=>b.t-a.t);
   const rows=ev.map(e=>`<li class="lf-ev${e.per?" per":""}"><span class="lf-t">${e.clk?lvClock(Math.max(0,Math.round(e.t))):e.mn?e.mn+"’":""}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span${e.sy?' class="sy"':""}>${esc(e.s)}${e.sy?(en?" (Salavat)":" (СЮ)"):""}</span>`:""}</div></li>`).join("");
@@ -3879,7 +3886,7 @@ function tmGamesHTML(k){const en=LANG==="en",n=tmNow(k,true);let h;
   else{const done=k==="nat"&&TMS&&TMS.nat&&(TMS.nat.res||[]).length;
     h=`<div class="natfeed">${natHead({key:k,l:null,done})}<p class="nat-sub">${done?(en?"No new national team games in the schedule yet — the results are below.":"Новых матчей сборной в расписании пока нет — итоги ниже."):TMS?(en?"The next game is not in the schedule yet.":"Ближайшего матча пока нет в расписании."):(en?"The schedule and the live feed come from the app server in Telegram.":"Расписание и трансляция приходят с сервера приложения в Telegram.")}</p>${done?"":`<p class="nat-free">${NATFREE(k)}</p>`}</div>`}
   h+=tmListsHTML(k,n?n.d:"")+tmTableHTML(k);
-  return h+`<p class="note">${en?`The bot sends ${k==="nat"?"national team":TMN[k][1]} goals to subscribers. Only the final score or nothing — send /settings.`:`Голы ${TMGEN[k]} бот присылает подписчикам. Только итог или выключить — команда /settings.`}</p>`
+  return h+`<p class="note">${en?`The bot sends ${k==="nat"?"national team":TMN[k][1]} goals${k==="nat"?"":", assists and penalties of both teams"} to subscribers. Only the final score or nothing — send /settings.`:`${k==="nat"?"Голы сборной":`Голы, передачи и удаления обеих команд в матчах ${TMGEN[k]}`} бот присылает подписчикам. Только итог или выключить — команда /settings.`}</p>`
     +`<a class="btn tm-ros" href="#players">${en?"Roster and stats →":"Состав и статистика →"}</a>`}
 /* состав со статистикой */
 const tmSal=n=>{const r=salRow(n);return r&&r[3]>0?(LANG==="en"?`Salavat: ${r[3]} GP`:`за «Салават»: ${r[3]} ${pl(r[3],MATCH)}`):""};
@@ -3942,7 +3949,7 @@ addEventListener("hashchange",()=>setTimeout(renderNat,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset],[data-lang]"))setTimeout(renderNat,0)});
 function natTick(){clearTimeout(NAT_T);
   if(document.hidden||!location.protocol.startsWith("http")){renderNat();NAT_T=setTimeout(natTick,600000);return}
-  let ok=false;fetch("/api/public/teams",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&j.nat){TMS=j;NATL=j.nat;ok=true}}).catch(()=>{})
+  let ok=false;fetch("/api/public/teams",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&j.nat){TMS=j;NATL=j.nat;ok=true;if(tmFromSal(j)){try{trRestore();render();trAll()}catch(e){}}}}).catch(()=>{})
    .finally(()=>{renderNat();const t=Date.now()/1000,live=["nat","toros","tolpar"].some(k=>{const l=tmL(k);return l&&!l.fin&&t>(l.kickoff||0)-600});
      NAT_T=setTimeout(natTick,!ok?600000:live?20000:120000)})}
 setTimeout(natTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)natTick()});

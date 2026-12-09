@@ -125,4 +125,27 @@ try:
 except A.Bad:
     pass
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'серия уже внесённого матча дописывается (--so), чужой матч без буллитов отклоняется')
+# вратарь сыграл — снимается и его отметка в GINJ («в Торосе», травма)
+D = '2026-11-26'
+raw = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+_, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
+import farm_moves as F
+GK = sorted(F.goalies(h))
+_, g1, g2 = A.const(x, 'GINJ'); x = x[:g1] + A.jdump({n: ['в Торосе', 'проверка'] for n in GK}) + x[g2:]
+out, summary, notes = A.build(x, raw, D, '2026-11-28')
+left = A.const(out, 'GINJ')[0]
+ok = 0 < len(left) < len(GK) and any('вратари сыграли' in n for n in notes)
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'вратари, сыгравшие 26.11, убраны из GINJ; остальные (%d из %d) на месте' % (len(left), len(GK)))
+# farm_moves: кого сервер видел в составе «Тороса» — «в Торосе» у «Салавата»; уже отмеченных и чужих не трогает
+INJ0 = A.const(h, 'INJ')[0]; GINJ0 = A.const(h, 'GINJ')[0]
+sk = [r[1] for r in A.const(h, 'RAW')[0] if r[1] and r[1] not in INJ0 and r[1] not in GK][0]
+gk = [n for n in GK if n not in GINJ0][0]
+fs = [{'name': sk, 'd': '2026-12-11', 'o': 'Динамо СПб'}, {'name': gk, 'd': '2026-12-11', 'o': 'Динамо СПб'}, {'name': 'Нет Такого', 'd': '2026-12-11', 'o': 'Динамо СПб'}]
+out, done = F.apply(h, fs)
+I2, G2 = A.const(out, 'INJ')[0], A.const(out, 'GINJ')[0]
+ok = (I2.get(sk) == ['в Торосе', 'в составе «Тороса» на матч с «Динамо СПб» 11.12 (онлайн-трансляция ВХЛ)'] and G2.get(gk, [''])[0] == 'в Торосе'
+      and gk not in I2 and len(done) == 2 and 'Нет Такого' not in out and F.apply(out, fs)[1] == []
+      and {k: v for k, v in I2.items() if k != sk} == INJ0)
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'farm_moves: %s и вратарь %s — «в Торосе», повторно ничего не меняет' % (sk, gk))
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
