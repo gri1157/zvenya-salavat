@@ -25,3 +25,4 @@ try:
     print("chat OK", {k: c.get(k) for k in ("d", "o", "open", "from", "to", "total")})
 except Exception as e:
     print("chat ERR", e)
+# запуск 2026-12-09T18:06:26Z
