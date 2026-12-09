@@ -23,7 +23,7 @@ description: Выпуск изменения в «Звенья Салавата�
    и добавить строку `- **v1.115.N** — …` в начало списка в `CHANGELOG.md`. Новые возможности — коротко в README.md.
 3. **Локальные проверки** (все должны пройти):
    - `bash .claude/skills/zvenya-release/scripts/runchecks.sh <каталог-отчёта-вне-репозитория>` → в `summary.txt` все `exit=0`
-     (бот test_live.py, протоколы КХЛ, add_game, автопроверка приложения check.js). **Каталог отчёта — не `.`**, иначе мусор в репозитории.
+     (бот test_live.py, test_teams.py, чат test_chat.py, протоколы КХЛ, add_game, автопроверка приложения check.js). **Каталог отчёта — не `.`**, иначе мусор в репозитории.
    - `python3 .github/server/test_teams.py` → «ВСЁ В ПОРЯДКЕ» (сборная, «Торос», «Толпар», уведомления, расписание, вызовы, объявления).
    - Перевод: `node .claude/skills/zvenya-app/scripts/i18n.js index.html <out.json>` → `miss` не больше базового (на 08.12.2026 — 541).
    - Для изменений интерфейса — снимки 390 px (см. скилл zvenya-app).
@@ -35,6 +35,7 @@ description: Выпуск изменения в «Звенья Салавата�
    ```
    В описании: «Что сделано», «Проверки», «Откат — revert этого PR», в конце — строки авторства сессии.
 5. **Ждать CI** коммита: `bash .claude/skills/zvenya-release/scripts/wait-checks.sh <sha>` (запускать в фоне), ждём `completed:success:Автопроверка`.
+   Аргумент — полный sha последнего коммита ветки (`git rev-parse HEAD`), **не номер PR**: с номером скрипт ждёт вечно.
 6. **Слить:** `gh api -X PUT repos/gri1157/zvenya-salavat/pulls/<N>/merge -f merge_method=squash -f commit_title="… (#N)"`.
 7. **Сервер.** Cron на сервере раз в 5 минут (`update-safe.sh`) выкладывает main, только когда «Автопроверка» коммита, где последний раз менялся index.html, зелёная.
    Коммиты сборщиков (farm.yml и др.) пушит GITHUB_TOKEN — проверка на них запускается через workflow_run, подождать её.
