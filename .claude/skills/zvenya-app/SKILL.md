@@ -14,8 +14,11 @@ description: Как устроено и как менять приложение
 - **Команда во вкладках «Матч» и «Игроки»:** `ZTEAM` из `TMK=["sal","toros","tolpar","nat"]` (кнопки `[data-team]`, `?team=` в ссылке).
   Для «Тороса», «Толпара», сборной: `tmGamesHTML(k)` (ближайший/идущий матч, `tmListsHTML` — расписание и результаты, `tmTableHTML` — таблица из `LEAGUE_ST`),
   `natHead`, `natFeed`, `NATFREE(k)` — надпись «прогнозы не принимаются, очки не начисляются». Названия: `TMN`, `TMGEN`, `TMLG` (ВХЛ/VHL), `TMUS`.
-- **Данные с сервера:** `/api/public/teams` → `{nat|toros|tolpar: {on, next, sched, res, l?}}`, `/api/public/live` и др. Сервер может не ответить —
+- **Данные с сервера:** `/api/public/teams` → `{nat|toros|tolpar: {on, next, sched, res, l?, from_sal?}}`, `/api/public/live` и др. Сервер может не ответить —
   раздел тогда скрыт или показывает данные из констант, без ошибок.
+  - `l.feed` — голы (`a` — передачи), `l.pens` — удаления `{mine, who, why, min, served, t}`: `natFeed` показывает обе команды.
+  - `toros.from_sal` — игроки «Салавата» в заявке «Тороса»: `tmFromSal(j)` сразу ставит им `INJ`/`GINJ` = «в Торосе» (если ещё не стоит) и перерисовывает;
+    утром то же записывает в константы `farm_moves.py`.
 - **Тема:** `THEME` (`zv-theme`), `html[data-zt=dark]`; цвета — только через CSS-переменные, проверять обе темы.
 
 ## Перевод (RU/EN)
@@ -31,6 +34,7 @@ description: Как устроено и как менять приложение
 - `RAW`, `G`, `GAMES` (матчи: `dr` — номера игроков в составе, `gk` — вратарь, `g` — голы), `CAL`, `TEAMS`, `LTS`, `LGM`, `KP/KG/KT`, `AH` … — КХЛ-сборщики (`update_table.py`, `myscore.js`, `check_games.py` и др.).
 - `TOROS_F/D/G/ZERO`, `TOLPAR`, `TOLPAR_G`, `LEAGUE_ST` — `farm_build.js` (workflow farm.yml): статистика ВХЛ/МХЛ и турнирные таблицы (`stRows` со сверкой суммы).
 - `NAT`, `NAT_ROSTER` — сборная.
+- `INJ` (полевые), `GINJ` (вратари): `[статус, пояснение]` — «травма», «в Торосе»…; «в Торосе» по заявке «Тороса» добавляет `farm_moves.py` (farm.yml), снимает `add_game.py`, когда игрок сыграл.
 - Сервер читает некоторые константы прямо из index.html (`page_const` в api.py) — не менять их формат без правки сервера.
 
 ## Правила интерфейса

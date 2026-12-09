@@ -274,6 +274,14 @@ def build(h, raw, D, today):
     for n in back: INJ.pop(n)
     if back: notes.append('сыграли и убраны из травмированных/«Тороса»: ' + ', '.join(back))
     out = out[:is_] + jdump(INJ) + out[ie:]
+    # GINJ: вратарь сыграл — уже не «в Торосе» и не травмирован
+    if 'const GINJ=' in out:
+        GINJ, gs, ge = const(out, 'GINJ')
+        gback = [n for n in GINJ if n in played]
+        for n in gback: GINJ.pop(n)
+        if gback:
+            notes.append('вратари сыграли и убраны из травмированных/«Тороса»: ' + ', '.join(gback))
+            out = out[:gs] + jdump(GINJ) + out[ge:]
     # TEAMS по LTS, если там уже этот матч
     LTS, _, _ = const(out, 'LTS')
     TEAMS, ts, te = const(out, 'TEAMS')
