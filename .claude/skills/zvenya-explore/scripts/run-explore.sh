@@ -18,7 +18,8 @@ mkdir -p .github/explore && cp "$src" ".github/explore/$name"
   [ "$browser" = "--browser" ] && echo "      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium"
   echo "      - run: $run"
 } > .github/workflows/explore-farm.yml
-git add -A && git commit -q -m "разведка: $name" && git push -q origin claude/explore-farm
+# --allow-empty: тот же скрипт ещё раз — всё равно новый коммит и новый запуск (иначе коммита нет и печатался лог прошлого запуска)
+git add -A && git commit -q --allow-empty -m "разведка: $name $(date -u +%FT%TZ)" && git push -q origin claude/explore-farm
 h=$(git rev-parse HEAD); git checkout -q "$back"
 sleep 5
 until s=$(gh run list -b claude/explore-farm -L1 --json status,conclusion,databaseId,headSha --jq '.[0]|.status+" "+(.conclusion//"")+" "+(.databaseId|tostring)+" "+.headSha') \
