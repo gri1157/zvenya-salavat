@@ -787,6 +787,112 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 .lg-near .ni{transform:scale(1.12);transition:transform .25s cubic-bezier(.3,1.6,.45,1)}
 @media (prefers-reduced-motion:reduce){.lg-pill,.lg-pill.moving,.sheet:not([hidden]),nav a[aria-current="page"] .ni{animation:none!important;transition:none!important}.btn:active,.seg button:active,nav a:active,.slot:active{transform:none}}
 @media print{html{background:#fff}.panel,.five,.tile,.tablewrap{-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}}
+/* ===== чат матча (docs/fan-chat) ===== */
+html.zc-open,html.zc-open body{overflow:hidden}
+.zchat{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--solid);color:var(--ink)}
+.zchat[hidden]{display:none}
+.zc-head{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;border-bottom:1px solid var(--line)}
+.zc-back{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:22px;line-height:1;cursor:pointer;padding:0 0 3px}
+.tg .zc-back{display:none}
+.zc-hm{flex:1;min-width:0}
+.zc-eb{display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.zc-eb>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zc-now{flex:none;color:var(--good);text-transform:none;letter-spacing:0;font-weight:600;white-space:nowrap}
+.zc-now::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:5px;vertical-align:1px}
+.zc-tr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
+.zc-title{font-family:var(--display);font-weight:800;font-size:17px;line-height:1.2;min-width:0}
+.zc-pill{flex:none;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--sunk);color:var(--muted);white-space:nowrap}
+.zc-pill.live{background:var(--sy-soft);color:var(--good)}
+.zc-pill.soon,.zc-pill.brk{background:rgba(214,160,0,.15);color:var(--gold)}
+.zc-pin{display:flex;gap:10px;align-items:flex-start;padding:10px 16px;border-bottom:1px solid var(--line);font-size:14px}
+.zc-pin b{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.zc-pin>span:first-child{flex:none;color:var(--gold)}
+.zc-pin>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.zc-pin button{flex:none;border:0;background:transparent;color:var(--muted);font-size:13px;cursor:pointer;padding:2px 4px}
+.zc-feed{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px}
+.zc-m{max-width:82%;align-self:flex-start;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.zc-m.me{align-self:flex-end}
+.zc-nm{font-size:13px;font-weight:700;margin:0 2px 3px;overflow-wrap:anywhere}
+.zc-m.me .zc-nm{text-align:right;color:var(--muted);font-weight:600}
+.zc-c0{color:#3d7be0}.zc-c1{color:#c98a00}.zc-c2{color:#d0478c}.zc-c3{color:#d2691e}.zc-c4{color:#1a9a8f}.zc-c5{color:#8a5cd6}
+.zc-b{background:var(--sunk);border-radius:16px;padding:8px 12px;font-size:15px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.zc-m.me .zc-b{background:var(--sy);color:#fff}
+.zc-q{border-left:3px solid var(--opp);padding-left:8px;margin-bottom:5px;font-size:13px;color:var(--muted);white-space:normal}
+.zc-q b{display:block;color:var(--opp);font-weight:600}
+.zc-m.me .zc-q{color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.7)}
+.zc-m.me .zc-q b{color:#fff}
+.zc-m.hid .zc-b{font-style:italic;color:var(--muted);background:transparent;border:1px dashed var(--line)}
+.zc-rx{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.zc-m.me .zc-rx{justify-content:flex-end}
+.zc-rx button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:3px 10px;font-size:14px;cursor:pointer;min-height:30px;font-variant-numeric:tabular-nums}
+.zc-rx button.on{border-color:var(--good);background:var(--sy-soft)}
+.zc-rx button:disabled{cursor:default}
+.zc-ev{border-radius:14px;padding:10px 12px;background:var(--sunk);font-size:14px;overflow-wrap:anywhere}
+.zc-ev .k{font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;margin-right:6px;font-variant-numeric:tabular-nums}
+.zc-ev.goal.ours{background:var(--sy-soft)}
+.zc-ev.goal.ours .k{color:var(--good)}
+.zc-ev.goal.opp .k{color:var(--opp)}
+.zc-ev.pen{background:rgba(224,35,58,.08)}
+.zc-ev.pen .k{color:var(--bad)}
+.zc-card{border:1px solid var(--line);border-radius:14px;padding:12px;font-size:14px;overflow-wrap:anywhere}
+.zc-card h4{margin:0 0 4px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.zc-card h4 small{font-weight:600;letter-spacing:0;text-transform:none}
+.zc-card.lu h4{color:var(--opp)}
+.zc-card.fin{border-color:var(--good);background:var(--sy-soft)}
+.zc-card.fin h4{color:var(--good)}
+.zc-card.top h4,.zc-card.poll h4{color:var(--gold)}
+.zc-card.poll{border-color:rgba(214,160,0,.5)}
+.zc-card .zc-nm{margin:2px 0}
+.zc-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.zc-chip{font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px}
+.zc-chip.in{background:var(--sy-soft);color:var(--good)}
+.zc-chip.out{background:rgba(224,35,58,.10);color:var(--bad)}
+.zc-btn{display:inline-block;border:0;border-radius:10px;padding:9px 14px;font-weight:700;background:var(--opp);color:#fff;text-decoration:none;cursor:pointer;font-size:14px}
+.zc-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.zc-opt{display:flex;justify-content:space-between;align-items:center;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;min-height:46px;min-width:0}
+.zc-opt>span:first-child{min-width:0;overflow-wrap:anywhere}
+.zc-opt>span:last-child{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.zc-opt.on{border-color:var(--gold);background:rgba(214,160,0,.12);font-weight:700}
+.zc-opt:disabled{cursor:default}
+.zc-res{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px;margin:8px 0}
+.zc-res>div{background:var(--sunk);border-radius:10px;padding:8px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.zc-res small{display:block;color:var(--good);font-weight:500}
+.zc-note{font-size:12px;color:var(--muted);margin:4px 0 0}
+.zc-sys{align-self:center;font-size:13px;color:var(--muted);text-align:center;max-width:300px;margin:8px auto}
+.zc-foot{border-top:1px solid var(--line);padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px))}
+.zc-reply{display:flex;align-items:center;gap:8px;border-left:3px solid var(--opp);padding:2px 0 2px 8px;margin-bottom:8px;font-size:13px}
+.zc-reply div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zc-reply b{display:block;color:var(--opp)}
+.zc-reply button{flex:none;border:0;background:transparent;color:var(--muted);font-size:20px;cursor:pointer;width:36px;height:36px}
+.zc-in{display:flex;gap:8px;align-items:flex-end}
+.zc-in textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:22px;padding:10px 14px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;max-height:120px;line-height:1.35;height:44px}
+.zc-in textarea:disabled{opacity:.7}
+.zc-send{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:20px;font-weight:700;cursor:pointer}
+.zc-send:disabled{opacity:.4;cursor:default}
+.zc-ro{text-align:center;font-size:13px;color:var(--muted);padding:4px 0}
+.zc-ro b{display:block;color:var(--ink);font-size:14px;font-weight:600}
+.zc-until{text-align:center;font-size:12px;color:var(--muted);margin:0 0 6px}
+.zc-hidn{text-align:center;font-size:12px;color:var(--muted);margin:6px 0 0}
+.zc-hidn button{border:0;background:transparent;color:var(--opp);font:inherit;cursor:pointer;text-decoration:underline;padding:0}
+.zc-mbg{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:2}
+.zc-menu{position:absolute;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:3;display:flex;flex-direction:column;gap:10px;max-width:420px;margin:0 auto}
+.zc-mprev{background:var(--solid);border:1px solid var(--line);border-radius:16px;padding:10px 12px;font-size:14px;max-height:30vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+.zc-mrx{display:flex;justify-content:space-around;background:var(--solid);border:1px solid var(--line);border-radius:999px;padding:6px}
+.zc-mrx button{border:0;background:transparent;font-size:28px;width:48px;height:48px;border-radius:50%;cursor:pointer}
+.zc-mrx button.on{background:var(--sy-soft)}
+.zc-mlist{background:var(--solid);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.zc-mlist button{display:flex;align-items:center;gap:12px;width:100%;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:16px;text-align:left;padding:13px 16px;cursor:pointer}
+.zc-mlist button:first-child{border-top:0}
+.zc-mlist button small{display:block;font-size:12px;color:var(--muted)}
+.zc-mlist button.bad{color:var(--bad)}
+.zc-mlist button>span:first-child{width:22px;text-align:center;flex:none}
+.zc-toast{position:absolute;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:4;background:var(--ink);color:var(--solid);border-radius:14px;padding:10px 14px;font-size:14px;max-width:420px;margin:0 auto}
+.zc-toast b{display:block}
+.zc-entry{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);text-decoration:none}
+.zc-entry>span:first-child{font-size:24px}
+.zc-entry b{display:block;font-size:15px}
+.zc-entry small{display:block;font-size:13px;color:var(--muted)}
+.zc-entry>span:last-child{margin-left:auto;color:var(--muted);font-size:18px}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lg-refract" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="7" result="n"/><feGaussianBlur in="n" stdDeviation="2" result="nb"/><feDisplacementMap in="SourceGraphic" in2="nb" scale="22" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="lg-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage result="map" preserveAspectRatio="none" href="data:image/svg+xml;utf8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27100%27 height=%27100%27%3E%3ClinearGradient id=%27x%27%3E%3Cstop offset=%270%27 stop-color=%27%23f00%27/%3E%3Cstop offset=%271%27 stop-color=%27%23000%27/%3E%3C/linearGradient%3E%3ClinearGradient id=%27y%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%230f0%27/%3E%3Cstop offset=%271%27 stop-color=%27%23000%27/%3E%3C/linearGradient%3E%3Crect width=%27100%27 height=%27100%27 fill=%27url(%23x)%27/%3E%3Crect width=%27100%27 height=%27100%27 fill=%27url(%23y)%27 style=%27mix-blend-mode:screen%27/%3E%3C/svg%3E"/><feDisplacementMap in="SourceGraphic" in2="map" scale="14" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
@@ -827,6 +933,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
   <!-- ПЛАН НА МАТЧ (в Pro — вкладка «Матч», над доской звеньев) -->
   <section class="view" id="v-plan" aria-label="План на матч" hidden>
     <div class="pro-fresh" aria-live="polite"></div>
+    <a class="zc-entry pro-only" href="#chat" hidden></a>
     <div class="panel no-print">
       <div class="ctl-row"><span class="ctl-label">Матч</span><div class="seg" id="planSeg"></div></div>
       <div class="ctl-row"><span class="ctl-label">Состав</span><div class="seg" id="planSrc"><button data-ps="model" aria-pressed="true">Модель на день матча</button><button data-ps="board" aria-pressed="false">Как на вкладке «Состав»</button></div></div>
@@ -921,6 +1028,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
   <!-- ПЛАН НА МАТЧ -->
   <section class="view" id="v-games" aria-label="Матч" hidden>
     <div class="teampick lite-only"></div>
+    <a class="zc-entry" id="zcEntry" href="#chat" hidden></a>
     <div class="tmbox lite-only" id="teamGames" hidden></div>
     <div class="natfeed" id="zvNatFeed" role="log" aria-live="polite" hidden></div>
     <div class="livefeed" id="zvFeedGames" role="log" aria-live="polite" hidden></div>
@@ -948,6 +1056,7 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
   <!-- ВРЕМЯ И БРОСКИ -->
   <section class="view" id="v-toi" aria-label="Время и броски" hidden>
     <div class="pro-fresh" aria-live="polite"></div>
+    <a class="zc-entry pro-only" href="#chat" hidden></a>
     <div id="toiBody" class="view"></div>
   </section>
 
@@ -1204,11 +1313,19 @@ nav.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 44px
 <div class="sheet-bg" id="sheetBg" hidden></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shName" hidden><div class="sheet-in" id="sheetIn"></div></div>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="zchat" id="zvChat" role="dialog" aria-modal="true" aria-label="Чат матча" hidden>
+  <div class="zc-head"><button type="button" class="zc-back" data-zc="close" aria-label="Назад">‹</button><div class="zc-hm"><div class="zc-eb"><span id="zcEb">Чат матча</span><span class="zc-now" id="zcNow" hidden></span></div><div class="zc-tr"><b class="zc-title" id="zcTitle"></b><span class="zc-pill" id="zcPill" hidden></span></div></div></div>
+  <div class="zc-pin" id="zcPin" hidden></div>
+  <div class="zc-feed" id="zcFeed" role="log" aria-live="polite"></div>
+  <div class="zc-foot" id="zcFoot"></div>
+  <div id="zcMenu" hidden></div>
+  <div class="zc-toast" id="zcToast" role="status" hidden></div>
+</div>
 <div class="tip" id="tip" role="tooltip" aria-live="polite" hidden></div>
 
 <script>
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.156";
+const APP_VERSION="1.115.157";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2522,7 +2639,7 @@ const proTab=h=>PTABS[h]?h:PALIAS[h]||dayTab();
 // Lite (этап 2): 5 вкладок; старые ссылки (#table, #leaders, #razbor) ведут в новые места
 const LTABS={game:["game"],games:["games"],board:["board"],league:["table","leaders"],players:["players"]};
 const LALIAS={table:"league",leaders:"league",razbor:"games",match:"games","match-post":"games"};
-const liteTab=h=>LTABS[h]?h:LALIAS[h]||"game";
+const liteTab=h=>LTABS[h]?h:LALIAS[h]||(/^chat/.test(h)?"games":"game");
 const okView=h=>UI==="lite"?LTABS[liteTab(h)][0]:PTABS[proTab(h)][0];
 const curViews=()=>{const h=location.hash.replace("#","");return UI==="lite"?LTABS[liteTab(h)]:PTABS[proTab(h)]};
 const canonHash=h=>UI==="lite"?liteTab(h):proTab(h);
@@ -4463,7 +4580,7 @@ function trText(s,ctx){
 const TR_ATTRS=["aria-label","placeholder","title","alt","label"];
 const TR_ORIG=new Map(),TR_ORIGA=new Map();
 let TR_MO=null;
-function trNode(n){if(n.nodeType===3){const p=n.parentElement;if(!p||p.closest("script,style"))return;const d=n.data;let r;if(!TR_HAS.test(d)){if(!/\d,\d/.test(d)||/\p{L}/u.test(d))return;r=d.replace(/(\d),(\d)/g,"$1.$2")}else{const cx=p.closest("[data-tr]");r=trText(d,cx?cx.dataset.tr:null)}if(r!==d){if(!TR_ORIG.has(n))TR_ORIG.set(n,d);n.data=r}}
+function trNode(n){if(n.nodeType===3){const p=n.parentElement;if(!p||p.closest("script,style,[data-notr]"))return;const d=n.data;let r;if(!TR_HAS.test(d)){if(!/\d,\d/.test(d)||/\p{L}/u.test(d))return;r=d.replace(/(\d),(\d)/g,"$1.$2")}else{const cx=p.closest("[data-tr]");r=trText(d,cx?cx.dataset.tr:null)}if(r!==d){if(!TR_ORIG.has(n))TR_ORIG.set(n,d);n.data=r}}
   else if(n.nodeType===1){if(n.matches("script,style"))return;trAttrs(n);n.querySelectorAll("*").forEach(trAttrs);const w=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);let x;while(x=w.nextNode())trNode(x)}}
 function trAttrs(el){for(const a of TR_ATTRS){const v=el.getAttribute(a);if(v&&TR_HAS.test(v)){const r=trText(v);if(r!==v){let o=TR_ORIGA.get(el);if(!o){o={};TR_ORIGA.set(el,o)}if(!(a in o))o[a]=v;el.setAttribute(a,r)}}}}
 function trAll(){if(LANG!=="en")return;TR_MO&&TR_MO.disconnect();trNode(document.body);trObserve()}
@@ -4479,7 +4596,7 @@ function trRestore(){TR_MO&&TR_MO.disconnect();for(const[n,d]of TR_ORIG)if(n.isC
 {const C=CanvasRenderingContext2D.prototype;["fillText","strokeText","measureText"].forEach(f=>{const o=C[f];C[f]=function(t,...r){return o.call(this,LANG==="en"&&typeof t==="string"?trText(t):t,...r)}})}
 try{if(navigator.clipboard&&navigator.clipboard.writeText){const w=navigator.clipboard.writeText.bind(navigator.clipboard);navigator.clipboard.writeText=t=>w(LANG==="en"?String(t).split("\n").map(trText).join("\n"):t)}}catch(e){}
 const syncLang=()=>{document.querySelectorAll("[data-lang]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.lang===LANG)));document.documentElement.lang=LANG};
-function setLang(l){if(l===LANG)return;LANG=l;try{localStorage.setItem("zv-lang",l)}catch(e){}syncLang();
+function setLang(l){if(l===LANG)return;LANG=l;try{localStorage.setItem("zv-lang",l)}catch(e){}syncLang();if(typeof zcLang==="function")zcLang();
   if(l==="ru"){trRestore();render()}else{render();trAll()}}
 document.querySelector(".langsw").addEventListener("click",e=>{const b=e.target.closest("[data-lang]");if(b)setLang(b.dataset.lang)});
 // ===== ТЕМА =====
@@ -4644,7 +4761,8 @@ function dragMove(name,from,to){
   new MutationObserver(paint).observe(root,{attributes:true,attributeFilter:["data-zt"]});paint();
   const home=()=>{const h=location.hash.slice(1);return !h||h==="board"||h==="game"};
   const back=()=>{try{home()?TG.BackButton.hide():TG.BackButton.show()}catch(_){}};
-  TG.BackButton.onClick(()=>{if(document.querySelector(".sheet:not([hidden]) [data-close]")){document.querySelector(".sheet:not([hidden]) [data-close]").click();return}location.hash=UI==="lite"?"#game":"#board"});
+  TG.BackButton.onClick(()=>{if(/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
+    if(document.querySelector(".sheet:not([hidden]) [data-close]")){document.querySelector(".sheet:not([hidden]) [data-close]").click();return}location.hash=UI==="lite"?"#game":"#board"});
   addEventListener("hashchange",back);back();
 })();
 
@@ -4669,7 +4787,220 @@ function gShare(){const nx=gameNext();const pk=nx&&GMINE&&GMINE.picks&&GMINE.pic
   tgShare(`🏒 Мой прогноз на матч: ${sc}${top?`\nПервое звено: ${top}`:""}${pk.g?`\nВ воротах: ${SUR(pk.g)}`:""}${pk.a?`\nМой игрок: ${SUR(pk.a)}`:""}${pk.fg?`\nПервый гол: ${pk.fg==="S"?"Салават":nx.o}`:""}${pk.ot?`\nОвертайм: ${pk.ot==="y"?"да":"нет"}`:""}\nА ты как думаешь? Сделай свой прогноз в «Звеньях Салавата» 👇`,tgLink("game"))}
 if(TG){setTimeout(()=>{const sp=(TG.initDataUnsafe||{}).start_param||"";if(!/^L[a-z0-9]{6}$/.test(sp))leaguesLoad();
   if(/^L[a-z0-9]{6}$/.test(sp))tgApi("POST","/league/join",{id:sp.slice(1)}).then(j=>{GLEAGUES=j.leagues||GLEAGUES;GLEAGUE=sp.slice(1);const l=GLEAGUES.find(x=>x.id===GLEAGUE);toast(l?`Ты в лиге «${l.name}»`:"Ты в лиге");hap("success");location.hash="#game";leaguesLoad()}).catch(err=>{toast(err.message||"Лига не найдена");leaguesLoad()});
-  else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor"},300)}
+  else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor";else if(/^chat(-\d{4}-\d{2}-\d{2})?$/.test(sp))location.hash="#"+sp},300)}
+
+/* ===== ЧАТ МАТЧА (docs/fan-chat): у каждого матча «Салавата» свой чат. Экран — поверх приложения по адресу #chat или #chat-ДАТА.
+   Сервер: /api/public/chat (чтение, без подписи — только чтение), /api/chat/send|react|report|vote|admin (с подписью Телеграма).
+   События матча в ленте — из уже имеющихся данных: состав (LINEUP), голы и удаления (LIVE), итоги периодов (LIVE.per). ===== */
+const ZC={want:null,d:null,data:null,msgs:new Map(),last:0,t:null,re:null,busy:false,foot:"",lastLive:0,came:false,hidSeen:new Set(),lp:null};
+const ZC_EMO=["🔥","👏","😱","😂","😢"];
+let ZC_HIDE=new Set();try{ZC_HIDE=new Set(JSON.parse(localStorage.getItem("zv-chat-hide")||"[]"))}catch(e){}
+const zcE=id=>document.getElementById(id);
+const zcEn=()=>LANG==="en";
+const zcHash=()=>{const m=location.hash.match(/^#chat(?:-(\d{4}-\d{2}-\d{2}))?$/);return m?{d:m[1]||null}:null};
+const zcNowS=()=>Date.now()/1000;
+const zcSur=n=>lvName(SUR(n||""));
+const zcTime=ts=>new Date(ts*1000).toLocaleTimeString(zcEn()?"en-GB":"ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"});
+const zcWhen=ts=>new Date(ts*1000).toLocaleString(zcEn()?"en-GB":"ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"});
+const zcCol=a=>{let h=0;for(const c of String(a||""))h=(h*31+c.charCodeAt(0))>>>0;return "zc-c"+(h%6)};
+const zcLive=()=>{const l=typeof LIVE!=="undefined"?LIVE:null;return l&&ZC.d&&l.d===ZC.d?l:null};
+const zcCan=()=>!!(TG&&ZC.data&&ZC.data.open&&!ZC.data.closed);
+function zcToast(b,s){const el=zcE("zcToast");if(!el)return;el.innerHTML=`<b>${esc(b)}</b>${s?esc(s):""}`;el.hidden=false;clearTimeout(zcToast.t);zcToast.t=setTimeout(()=>el.hidden=true,s?4200:2400)}
+function zcApi(p,b){return tgApi("POST","/chat/"+p,Object.assign({d:ZC.d},b))}
+
+function zcSync(e){const h=zcHash(),box=zcE("zvChat");if(!box)return;
+  if(!h){if(!box.hidden){box.hidden=true;document.documentElement.classList.remove("zc-open");clearTimeout(ZC.t);zcMenu(null)}return}
+  if(e&&e.oldURL)ZC.came=!/#chat/.test(e.oldURL);
+  if(h.d!==ZC.want||!ZC.data){ZC.want=h.d;ZC.d=null;ZC.data=null;ZC.msgs.clear();ZC.last=0;ZC.re=null;ZC.foot="";ZC.hidSeen.clear();zcE("zcFeed").innerHTML=`<p class="zc-sys">${zcEn()?"Loading the match chat…":"Загружаем чат матча…"}</p>`}
+  box.hidden=false;document.documentElement.classList.add("zc-open");zcTick()}
+function zcClose(){if(ZC.came&&history.length>1)history.back();else location.hash=UI==="lite"?"#games":"#match"}
+
+function zcTick(){clearTimeout(ZC.t);const box=zcE("zvChat");if(!box||box.hidden||document.hidden)return;
+  const d=ZC.d||ZC.want,q=`/api/public/chat?${d?"d="+d+"&":""}after=${ZC.last}`;
+  const hd=TG?{"X-Tg-Init":TG.initData}:{};
+  fetch(q,{cache:"no-store",headers:hd}).then(r=>r.ok?r.json():null).then(j=>{if(!j||zcE("zvChat").hidden)return;
+    if(!j.d){ZC.data={none:true};zcRender();return}
+    if(ZC.d&&j.d!==ZC.d){ZC.msgs.clear();ZC.last=0}
+    ZC.d=j.d;for(const m of j.msgs||[])ZC.msgs.set(m.id,m);
+    for(const [id,u] of Object.entries(j.upd||{})){const m=ZC.msgs.get(+id);if(m){m.rx=u.rx;m.myrx=u.myrx}}
+    let again=false;
+    if(j.hid){const now=new Set(j.hid);for(const id of j.hid){const m=ZC.msgs.get(id);if(m&&!m.hid){m.hid="rep";delete m.tx;delete m.re}}
+      for(const id of ZC.hidSeen)if(!now.has(id)){again=true;break}}  /* скрытое сообщение вернули — перечитаем ленту целиком */
+    ZC.hidSeen.clear();for(const [id,m] of ZC.msgs)if(m.hid)ZC.hidSeen.add(id);
+    ZC.last=again?0:j.last;ZC.data=j;
+    zcLiveFetch(j);zcRender()}).catch(()=>{if(!ZC.data)zcE("zcFeed").innerHTML=`<p class="zc-sys">${zcEn()?"Chat is unavailable right now. We will try again in a moment.":"Чат сейчас недоступен. Попробуем ещё раз через несколько секунд."}</p>`})
+   .finally(()=>{const j=ZC.data||{},n=zcNowS(),live=j.kickoff&&n>=j.kickoff-600&&n<=j.kickoff+4*3600&&!j.fin;
+     if(!zcE("zvChat").hidden)ZC.t=setTimeout(zcTick,live?4000:j.open?15000:60000)})}
+/* голы и удаления во время матча: /api/public/live не реже раза в 10 секунд, пока экран чата открыт */
+function zcLiveFetch(j){const n=zcNowS();if(!(j.kickoff&&n>=j.kickoff-300&&n<=j.kickoff+5*3600))return;if(n-ZC.lastLive<10)return;ZC.lastLive=n;
+  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(l=>{if(l&&l.d){LIVE=l;try{renderLive()}catch(e){}zcRender()}}).catch(()=>{})}
+
+function zcTitle(j){const en=zcEn(),us=en?"Salavat Yulaev":"Салават Юлаев",o=lvName(j.o||""),l=zcLive();
+  const t=j.home?[us,o]:[o,us];if(!l||!l.on)return `${esc(t[0])} – ${esc(t[1])}`;
+  const n=j.home?[l.us,l.them]:[l.them,l.us];return `${esc(t[0])} ${+n[0]||0}:${+n[1]||0} ${esc(t[1])}`}
+function zcPill(j){const en=zcEn(),n=zcNowS(),l=zcLive();
+  if(j.fin||(l&&l.fin))return ["",en?"final":"матч окончен"];
+  if(n<j.kickoff){const m=Math.ceil((j.kickoff-n)/60);if(m<=60)return ["soon",en?`in ${m} min`:`через ${m} мин`];
+    return ["",new Date(j.kickoff*1000).toLocaleString(en?"en-GB":"ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"})]}
+  if(l&&l.on){const ps=(l.per&&l.per.ps)||[];if(l.period&&l.period<4&&ps.some(q=>q.p===l.period))return ["brk",en?"intermission":"перерыв"];
+    return ["live",l.period===5?(en?"shootout":"буллиты"):l.period===4?(en?"overtime":"овертайм"):l.period>0?(en?"period "+l.period:l.period+"-й период"):(en?"starting":"начинается")]}
+  return ["live",en?"live":"матч идёт"]}
+
+const zcStat=v=>{const en=zcEn(),c=a=>a?`${a[0]==null?"—":a[0]}:${a[1]==null?"—":a[1]}`:"";
+  const P=[["sog",en?"shots":"броски"],["fo",en?"faceoffs":"вбрасывания"],["hit",en?"hits":"силовые"],["pim",en?"PIM":"штраф, мин"]];
+  return P.filter(([k])=>v&&v[k]).map(([k,lbl],i)=>`${i?lbl:lbl.charAt(0).toUpperCase()+lbl.slice(1)} ${c(v[k])}`).join(" · ")};
+function zcRxRow(rx,my,attr,always){const can=zcCan(),r=rx||{},m=new Set(my||[]);
+  const list=ZC_EMO.filter(e=>(r[e]||0)>0||(always&&always.includes(e)));if(!list.length)return "";
+  return `<div class="zc-rx">${list.map(e=>`<button type="button" ${attr} data-e="${e}" class="${m.has(e)?"on":""}"${can?"":" disabled"} aria-pressed="${m.has(e)}">${e}${r[e]?" "+r[e]:""}</button>`).join("")}</div>`}
+
+function zcItems(j){const en=zcEn(),out=[],l=zcLive(),ko=j.kickoff,ev=j.ev||{},evmy=j.evmy||{};
+  const guess=t=>ko+Math.floor(Math.min(t,3600)/1200)*53*60+Math.min(t,3600)%1200*1.75+Math.max(0,t-3600)*1.5;
+  /* состав на матч */
+  if(typeof LINEUP!=="undefined"&&LINEUP&&LINEUP.date===j.d&&Array.isArray(LINEUP.f)){
+    const pc=prevCoach();let txt="",chips="";
+    if(pc){const df=lineupDiff(LINEUP,pc),c=t=>df.rows.filter(r=>r.t===t).length,ni=c("in"),no=c("out"),nm=c("line")+c("pair");
+      const parts=en?[ni?`${ni} in`:"",no?`${no} out`:"",nm?`${nm} moved`:""]:[ni?`${ni} ${pl(ni,["вошёл","вошли","вошли"])}`:"",no?`${no} ${pl(no,["вышел","вышли","вышли"])}`:"",nm?`${nm} ${pl(nm,["переставлен","переставлены","переставлены"])}`:""];
+      const p=parts.filter(Boolean);txt=p.length?(en?`Compared with the previous game: ${p.join(", ")}.`:`По сравнению с прошлым матчем: ${p.join(", ")}.`):(en?"Same lineup as in the previous game.":"Тот же состав, что на прошлый матч.");
+      chips=df.rows.filter(r=>r.t==="in"||r.t==="out").map(r=>`<span class="zc-chip ${r.t}">${r.t==="in"?"+":"−"} ${esc(zcSur(r.n))}</span>`).join("")}
+    const g=(LINEUP.g||[])[0];if(g)txt+=(en?` In goal — ${zcSur(g)}.`:` В воротах — ${SUR(g)}.`);
+    out.push({at:LINEUP.at||ko-3600,o:0,h:`<div class="zc-card lu"><h4>${en?"Lineup published":"Состав на матч опубликован"}${LINEUP.at?`<small>${zcTime(LINEUP.at)}</small>`:""}</h4><div>${esc(txt.trim())}</div>${chips?`<div class="zc-chips">${chips}</div>`:""}<a class="zc-btn" href="#board">${en?"See the lineup":"Посмотреть состав"}</a></div>`})}
+  /* голы, удаления, итоги периодов */
+  let lastAt=ko,perAt=0;const p=j.poll,res={};(p&&p.res||[]).forEach(r=>res[r.r]=r);
+  if(l){(l.goals||[]).filter(g=>g.t<3900).forEach((g,i)=>{const at=g.at||guess(g.t);lastAt=Math.max(lastAt,at);const k="g:"+g.t;
+      const sc=j.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`,opp=g.mine===false;
+      const who=zcSur(g.who)+((g.a||[]).length?` (${g.a.map(zcSur).join(", ")})`:"");
+      out.push({at,o:1,h:`<div class="zc-ev goal ${opp?"opp":"ours"}"><span class="k">${opp?(en?"Goal · ":"Гол · ")+esc(lvName(j.o)):(en?"Goal":"Гол")} ${lvClock(g.t)}</span>${esc(who)} · ${sc}${zcRxRow(ev[k],evmy[k],`data-zev="${k}"`,["🔥","👏","😱"])}</div>`});
+      const r=res[i];if(r&&r.n){const pct=Math.round(100*r.ok/r.n);
+        out.push({at:at+1,o:2,h:`<p class="zc-sys">🎯 ${i?(en?"Who scores next":"Кто забьёт следующим"):(en?"Who scores first":"Кто забьёт первым")}: ${en?`${pct}% guessed right`:`угадали ${pct}%`}${r.my?(r.my===r.win?(en?" · you too ✓":" · вы тоже ✓"):(en?" · not you this time":" · вы — нет")):""}</p>`})}});
+    (l.pens||[]).forEach(x=>{const at=x.at||guess(x.t);lastAt=Math.max(lastAt,at);
+      out.push({at,o:1,h:`<div class="zc-ev pen"><span class="k">${en?"Penalty":"Удаление"} ${lvClock(x.t)}</span>${esc(zcSur(x.who))}${x.mine===false?` (${esc(lvName(j.o))})`:""}${x.why&&!en?" — "+esc(x.why):""}</div>`})});
+    ((l.per&&l.per.ps)||[]).forEach(q=>{if(q.p>3&&!l.fin)return;const at=Math.max(ko+(q.p*53-18)*60,...(l.goals||[]).concat(l.pens||[]).filter(e=>e.t<=q.p*1200).map(e=>(e.at||guess(e.t))+30));
+      perAt=Math.max(perAt,at);const sc=q.sc||[0,0],s=j.home?`${sc[0]}:${sc[1]}`:`${sc[1]}:${sc[0]}`,st=zcStat(q.v);
+      out.push({at,o:3,h:`<div class="zc-card"><h4>${q.p===4?(en?"Overtime":"Итог овертайма"):en?`End of period ${q.p}`:`Итог ${q.p}-го периода`} · ${s}</h4>${st?`<div>${st}</div><p class="zc-note">${en?"Salavat : opponent":"«Салават» : соперник"}</p>`:""}</div>`})})}
+  /* после матча: итог, «Сообщение матча», итоги опроса */
+  if(j.fin&&l&&l.fin){const at=Math.max(lastAt+60,ko+140*60),st=zcStat(l.per&&l.per.now);
+    out.push({at,o:4,h:`<div class="zc-card fin"><h4>${en?"Final":"Матч окончен"} · ${esc(lvRes(l))} ${l.us}:${l.them}</h4>${st?`<div>${st}</div><p class="zc-note">${en?"Salavat : opponent":"«Салават» : соперник"}</p>`:""}</div>`});
+    const tp=j.top;if(tp&&!ZC_HIDE.has(tp.a))out.push({at:at+1,o:5,h:`<div class="zc-card top"><h4>${en?"Message of the match":"Сообщение матча"} · ${tp.e} ${tp.en}</h4><div class="zc-nm ${zcCol(tp.a||tp.nm)}" data-notr>${esc(tp.nm)}</div><div data-notr>${esc(tp.tx)}</div></div>`});
+    const rs=(p&&p.res||[]).filter(r=>r.n);if(rs.length){const mine=rs.filter(r=>r.my),okk=mine.filter(r=>r.my===r.win).length;
+      out.push({at:at+2,o:6,h:`<div class="zc-card"><h4>${en?"“Who scores next”":"«Кто забьёт следующим»"} · ${rs.length} ${en?(rs.length===1?"goal":"goals"):pl(rs.length,["гол","гола","голов"])}</h4><div class="zc-res">${rs.map(r=>`<div>${r.mine?esc(zcSur(r.who)):(en?"Opponent":"Соперник")}<small>${en?`${Math.round(100*r.ok/r.n)}% right`:`угадали ${Math.round(100*r.ok/r.n)}%`}</small></div>`).join("")}</div>${mine.length?`<p class="zc-note">${en?`You guessed ${okk} of ${mine.length}`:`Вы угадали ${okk} из ${mine.length}`}</p>`:""}</div>`})}}
+  /* сообщения */
+  for(const m of ZC.msgs.values()){if(ZC_HIDE.has(m.a)&&!m.me)continue;
+    const nm=m.me?(en?"You":"Вы"):m.nm+(m.adm?(en?" · admin":" · админ"):"");
+    const body=m.hid?(m.hid==="del"?(en?"Message removed":"Сообщение удалено"):(en?"Hidden after reports":"Скрыто после жалоб")):m.tx;
+    const q=!m.hid&&m.re?`<div class="zc-q"><b data-notr>${esc(m.re.nm)}</b><span data-notr>${esc(m.re.tx)}</span></div>`:"";
+    out.push({at:m.t,o:1.5,id:m.id,h:`<div class="zc-m${m.me?" me":""}${m.hid?" hid":""}" data-zm="${m.id}"><div class="zc-nm ${m.me?"":zcCol(m.a)}"${m.me?"":" data-notr"}>${esc(nm)}</div><div class="zc-b"${m.hid?"":" data-notr"}>${q}${esc(body)}</div>${m.hid?"":zcRxRow(m.rx,m.myrx,`data-zrx="${m.id}"`)}</div>`})}
+  /* опрос — в ленте с начала раунда (после последнего гола; первый — с открытия чата или выхода состава), в перерыве — под итогом периода */
+  if(p&&p.open){const tot=p.n||0,my=p.my,show=!!my||!TG,can=zcCan(),gl=l?(l.goals||[]).filter(g=>g.t<3900):[];
+    const lu=typeof LINEUP!=="undefined"&&LINEUP&&LINEUP.date===j.d&&LINEUP.at?LINEUP.at:0;
+    const pat=Math.max(p.r>0&&gl[p.r-1]?(gl[p.r-1].at||guess(gl[p.r-1].t))+2:Math.max(j.from,lu)+1,perAt+1);
+    out.push({at:pat,o:2.5,h:`<div class="zc-card poll"><h4>${p.r?(en?"Who scores next?":"Кто забьёт следующим?"):(en?"Who scores first?":"Кто забьёт первым?")}${tot?` · ${tot} ${en?(tot===1?"vote":"votes"):pl(tot,["голос","голоса","голосов"])}`:""}</h4><div class="zc-opts">${p.opts.map(o=>{const c=(p.c||{})[o]||0,pct=tot?Math.round(100*c/tot):0;
+      const lbl=o==="Другой / соперник"?(en?"Other / opponent":o):zcSur(o);return `<button type="button" class="zc-opt${my===o?" on":""}" data-zvote="${esc(o)}"${can?"":" disabled"}><span>${esc(lbl)}</span><span>${show?pct+"%":""}</span></button>`}).join("")}</div>
+      <p class="zc-note">${en?"No points, just for fun.":"Без очков, просто угадать."}${my?` ${en?"Your vote":"Ваш голос"} — ${esc(my==="Другой / соперник"?(en?"other / opponent":"другой / соперник"):zcSur(my))}.`:""}</p></div>`})}
+  out.sort((a,b)=>a.at-b.at||a.o-b.o||(a.id||0)-(b.id||0));
+  return out}
+
+function zcRender(){const box=zcE("zvChat");if(!box||box.hidden)return;const j=ZC.data,en=zcEn();
+  const feed=zcE("zcFeed");
+  if(!j||j.none){zcE("zcTitle").textContent=en?"Match chat":"Чат матча";zcE("zcPill").hidden=true;zcE("zcNow").hidden=true;zcE("zcPin").hidden=true;
+    if(j&&j.none)feed.innerHTML=`<p class="zc-sys">${en?"No upcoming Salavat game in the calendar yet.":"В календаре пока нет ближайшего матча «Салавата»."}</p>`;zcFoot();return}
+  const n=zcNowS(),arch=!j.open&&n>j.to;
+  zcE("zcEb").textContent=(en?"Match chat":"Чат матча")+(arch?(en?" · archive":" · архив"):"")+((arch||j.fin)&&j.total?` · ${j.total} ${en?(j.total===1?"message":"messages"):pl(j.total,["сообщение","сообщения","сообщений"])}`:"");
+  const nw=zcE("zcNow");nw.hidden=!j.open||!j.now;nw.textContent=en?`in chat now ${j.now}`:`в чате сейчас ${j.now}`;
+  zcE("zcTitle").innerHTML=zcTitle(j);const [pc,pt]=zcPill(j),pe=zcE("zcPill");pe.className="zc-pill"+(pc?" "+pc:"");pe.textContent=pt;pe.hidden=!pt;
+  const pin=zcE("zcPin");if(j.pin){pin.innerHTML=`<span aria-hidden="true">📌</span><div><b>${en?"Pinned · admin":"Закреплено · админ"}</b><span data-notr>${esc(j.pin.tx)}</span></div>${j.own?`<button type="button" data-zunpin>${en?"Unpin":"Открепить"}</button>`:""}`;pin.hidden=false}else pin.hidden=true;
+  const items=zcItems(j);
+  const html=items.length?items.map(x=>x.h).join(""):`<p class="zc-sys">${j.open?(en?"No messages yet. Be the first!":"Сообщений пока нет. Напишите первым!"):n<j.from?(en?"The chat opens an hour before the game.":"Чат откроется за час до начала матча."):(en?"Nobody wrote in this match chat.":"В чате этого матча никто не писал.")}</p>`;
+  if(html!==ZC.html){const atEnd=feed.scrollHeight-feed.scrollTop-feed.clientHeight<80||!ZC.html;ZC.html=html;const top=feed.scrollTop;feed.innerHTML=html;feed.scrollTop=atEnd?feed.scrollHeight:top}
+  zcFoot()}
+
+function zcFoot(){const f=zcE("zcFoot"),j=ZC.data||{},en=zcEn(),n=zcNowS();let key,h="";
+  const hidn=ZC_HIDE.size?`<p class="zc-hidn">${en?`Hidden people: ${ZC_HIDE.size}`:`Скрыто людей: ${ZC_HIDE.size}`} · <button type="button" data-zunhide>${en?"Show again":"Показать снова"}</button></p>`:"";
+  const re=ZC.re&&ZC.msgs.get(ZC.re);
+  if(!j.d)key="none";
+  else if(!TG){key="notg";h=`<p class="zc-ro"><b>${en?"Reading only":"Только чтение"}</b>${en?"You can write in the match chat from the app in Telegram.":"Писать в чат матча можно в приложении в Телеграме."}</p>`}
+  else if(!j.open&&n<j.from){key="before";h=`<p class="zc-ro"><b>${en?"The chat opens an hour before the game":"Чат откроется за час до начала"}</b>${esc(zcWhen(j.from))}</p>`}
+  else if(!j.open){key="after";h=`<p class="zc-ro"><b>${en?"The match chat is read-only now":"Чат матча — только для чтения"}</b>${en?"Writing was open until ":"Писать можно было до "}${esc(zcWhen(j.to))}</p>`}
+  else{key="in|"+(j.closed?1:0)+"|"+(re?re.id:0)+"|"+(j.fin?1:0);
+    h=(j.fin?`<p class="zc-until">${en?`You can write until ${esc(zcWhen(j.to))} · then read-only`:`Писать можно до ${esc(zcWhen(j.to))} · потом только чтение`}</p>`:"")
+     +(re?`<div class="zc-reply"><div><b data-notr>${en?"Reply to":"Ответ"} ${esc(re.me?(en?"yourself":"себе"):re.nm)}</b><span data-notr>${esc(re.tx||"")}</span></div><button type="button" data-zrecancel aria-label="${en?"Cancel reply":"Отменить ответ"}">×</button></div>`:"")
+     +`<div class="zc-in"><textarea id="zcTa" rows="1" maxlength="500" ${j.closed?"disabled ":""}placeholder="${j.closed?(en?"You can no longer write in the chat":"Писать в чат вам закрыто"):(en?"Write in the match chat":"Написать в чат матча")}" aria-label="${en?"Message":"Сообщение"}"></textarea><button type="button" class="zc-send" id="zcSend" aria-label="${en?"Send":"Отправить"}" disabled>→</button></div>`}
+  const full=key+"|"+LANG+"|"+ZC_HIDE.size;if(full===ZC.foot)return;ZC.foot=full;
+  const ta=zcE("zcTa"),keep=ta?ta.value:"",had=ta&&document.activeElement===ta;
+  f.innerHTML=h+hidn;const t2=zcE("zcTa");if(t2){if(keep){t2.value=keep;zcGrow(t2)}if(re||had)t2.focus()}}
+function zcGrow(t){t.style.height="44px";t.style.height=Math.min(120,t.scrollHeight+2)+"px";const s=zcE("zcSend");if(s)s.disabled=!t.value.trim()||ZC.busy}
+
+function zcSend(){const t=zcE("zcTa");if(!t||!zcCan()||ZC.busy)return;const tx=t.value.trim();if(!tx)return;
+  ZC.busy=true;zcE("zcSend").disabled=true;
+  zcApi("send",{tx,re:ZC.re||undefined}).then(r=>{t.value="";zcGrow(t);ZC.re=null;ZC.foot="";hap("light");
+    if(r.held)zcToast(zcEn()?"Message sent for review":"Сообщение отправлено на проверку",zcEn()?"Messages with links from new participants appear after the admin checks them.":"Сообщения со ссылками от новых участников появляются после проверки админом.");
+    else if(r.msg){ZC.msgs.set(r.msg.id,r.msg);ZC.html="";}
+    zcRender();const f=zcE("zcFeed");f.scrollTop=f.scrollHeight;setTimeout(zcTick,300)})
+   .catch(e=>{zcToast(e.message||(zcEn()?"Could not send":"Не получилось отправить"));hap("error")})
+   .finally(()=>{ZC.busy=false;const t2=zcE("zcTa");if(t2)zcGrow(t2)})}
+function zcReact(b,e){if(!zcCan())return;zcApi("react",Object.assign({emoji:e},b)).then(r=>{hap("sel");
+    if(b.id){const m=ZC.msgs.get(b.id);if(m){m.rx=r.rx;m.myrx=r.myrx}}else{ZC.data.ev=ZC.data.ev||{};ZC.data.ev[b.ev]=r.rx;ZC.data.evmy=ZC.data.evmy||{};ZC.data.evmy[b.ev]=r.myrx}
+    zcRender()}).catch(err=>zcToast(err.message||"…"))}
+
+function zcMenu(id){const box=zcE("zcMenu");if(!box)return;if(id==null){box.hidden=true;box.innerHTML="";return}
+  const m=ZC.msgs.get(id),j=ZC.data||{},en=zcEn();if(!m||(m.hid&&!j.own))return;const can=zcCan(),my=new Set(m.myrx||[]);
+  const it=(act,ic,t,s,cls)=>`<button type="button" data-zact="${act}"${cls?` class="${cls}"`:""}><span aria-hidden="true">${ic}</span><span>${t}${s?`<small>${s}</small>`:""}</span></button>`;
+  let list="";if(can&&!m.hid)list+=it("reply","↩︎",en?"Reply":"Ответить");
+  if(!m.me){list+=it("hide","🙈",en?"Hide this person":"Скрыть этого человека",en?"only for you":"только для вас");
+    if(can&&!m.myrep&&!m.hid)list+=it("report","⚑",en?"Report":"Пожаловаться","","bad")}
+  if(j.own){if(!m.hid)list+=it("pin","📌",en?"Pin":"Закрепить");if(!m.hid)list+=it("del","🗑",en?"Delete":"Удалить","","bad");if(!m.me)list+=it("ban","🚫",en?"Close the chat for this person":"Закрыть ему чат","","bad")}
+  box.innerHTML=`<div class="zc-mbg" data-zact="close"></div><div class="zc-menu" data-zmid="${id}" role="menu"><div class="zc-mprev" data-notr>${esc(m.tx||"")}</div>${can&&!m.hid?`<div class="zc-mrx">${ZC_EMO.map(e=>`<button type="button" data-zact="rx" data-e="${e}" class="${my.has(e)?"on":""}" aria-label="${e}">${e}</button>`).join("")}</div>`:""}${list?`<div class="zc-mlist">${list}</div>`:""}</div>`;
+  box.hidden=false;hap("medium")}
+function zcAct(act,b){const id=+b.closest("[data-zmid]")?.dataset.zmid,m=ZC.msgs.get(id),en=zcEn();
+  if(act==="close"||!m){zcMenu(null);return}zcMenu(null);
+  if(act==="rx")return zcReact({id},b.dataset.e);
+  if(act==="reply"){ZC.re=id;ZC.foot="";zcFoot();return}
+  if(act==="hide"){ZC_HIDE.add(m.a);try{localStorage.setItem("zv-chat-hide",JSON.stringify([...ZC_HIDE]))}catch(e){}ZC.html="";zcRender();zcToast(en?"Hidden for you":"Скрыто только для вас",en?"You can show them again below the input field.":"Вернуть можно внизу, под полем ввода.");return}
+  if(act==="report")return zcApi("report",{id}).then(()=>{m.myrep=true;zcToast(en?"Report sent":"Жалоба отправлена",en?"If three people report it, the message is hidden for everyone and the admin is notified.":"Если пожалуются трое, сообщение скроется у всех, а админ получит уведомление.")}).catch(e=>zcToast(e.message||"…"));
+  if(act==="pin")return zcApi("admin",{act:"pin",id}).then(r=>{ZC.data.pin=r.pin;zcRender()}).catch(e=>zcToast(e.message||"…"));
+  if(act==="del")return zcApi("admin",{act:"del",id}).then(()=>{m.hid="del";delete m.tx;ZC.html="";zcRender()}).catch(e=>zcToast(e.message||"…"));
+  if(act==="ban")return zcApi("admin",{act:"ban",id}).then(()=>zcToast(en?"Chat closed for this person":"Чат ему закрыт")).catch(e=>zcToast(e.message||"…"))}
+
+/* вход во вкладке «Матч»: ближайший или идущий матч «Салавата» */
+/* смена языка: чат и вход в него рисуются заново (тексты — тернарии, не автоперевод) */
+function zcLang(){const en=LANG==="en",bk=document.querySelector("#zvChat .zc-back");if(bk)bk.setAttribute("aria-label",en?"Back":"Назад");zcE("zvChat").setAttribute("aria-label",en?"Match chat":"Чат матча");
+  const eb=zcE("zcEb");if(eb&&zcE("zvChat").hidden)eb.textContent=en?"Match chat":"Чат матча";ZC.html="";ZC.foot="";zcRender();zcEntry()}
+function zcEntry(){const all=[...document.querySelectorAll(".zc-entry")];if(!all.length)return;const en=LANG==="en",n=zcNowS();
+  const a={set hidden(v){all.forEach(e=>e.hidden=v)},set innerHTML(v){all.forEach(e=>{if(e.innerHTML!==v)e.innerHTML=v})}};
+  if(UI==="lite"&&typeof ZTEAM!=="undefined"&&ZTEAM!=="sal"){a.hidden=true;return}
+  const ko=c=>Date.parse(`${c[0]}T${c[1]&&/^\d\d:\d\d$/.test(c[1])?c[1]:"23:59"}:00+03:00`)/1000;
+  const open=CAL.find(c=>n>=ko(c)-3600&&n<=ko(c)+86400),nx=CAL.find(c=>ko(c)>n);let sub;
+  if(open)sub=n<ko(open)?(en?`open · the game starts at ${zcTime(ko(open))}`:`открыт · матч в ${zcTime(ko(open))}`):(en?"open · discuss the game with other fans":"открыт · обсуждайте игру с болельщиками");
+  else if(nx)sub=en?`opens ${zcWhen(ko(nx)-3600)} · an hour before the game`:`откроется ${zcWhen(ko(nx)-3600)} · за час до матча`;
+  else{a.hidden=true;return}
+  a.innerHTML=`<span aria-hidden="true">💬</span><span><b>${en?"Match chat":"Чат матча"}</b><small>${esc(sub)}</small></span><span aria-hidden="true">›</span>`;a.hidden=false}
+
+(function(){const box=zcE("zvChat");if(!box)return;
+  box.addEventListener("click",e=>{const t=e.target;
+    if(t.closest('[data-zc="close"]'))return zcClose();
+    const ac=t.closest("[data-zact]");if(ac)return zcAct(ac.dataset.zact,ac);
+    if(t.closest("#zcSend"))return zcSend();
+    if(t.closest("[data-zrecancel]")){ZC.re=null;ZC.foot="";zcFoot();return}
+    if(t.closest("[data-zunhide]")){ZC_HIDE.clear();try{localStorage.removeItem("zv-chat-hide")}catch(err){}ZC.html="";ZC.foot="";zcRender();return}
+    if(t.closest("[data-zunpin]"))return zcApi("admin",{act:"unpin"}).then(()=>{delete ZC.data.pin;zcRender()}).catch(err=>zcToast(err.message||"…"));
+    const rx=t.closest("[data-zrx]");if(rx)return zcReact({id:+rx.dataset.zrx},rx.dataset.e);
+    const ev=t.closest("[data-zev]");if(ev)return zcReact({ev:ev.dataset.zev},ev.dataset.e);
+    const v=t.closest("[data-zvote]");if(v&&zcCan()&&ZC.data.poll){const pick=v.dataset.zvote;
+      zcApi("vote",{round:ZC.data.poll.r,pick}).then(r=>{ZC.data.poll=r.poll;hap("sel");zcRender()}).catch(err=>zcToast(err.message||"…"))}});
+  box.addEventListener("input",e=>{if(e.target.id==="zcTa")zcGrow(e.target)});
+  box.addEventListener("keydown",e=>{if(e.target.id==="zcTa"&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&matchMedia("(pointer:fine)").matches){e.preventDefault();zcSend()}
+    if(e.key==="Escape"){if(!zcE("zcMenu").hidden)zcMenu(null);else zcClose()}});
+  /* долгое нажатие на сообщение — меню */
+  const feed=zcE("zcFeed");
+  feed.addEventListener("pointerdown",e=>{const m=e.target.closest("[data-zm]");if(!m||e.target.closest("button"))return;const id=+m.dataset.zm,x=e.clientX,y=e.clientY;
+    clearTimeout(ZC.lp);ZC.lp=setTimeout(()=>{ZC.lp=null;zcMenu(id)},450);
+    const stop=ev=>{if(ev.type==="pointermove"&&Math.hypot(ev.clientX-x,ev.clientY-y)<8)return;clearTimeout(ZC.lp);feed.removeEventListener("pointermove",stop);feed.removeEventListener("pointerup",stop);feed.removeEventListener("pointercancel",stop)};
+    feed.addEventListener("pointermove",stop);feed.addEventListener("pointerup",stop);feed.addEventListener("pointercancel",stop)});
+  feed.addEventListener("contextmenu",e=>{const m=e.target.closest("[data-zm]");if(m){e.preventDefault();zcMenu(+m.dataset.zm)}});
+  addEventListener("hashchange",e=>{zcSync(e);setTimeout(zcEntry,0)});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!box.hidden)zcTick()});
+  document.addEventListener("click",e=>{if(e.target.closest("[data-team],[data-uiset]"))setTimeout(zcEntry,0)});
+  setInterval(()=>{if(!box.hidden)zcRender();zcEntry()},30000);
+  if(LANG==="en")zcLang();else zcEntry();zcSync()})();
 
 /* ===== подсказка прокрутки вбок у таблиц и панели ===== */
 (function(){const mark=el=>{const more=el.scrollWidth-el.clientWidth;el.classList.toggle("more-r",more-el.scrollLeft>6);el.classList.toggle("more-l",el.scrollLeft>6)};

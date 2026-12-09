@@ -592,6 +592,8 @@ def bot_update(u):
             return pro_callback(u["callback_query"])
         if str(u["callback_query"].get("data") or "").startswith("nt|"):
             return notify_callback(u["callback_query"])
+        if str(u["callback_query"].get("data") or "").startswith("ch|"):
+            return chat_callback(u["callback_query"])
         return mvp_vote(u["callback_query"])
     cm = u.get("my_chat_member")
     if cm and cm.get("chat", {}).get("type") == "private":
@@ -1144,6 +1146,13 @@ def razbor_tick(now):
     with LOCK:
         sent[key] = int(now)
         save("sent")
+    try:
+        extra = chat_razbor(d)
+    except Exception as e:
+        print("чат в разборе:", e, file=sys.stderr)
+        extra = ""
+    if extra:
+        text = text.rstrip() + "\n\n" + extra
     push(text, groups=False, reply_markup=kb("📊 Открыть разбор", "#razbor"))
     group_push(text, reply_markup=kb_url("📊 Открыть разбор", "razbor"))
     return True
@@ -1470,7 +1479,7 @@ def sr_goals_tick(d, g, now):
         done.append(k)
         ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
         head = f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}"
-        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine)
+        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine, **chat_mk(d))
         if ast:
             st.setdefault("ast", {})[k] = ast
         else:  # передачи допишем, когда появятся
@@ -1607,7 +1616,7 @@ def wants(sb, team, kind):
     return m == "all" or (m == "fin" and kind == "final")
 
 
-def push(text, silent=False, groups=True, team=None, kind=None, **extra):
+def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
     Шлёт в 4 потока (до ~25 сообщений в секунду, лимит Telegram — 30), чтобы последний подписчик не ждал минуту.
     Возвращает [(чат, номер сообщения)]."""
@@ -1629,7 +1638,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, **extra):
         out = [x for x in ex.map(one, uids) if x]
     n_ok = len(out)
     if groups:
-        out += group_push(text, silent=silent, log=False, **extra)
+        out += group_push(text, silent=silent, log=False, **(extra if gextra is None else gextra))
     try:
         botlog_add(text, n_ok, len(uids) - n_ok, sorted(set(errs))[:3] or None)
     except Exception as e:
@@ -1672,8 +1681,10 @@ def assists_tick(d, g, st, now):
             continue
         st.setdefault("ast", {})[f"{p['t']}|{p['who']}"] = ast
         text = goal_text(g, p["head"], p["us"], p["them"], p["who"], p["t"], ast)
+        mk = chat_mk(d)  # правка сообщения без reply_markup убрала бы кнопку чата
         for cid, mid in p["msgs"]:
-            tg("editMessageText", chat_id=cid, message_id=mid, text=text)
+            extra = mk.get("gextra", {}) if cid < 0 else {k: v for k, v in mk.items() if k != "gextra"}
+            tg("editMessageText", chat_id=cid, message_id=mid, text=text, **extra)
             time.sleep(0.03)
     st["pend"] = keep
 
@@ -1980,7 +1991,15 @@ def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None, per=
         pens = LIVE.get("pens", []) if LIVE.get("d") == d else []
     st = st if st is not None else load("sent").get(d + "live", {})
     ast = st.get("ast", {})
-    goals = [dict(f, a=ast.get(f"{f['t']}|{f['who']}", [])) for f in feed[-30:]]
+    seen = st.setdefault("seen", {})  # когда событие появилось (время по часам) — для ленты чата матча
+
+    def at(k, t):
+        if k not in seen:
+            guess = g["kickoff"] + min(t, 3600) // 1200 * 53 * 60 + min(t, 3600) % 1200 * 1.75 + max(0, t - 3600) * 1.5
+            seen[k] = int(now if now - guess < 1800 else guess)  # бот подключился поздно — примерное время
+        return seen[k]
+    goals = [dict(f, a=ast.get(f"{f['t']}|{f['who']}", []), at=at(f"{f['t']}|{f['who']}", f["t"])) for f in feed[-30:]]
+    pens = [dict(x, at=at(f"p|{x['t']}|{x['who']}", x["t"])) for x in (pens or [])]
     per = per or (LIVE.get("per") if LIVE.get("d") == d else None) or load("finals").get(d, {}).get("per")  # страница могла перестать отдавать цифры
     LIVE.clear()
     if x is None:
@@ -2153,7 +2172,7 @@ def live_tick(now):
     if not st["kick"] and now >= g["kickoff"]:
         st["kick"] = True
         if not late:
-            push(f"🏒 Матч начинается!\n{teams}")
+            push(f"🏒 Матч начинается!\n{teams}", **chat_mk(d))
     se = None
     try:
         mid = se_match_id(d, g["o"])
@@ -2228,7 +2247,7 @@ def live_tick(now):
                 ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
                 head = (f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}" if mine is False else f"Гол{ot.lower()}!")
                 # гол уходит сразу; передачи допишем в это же сообщение, когда их опубликуют
-                msgs = push(goal_text(g, head, us, them, who, t, []), silent=mine is False)
+                msgs = push(goal_text(g, head, us, them, who, t, []), silent=mine is False, **chat_mk(d))
                 st["pend"].append({"t": t, "who": who, "head": head, "us": us, "them": them, "msgs": msgs, "t0": now})
         # удаления обеих команд
         ours = our_surnames()
@@ -3228,6 +3247,694 @@ def set_goals(uid, on):
         save("subs")
 
 
+# ---------- чат болельщиков (docs/fan-chat/README.md): у каждого матча «Салавата» свой чат в приложении
+# Хранилище на матч — chat-ДАТА: {"n": последний номер, "msgs": [...], "ev": {событие: {эмодзи: [uid]}}, "poll": {...}};
+# общее — chatmeta: {"pin": {дата: {tx, t}}, "closed": {uid: t}, "cnt": {uid: опубликовано}, "rnot": {uid: t}}.
+# uid наружу не отдаём: в ответах подпись (nm) и короткий хэш (a) — для «скрыть этого человека».
+CHAT_OPEN = 3600  # писать можно за час до начала
+CHAT_LONG = 24 * 3600  # и сутки после начала, потом только чтение
+CHAT_MAX = 500
+CHAT_GAP = 5  # секунд между сообщениями одного человека
+CHAT_EMO = ("🔥", "👏", "😱", "😂", "😢")
+CHAT_REP = 3  # жалоб от разных людей — и сообщение скрыто
+CHAT_NEW = 5  # меньше стольких опубликованных сообщений — «новичок», ссылки от него — на проверку владельцу
+CHAT_SEEN = {}  # дата → {кто: когда опрашивал} — «в чате сейчас», только в памяти
+CHAT_LAST = {}  # uid → время последнего сообщения (частота)
+CHAT_OTHER = "Другой / соперник"
+
+# ----- фильтр мата: каждое слово с матерным корнем → ***; ловим латиницу вместо кириллицы, цифры, ё, звёздочки, точки,
+# буквы через пробел и повторы. Корни «еб», «ху(й)», «бля» — только в начале слова или после приставки:
+# иначе пострадали бы «хлебать», «потребитель», «страхую», «плохую», «рубля», «корабля».
+MAT_LAT = str.maketrans({"a": "а", "b": "в", "c": "с", "e": "е", "h": "н", "k": "к", "m": "м", "o": "о", "p": "р", "t": "т",
+                         "x": "х", "y": "у", "u": "и", "3": "з", "0": "о", "6": "б", "4": "ч", "@": "а", "ё": "е", "$": "с", "1": "и"})
+MAT_LAT2 = dict(MAT_LAT); MAT_LAT2.update({ord("b"): "б", ord("u"): "у"})  # вторая догадка: латиница как транслит (b — «б», u — «у»)
+MAT_PRE = r"(?:по|на|за|вы|у|от|ото|раз|рас|до|при|пере|недо|из|ис|об|обо|про|вз|вс|под|подъ|въ|съ|сь|о|ни|не|наи|разъ|объ|изъ|отъ)?"
+MAT_RE = re.compile(
+    r"^" + MAT_PRE + r"еб(?:[аеиоуыюяклнтшцчщ]|$)"  # ебать, заебал, уебок, съебал, ёб
+    r"|^" + MAT_PRE + r"ху[йяеию]"  # хуй, нахуй, похую, охуеть, нихуя
+    r"|пизд|п[ие]зд[ея]ц"  # пизда, распиздяй
+    r"|^бля(?!х)"  # бля, блядь, блять (но не «бляха»)
+    r"|долбо[её]б|^муда[кч]|^мудил|^мудо[зх]|залуп|^манд(?:а|ы|е|у|ой)$|^пид[оа]р|^пидр")
+
+
+def _mat_core(w):
+    """Варианты слова для проверки: нижний регистр, латиница и цифры → кириллица (две догадки), ё → е."""
+    w = w.lower()
+    if re.search(r"[а-яё]", w) or re.search(r"[0-9@$*]", w):
+        return {w.translate(MAT_LAT).replace("ё", "е"), w.translate(MAT_LAT2).replace("ё", "е")}
+    return {w.replace("ё", "е")}
+
+
+def _mat_hit(w):
+    """Есть ли в слове (уже приведённом _mat_core) матерный корень: как есть, без повторов букв, каждая часть через дефис/точку."""
+    if not w:
+        return False
+    parts = [w] + [x for x in re.split(r"[^\w*]+|_+", w) if x]
+    out = set()
+    for p in parts:
+        p = re.sub(r"[^\w*]|_", "", p)
+        out.add(p)
+        out.add(re.sub(r"(.)\1+", r"\1", p))
+    for p in out:
+        if "*" in p:  # звёздочка вместо буквы: подставляем гласные (не больше двух звёздочек)
+            if p.count("*") > 2 or not re.sub(r"\*", "", p):
+                continue
+            vs = "уиаеоыяю"
+            cands = [p]
+            for _ in range(p.count("*")):
+                cands = [c.replace("*", v, 1) for c in cands for v in vs]
+            if any(MAT_RE.search(c) for c in cands):
+                return True
+            continue
+        if MAT_RE.search(p):
+            return True
+    return False
+
+
+def mat_clean(text):
+    """Текст для чата: каждое матерное слово заменено на ***. Обычные слова и знаки препинания не трогаются."""
+    toks = re.split(r"(\s+)", text)
+    words = []  # (номер токена, начало, конец, ядро)
+    for i, t in enumerate(toks):
+        if not t or t.isspace():
+            continue
+        m = re.match(r"^([^\w*@$]*)(.*?)([^\w*@$]*)$", t, re.S)
+        if m and m.group(2):
+            words.append([i, m.group(1), m.group(3), m.group(2)])
+    bad = set()
+    for k, (i, a, b, core) in enumerate(words):
+        if any(_mat_hit(v) for v in _mat_core(core)):
+            bad.add(k)
+    # буквы через пробел: «х у й» — ряды однобуквенных слов, проверяем каждый отрезок от трёх букв
+    k = 0
+    while k < len(words):
+        j = k
+        while j < len(words) and len(words[j][3]) == 1 and (j == k or not words[j][1]):
+            j += 1
+            if words[j - 1][2]:
+                break
+        if j - k >= 3:
+            for s in range(k, j):
+                for e in range(s + 3, j + 1):
+                    if any(_mat_hit(v) for v in _mat_core("".join(w[3] for w in words[s:e]))):
+                        bad.update(range(s, e))
+        k = max(j, k + 1)
+    if not bad:
+        return text
+    drop = set()
+    for k in sorted(bad):
+        i, a, b, core = words[k]
+        if k - 1 in bad and len(core) == 1 and len(words[k - 1][3]) == 1:  # «х у й» → одна ***
+            toks[i] = b
+            if i - 1 >= 0 and toks[i - 1].isspace():
+                drop.add(i - 1)
+            continue
+        toks[i] = a + "***" + b
+    return "".join(t for n, t in enumerate(toks) if n not in drop)
+
+
+CHAT_LINK = re.compile(r"https?://|www\.|t\.me/|telegram\.me/|(?<![\w.])@[A-Za-z][\w]{3,}|\b[\w-]{2,}\.(?:ru|com|net|org|рф|su|io|me|info|biz|xyz|top|cc|tv|club|online|site|pro|bet|ua|by|kz)\b", re.I)
+
+
+def chat_a(uid):
+    return hmac.new((TOKEN or "zv").encode(), b"chat" + str(uid).encode(), hashlib.sha256).hexdigest()[:10]
+
+
+def chat_sig(u):
+    """Подпись: @ник; нет ника — имя из профиля и последние 4 цифры id («Ринат · #4821»)."""
+    if u.get("u"):
+        return "@" + u["u"]
+    name = (u.get("name") or "Болельщик").strip()[:30] or "Болельщик"
+    return f"{name} · #{str(u['id'])[-4:]}"
+
+
+def chat_game(d=None, now=None):
+    """Матч для чата: по дате, а без даты — идущий или ближайший (в окне «можно писать»), иначе последний сыгранный."""
+    now = now or time.time()
+    cal = calendar()
+    if d:
+        return (d, cal[d]) if d in cal else (None, None)
+    open_ = [x for x in sorted(cal.items()) if x[1]["kickoff"] - CHAT_OPEN <= now <= x[1]["kickoff"] + CHAT_LONG]
+    if open_:
+        return open_[-1]
+    nxt = [x for x in sorted(cal.items()) if x[1]["kickoff"] > now]
+    past = [x for x in sorted(cal.items()) if x[1]["kickoff"] <= now]
+    if past and now - past[-1][1]["kickoff"] < 3 * 86400:
+        return past[-1]
+    return nxt[0] if nxt else (past[-1] if past else (None, None))
+
+
+def chat_open(g, now=None):
+    now = now or time.time()
+    return bool(g) and g["kickoff"] - CHAT_OPEN <= now <= g["kickoff"] + CHAT_LONG
+
+
+def chat_store(d):
+    c = load("chat-" + d)
+    c.setdefault("n", 0)
+    c.setdefault("msgs", [])
+    c.setdefault("ev", {})
+    return c
+
+
+def chat_count(d):
+    """Сколько опубликованных (не скрытых) сообщений в чате матча — для кнопки «Обсудить в чате матча · N»."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d or ""):
+        return 0
+    return sum(1 for m in chat_store(d)["msgs"] if not m.get("hid") and not m.get("held"))
+
+
+def chat_kb(d, group=False):
+    n = chat_count(d)
+    text = "💬 Обсудить в чате матча" + (f" · {n}" if n else "")
+    if group:
+        return kb_url(text, "chat-" + d)
+    return kb(text, "#chat-" + d, style="primary")
+
+
+def chat_mk(d):
+    """Кнопка «Обсудить в чате матча · N» для push(): в личные — кнопка-приложение, в чаты болельщиков — ссылка."""
+    out = {}
+    try:  # кнопка не должна мешать «Матчу онлайн»
+        out["reply_markup"] = chat_kb(d)
+        gk = chat_kb(d, True)
+        out["gextra"] = {"reply_markup": gk} if gk else {}
+    except Exception as e:
+        print("кнопка чата:", e, file=sys.stderr)
+        out["gextra"] = {}
+    return out
+
+
+def chat_goals(d):
+    """Голы матча (как в «Матч онлайн»): [{t, who, mine, us, them}] — из трансляции или закреплённого итога."""
+    if LIVE.get("d") == d:
+        return list(LIVE.get("goals") or [])
+    return list((load("finals").get(d) or {}).get("goals") or [])
+
+
+def chat_fin(d, g, now):
+    if LIVE.get("d") == d:
+        return bool(LIVE.get("fin"))
+    return d in load("finals") or now > g["kickoff"] + 4 * 3600
+
+
+def chat_poll_opts(d):
+    """Три нападающих «Салавата» из состава на матч — лучшие по очкам за сезон; без состава опроса нет."""
+    ln = load("lineups").get(d) or {}
+    if not ln.get("ok"):
+        return []
+    fw = [x for row in (ln.get("f") or []) for x in row if x]
+    try:
+        with open(PAGE, encoding="utf8") as f:
+            raw = page_const(f.read(), "RAW") or []
+    except OSError:
+        raw = []
+    pts = {nk(r[1]): (r[4] or 0) + (r[5] or 0) for r in raw if len(r) > 5 and isinstance(r[4], int) and isinstance(r[5], int)}
+    fw.sort(key=lambda n: -pts.get(nk(n), -1))
+    return fw[:3]
+
+
+def chat_poll_win(opts, goal):
+    """Какой вариант опроса угадал этот гол: автор среди вариантов (гол «Салавата») или «Другой / соперник»."""
+    if goal.get("mine"):
+        for o in opts:
+            if same_sur(o, goal.get("who") or ""):
+                return o
+    return CHAT_OTHER
+
+
+def chat_poll(d, c, g, now):
+    """Опрос «Кто забьёт следующим?»: раунд = голов в матче сейчас; раунд закрывается следующим голом."""
+    p = c.get("poll")
+    if not p:
+        if not chat_open(g, now) or chat_fin(d, g, now):
+            return None
+        opts = chat_poll_opts(d)
+        if not opts:
+            return None
+        p = c["poll"] = {"opts": opts, "v": {}, "res": {}}
+    goals = chat_goals(d)
+    ch = False
+    for r in range(len(goals)):
+        if str(r) not in p["res"]:
+            gl = goals[r]
+            p["res"][str(r)] = {"who": gl.get("who") or "", "mine": gl.get("mine"), "win": chat_poll_win(p["opts"], gl), "t": gl.get("t")}
+            ch = True
+    if ch:
+        with LOCK:
+            save("chat-" + d)
+    return p
+
+
+def chat_poll_view(p, uid, d, g, now):
+    if not p:
+        return None
+    rnd = len(chat_goals(d))
+    fin = chat_fin(d, g, now)
+    opts = p["opts"] + [CHAT_OTHER]
+
+    def tally(r):
+        v = p["v"].get(str(r)) or {}
+        n = len(v)
+        return {"n": n, "c": {o: sum(1 for x in v.values() if x == o) for o in opts}, "my": v.get(uid) if uid else None}
+
+    res = []
+    for r in sorted(p["res"], key=int):
+        x = p["res"][r]
+        t = tally(int(r))
+        res.append({"r": int(r), "who": x["who"], "mine": x["mine"], "win": x["win"], "n": t["n"],
+                    "ok": t["c"].get(x["win"], 0), "my": t["my"], "t": x.get("t")})
+    out = {"opts": opts, "res": res, "open": not fin and chat_open(g, now)}
+    if out["open"]:
+        out.update(r=rnd, **tally(rnd))
+    return out
+
+
+def chat_seen(d, who, now):
+    s = CHAT_SEEN.setdefault(d, {})
+    s[who] = now
+    if len(s) > 5000 or now - s.get("_gc", 0) > 60:
+        for k in [k for k, t in s.items() if now - t > 60]:
+            del s[k]
+        s["_gc"] = now
+    return sum(1 for k, t in s.items() if k != "_gc" and now - t <= 60)
+
+
+def chat_msg_out(m, uid, own):
+    o = {"id": m["id"], "t": m["t"], "nm": m["nm"], "a": m["a"]}
+    if m.get("hid"):
+        o["hid"] = m["hid"]
+    else:
+        o["tx"] = m["tx"]
+        if m.get("re"):
+            o["re"] = m["re"]
+    if m.get("adm"):
+        o["adm"] = True
+    rx = {e: len(v) for e, v in (m.get("rx") or {}).items() if v}
+    if rx:
+        o["rx"] = rx
+    if uid:
+        my = [e for e, v in (m.get("rx") or {}).items() if uid in v]
+        if my:
+            o["myrx"] = my
+        if m["uid"] == uid:
+            o["me"] = True
+        if uid in (m.get("rep") or []):
+            o["myrep"] = True
+    if own:
+        o["rep"] = len(m.get("rep") or [])
+    return o
+
+
+def chat_top(c):
+    """«Сообщение матча» — больше всего реакций (при равенстве — раньше написанное); без реакций — нет."""
+    best = None
+    for m in c["msgs"]:
+        if m.get("hid") or m.get("held"):
+            continue
+        n = sum(len(v) for v in (m.get("rx") or {}).values())
+        if n and (not best or n > best[0]):
+            best = (n, m)
+    if not best:
+        return None
+    m = best[1]
+    rx = m.get("rx") or {}
+    e = max(rx, key=lambda k: len(rx[k]))
+    return {"id": m["id"], "nm": m["nm"], "tx": m["tx"], "n": best[0], "e": e, "en": len(rx[e])}
+
+
+def chat_state(d, uid=None, after=0, who=None, now=None):
+    """Ответ /api/public/chat: сообщения после after (без отложенных), реакции, закреп, опрос, «в чате сейчас», открыт ли чат."""
+    with LOCK:
+        return _chat_state(d, uid, after, who, now or time.time())
+
+
+def _chat_state(d, uid, after, who, now):
+    d, g = chat_game(d, now)
+    if not g:
+        return {"d": None}
+    c = chat_store(d)
+    meta = load("chatmeta")
+    own = bool(uid) and uid == owner_id()
+    vis = [m for m in c["msgs"] if not m.get("held")]
+    new = [m for m in vis if m["id"] > after][-300:]
+    out = {"d": d, "o": g["o"], "home": bool(g.get("home")), "kickoff": int(g["kickoff"]),
+           "from": int(g["kickoff"] - CHAT_OPEN), "to": int(g["kickoff"] + CHAT_LONG), "open": chat_open(g, now),
+           "fin": chat_fin(d, g, now), "now": chat_seen(d, who or uid or "?", now),
+           "total": sum(1 for m in vis if not m.get("hid")), "last": c["n"],
+           "msgs": [chat_msg_out(m, uid, own) for m in new]}
+    if after:  # уже показанные: новые реакции и скрытые
+        old = [m for m in vis if m["id"] <= after][-300:]
+        out["upd"] = {str(m["id"]): {"rx": {e: len(v) for e, v in (m.get("rx") or {}).items() if v},
+                                     "myrx": [e for e, v in (m.get("rx") or {}).items() if uid and uid in v]} for m in old if m.get("rx")}
+        out["hid"] = [m["id"] for m in old if m.get("hid")]
+    out["ev"] = {k: {e: len(v) for e, v in r.items() if v} for k, r in c["ev"].items()}
+    if uid:
+        out["evmy"] = {k: [e for e, v in r.items() if uid in v] for k, r in c["ev"].items() if any(uid in v for v in r.values())}
+        out["closed"] = uid in (meta.get("closed") or {})
+        out["own"] = own
+    pin = (meta.get("pin") or {}).get(d)
+    if pin:
+        out["pin"] = pin
+    p = chat_poll(d, c, g, now)
+    if p:
+        out["poll"] = chat_poll_view(p, uid, d, g, now)
+    if out["fin"]:
+        out["top"] = chat_top(c)
+    return out
+
+
+def chat_owner_msg(text, buttons):
+    o = owner_id()
+    if TOKEN and o:
+        tg("sendMessage", chat_id=int(o), text=text, reply_markup={"inline_keyboard": [buttons]})
+
+
+def chat_short(tx, n=60):
+    tx = re.sub(r"\s+", " ", tx).strip()
+    return tx if len(tx) <= n else tx[:n - 1].rstrip() + "…"
+
+
+def chat_find(c, mid):
+    for m in c["msgs"]:
+        if m["id"] == mid:
+            return m
+    return None
+
+
+def chat_send(u, b, now=None):
+    """POST /api/chat/send: (код, ответ)."""
+    now = now or time.time()
+    uid = u["id"]
+    d, g = chat_game(str(b.get("d") or "") or None, now)
+    if not g:
+        return 404, {"error": "Матч не найден"}
+    if not chat_open(g, now):
+        return 409, {"error": "Чат этого матча открыт для записи с часа до начала и сутки после"}
+    meta = load("chatmeta")
+    if uid in (meta.get("closed") or {}):
+        return 403, {"error": "Писать в чат вам закрыто"}
+    tx = str(b.get("tx") or "").replace("\r", "")
+    tx = re.sub(r"\n{3,}", "\n\n", tx).strip()
+    if not tx:
+        return 400, {"error": "Пустое сообщение"}
+    if len(tx) > CHAT_MAX:
+        return 400, {"error": f"Не длиннее {CHAT_MAX} символов"}
+    if now - CHAT_LAST.get(uid, 0) < CHAT_GAP:
+        return 429, {"error": "Не так часто — одно сообщение в 5 секунд"}
+    own = uid == owner_id()
+    clean = mat_clean(tx)
+    nm = chat_sig(u)
+    with LOCK:
+        c = chat_store(d)
+        re_ = None
+        rid = b.get("re")
+        if rid:
+            try:
+                rm = chat_find(c, int(rid))
+            except (TypeError, ValueError):
+                rm = None
+            if rm and not rm.get("hid") and not rm.get("held"):
+                re_ = {"id": rm["id"], "nm": rm["nm"], "tx": chat_short(rm["tx"], 80)}
+        held = not own and bool(CHAT_LINK.search(tx)) and (meta.get("cnt") or {}).get(uid, 0) < CHAT_NEW
+        c["n"] += 1
+        m = {"id": c["n"], "t": int(now), "uid": uid, "nm": nm, "a": chat_a(uid), "tx": clean}
+        if re_:
+            m["re"] = re_
+            m["reu"] = rm["uid"]
+        if own:
+            m["adm"] = True
+        if held:
+            m["held"] = True
+        c["msgs"].append(m)
+        if not held:
+            meta.setdefault("cnt", {})[uid] = meta.get("cnt", {}).get(uid, 0) + 1
+            save("chatmeta")
+        save("chat-" + d)
+        CHAT_LAST[uid] = now
+    if held:
+        chat_owner_msg(f"🔗 Не опубликовано, ссылка от новичка: {nm} — «{chat_short(clean, 120)}»",
+                       [{"text": "Опубликовать", "callback_data": f"ch|pub|{d}|{m['id']}", "style": "primary"},
+                        {"text": "Закрыть ему чат", "callback_data": f"ch|ban|{d}|{m['id']}", "style": "danger"}])
+        return 200, {"ok": True, "held": True}
+    if re_:
+        chat_replied(d, m, rm["uid"], now)
+    return 200, {"ok": True, "msg": chat_msg_out(m, uid, own)}
+
+
+def chat_replied(d, m, to, now):
+    """«💬 Вам ответили в чате матча» — только тому, кому ответили, не чаще раза в минуту, если бот у него включён."""
+    if not TOKEN or to == m["uid"]:
+        return False
+    sb = load("subs").get(to) or {}
+    if not sb.get("on"):
+        return False
+    meta = load("chatmeta")
+    with LOCK:
+        rn = meta.setdefault("rnot", {})
+        if now - rn.get(to, 0) < 60:
+            return False
+        rn[to] = int(now)
+        save("chatmeta")
+    tg("sendMessage", chat_id=int(to), text=f"💬 Вам ответили в чате матча\n{m['nm']}: «{chat_short(m['tx'], 200)}»",
+       reply_markup=kb("Открыть чат матча", "#chat-" + d, style="primary"))
+    return True
+
+
+def chat_react(u, b, now=None):
+    now = now or time.time()
+    uid = u["id"]
+    d, g = chat_game(str(b.get("d") or "") or None, now)
+    if not g:
+        return 404, {"error": "Матч не найден"}
+    e = str(b.get("emoji") or "")
+    if e not in CHAT_EMO:
+        return 400, {"error": "Такой реакции нет"}
+    if not chat_open(g, now):
+        return 409, {"error": "Чат матча уже только для чтения"}
+    with LOCK:
+        c = chat_store(d)
+        if b.get("ev"):
+            k = str(b["ev"])[:40]
+            if not re.fullmatch(r"[\w:|.-]+", k) or (len(c["ev"]) > 400 and k not in c["ev"]):
+                return 400, {"error": "Неверное событие"}
+            rx = c["ev"].setdefault(k, {})
+        else:
+            try:
+                m = chat_find(c, int(b.get("id")))
+            except (TypeError, ValueError):
+                m = None
+            if not m or m.get("hid") or m.get("held"):
+                return 404, {"error": "Сообщение не найдено"}
+            rx = m.setdefault("rx", {})
+        lst = rx.setdefault(e, [])
+        if uid in lst:
+            lst.remove(uid)  # повторное нажатие снимает реакцию
+        else:
+            lst.append(uid)
+        save("chat-" + d)
+        return 200, {"ok": True, "rx": {k: len(v) for k, v in rx.items() if v}, "myrx": [k for k, v in rx.items() if uid in v]}
+
+
+def chat_report(u, b, now=None):
+    now = now or time.time()
+    uid = u["id"]
+    d, g = chat_game(str(b.get("d") or "") or None, now)
+    if not g:
+        return 404, {"error": "Матч не найден"}
+    with LOCK:
+        c = chat_store(d)
+        try:
+            m = chat_find(c, int(b.get("id")))
+        except (TypeError, ValueError):
+            m = None
+        if not m or m.get("held"):
+            return 404, {"error": "Сообщение не найдено"}
+        if m["uid"] == uid:
+            return 400, {"error": "На своё сообщение жаловаться нельзя"}
+        rep = m.setdefault("rep", [])
+        if uid in rep:
+            return 200, {"ok": True, "again": True}
+        rep.append(uid)
+        hide = len(rep) >= CHAT_REP and not m.get("hid") and not m.get("kept")
+        if hide:
+            m["hid"] = "rep"
+        save("chat-" + d)
+    if hide:
+        chat_owner_msg(f"🛡 Скрыто после {CHAT_REP} жалоб: {m['nm']} — «{chat_short(m['tx'], 120)}»",
+                       [{"text": "Вернуть", "callback_data": f"ch|back|{d}|{m['id']}", "style": "primary"},
+                        {"text": "Закрыть ему чат", "callback_data": f"ch|ban|{d}|{m['id']}", "style": "danger"}])
+    return 200, {"ok": True}
+
+
+def chat_vote(u, b, now=None):
+    now = now or time.time()
+    uid = u["id"]
+    d, g = chat_game(str(b.get("d") or "") or None, now)
+    if not g:
+        return 404, {"error": "Матч не найден"}
+    with LOCK:
+        c = chat_store(d)
+        p = chat_poll(d, c, g, now)
+        if not p:
+            return 404, {"error": "Опроса нет: состав на матч ещё не вышел"}
+        if chat_fin(d, g, now) or not chat_open(g, now):
+            return 409, {"error": "Опрос закрыт"}
+        rnd = len(chat_goals(d))
+        try:
+            if int(b.get("round")) != rnd:
+                return 409, {"error": "Уже забили — голосуйте в новом раунде"}
+        except (TypeError, ValueError):
+            return 400, {"error": "Неверный раунд"}
+        pick = str(b.get("pick") or "")
+        if pick not in p["opts"] + [CHAT_OTHER]:
+            return 400, {"error": "Такого варианта нет"}
+        p["v"].setdefault(str(rnd), {})[uid] = pick
+        save("chat-" + d)
+        return 200, {"ok": True, "poll": chat_poll_view(p, uid, d, g, now)}
+
+
+def chat_ban(uid, on=True):
+    with LOCK:
+        meta = load("chatmeta")
+        cl = meta.setdefault("closed", {})
+        if on:
+            cl[uid] = int(time.time())
+        else:
+            cl.pop(uid, None)
+        save("chatmeta")
+
+
+def chat_publish(d, m):
+    """Отложенное сообщение (ссылка от новичка) — в ленту: новый номер, чтобы приложение его увидело."""
+    c = chat_store(d)
+    m.pop("held", None)
+    c["n"] += 1
+    m["id"] = c["n"]
+    c["msgs"].remove(m)
+    c["msgs"].append(m)
+    meta = load("chatmeta")
+    meta.setdefault("cnt", {})[m["uid"]] = meta.get("cnt", {}).get(m["uid"], 0) + 1
+    save("chatmeta")
+
+
+def chat_admin(u, b, now=None):
+    """POST /api/chat/admin — только владелец: del (удалить), ban/unban (закрыть/вернуть чат автору), pin/unpin."""
+    if u["id"] != owner_id():
+        return 403, {"error": "Это может только админ"}
+    d, g = chat_game(str(b.get("d") or "") or None, now)
+    if not g:
+        return 404, {"error": "Матч не найден"}
+    act = str(b.get("act") or "")
+    with LOCK:
+        c = chat_store(d)
+        meta = load("chatmeta")
+        m = None
+        if b.get("id") is not None:
+            try:
+                m = chat_find(c, int(b.get("id")))
+            except (TypeError, ValueError):
+                m = None
+        if act == "unpin":
+            (meta.get("pin") or {}).pop(d, None)
+            save("chatmeta")
+            return 200, {"ok": True}
+        if act == "pin":
+            tx = str(b.get("tx") or (m["tx"] if m and not m.get("hid") else "")).strip()[:CHAT_MAX]
+            if not tx:
+                return 400, {"error": "Нечего закрепить"}
+            meta.setdefault("pin", {})[d] = {"tx": tx, "t": int(time.time())}
+            save("chatmeta")
+            return 200, {"ok": True, "pin": meta["pin"][d]}
+        if not m:
+            return 404, {"error": "Сообщение не найдено"}
+        if act == "del":
+            m["hid"] = "del"
+            m.pop("held", None)
+            save("chat-" + d)
+            return 200, {"ok": True}
+        if act in ("ban", "unban"):
+            chat_ban(m["uid"], act == "ban")
+            return 200, {"ok": True}
+    return 400, {"error": "Неизвестное действие"}
+
+
+def chat_callback(q):
+    """Кнопки владельца под сообщениями модерации: ch|back|дата|номер, ch|pub|…, ch|ban|…, ch|unban|…"""
+    ans = {"method": "answerCallbackQuery", "callback_query_id": q.get("id")}
+    if str((q.get("from") or {}).get("id") or "") != owner_id():
+        return dict(ans, text="Это может только админ")
+    try:
+        _, act, d, mid = (q.get("data") or "").split("|")
+        mid = int(mid)
+    except ValueError:
+        return ans
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+        return ans
+    with LOCK:
+        c = chat_store(d)
+        m = chat_find(c, mid)
+        if not m:
+            return dict(ans, text="Сообщение не найдено")
+        if act == "back":
+            m.pop("hid", None)
+            m["kept"] = True  # вернул админ — новые жалобы его больше не скрывают
+            done = "↩️ Возвращено"
+        elif act == "pub":
+            if m.get("held"):
+                chat_publish(d, m)
+            done = "✅ Опубликовано"
+        elif act == "ban":
+            chat_ban(m["uid"], True)
+            if m.get("held"):
+                m.pop("held", None)
+                m["hid"] = "del"
+            done = "🚫 Чат ему закрыт"
+        elif act == "unban":
+            chat_ban(m["uid"], False)
+            done = "✅ Чат ему снова открыт"
+        else:
+            return ans
+        save("chat-" + d)
+    msg = q.get("message") or {}
+    if msg.get("message_id"):
+        rows = [[{"text": "Вернуть ему чат", "callback_data": f"ch|unban|{d}|{mid}"}]] if act == "ban" else []
+        tg("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=(msg.get("text") or "") + f"\n{done}",
+           reply_markup={"inline_keyboard": rows})
+    return dict(ans, text=done)
+
+
+def chat_razbor(d):
+    """Строки для утреннего разбора: «Сообщение матча» и итог опроса. Чата не было — пусто."""
+    try:
+        c = load("chat-" + d)
+    except Exception:
+        return ""
+    if not c or not c.get("msgs"):
+        return ""
+    out = []
+    top = chat_top(chat_store(d))
+    if top:
+        out.append(f"💬 Сообщение матча ({top['e']} {top['en']}): {top['nm']} — «{chat_short(top['tx'], 160)}»")
+    p = c.get("poll") or {}
+    lines = []
+    for r in sorted((p.get("res") or {}), key=int):
+        x = p["res"][r]
+        v = (p.get("v") or {}).get(r) or {}
+        if not v:
+            continue
+        ok = sum(1 for pk in v.values() if pk == x["win"])
+        who = chat_sur(x["who"]) if x.get("mine") and x.get("who") else "соперник" if x.get("mine") is False else (x.get("who") or "?")
+        lines.append(f"{who} — угадали {round(100 * ok / len(v))}%")
+    if lines:
+        out.append("🎯 «Кто забьёт следующим»: " + "; ".join(lines))
+    return "\n".join(out)
+
+
+def chat_sur(n):
+    return (n or "").split(" ")[-1]
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "zvenya"
 
@@ -3283,6 +3990,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, public_lineup())
         if p[:3] == ["api", "public", "status"]:
             return self.send(200, bot_status())
+        if p[:3] == ["api", "public", "chat"]:
+            q = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
+            d = q.get("d") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", q.get("d") or "") else None
+            try:
+                after = max(0, int(q.get("after") or 0))
+            except ValueError:
+                after = 0
+            u = self.user() if self.headers.get("X-Tg-Init") else None
+            who = u["id"] if u else "ip:" + hashlib.sha256(((self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0] or "").encode()).hexdigest()[:12]
+            return self.send(200, chat_state(d, u["id"] if u else None, after, who))
         u = self.user()
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
@@ -3406,6 +4123,15 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"error": "нет подписи Телеграма"})
         if p[:2] == ["api", "pro"]:
             return self.send(200, pro_request(u))
+        if p[:2] == ["api", "chat"] and len(p) == 3 and p[2] in ("send", "react", "report", "vote", "admin"):
+            try:
+                b = self.body()
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            if not isinstance(b, dict):
+                return self.send(400, {"error": "неверные данные"})
+            code, ans = {"send": chat_send, "react": chat_react, "report": chat_report, "vote": chat_vote, "admin": chat_admin}[p[2]](u, b)
+            return self.send(code, ans)
         if p[:2] == ["api", "profiles"]:
             try:
                 ids = self.body().get("ids") or []
