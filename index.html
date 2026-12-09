@@ -1328,7 +1328,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.159";
+const APP_VERSION="1.115.160";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -4912,7 +4912,7 @@ function zcRender(){const box=zcE("zvChat");if(!box||box.hidden)return;const j=Z
   zcE("zcTitle").innerHTML=zcTitle(j);const [pc,pt]=zcPill(j),pe=zcE("zcPill");pe.className="zc-pill"+(pc?" "+pc:"");pe.textContent=pt;pe.hidden=!pt;
   const pin=zcE("zcPin");if(j.pin){pin.innerHTML=`<span aria-hidden="true">📌</span><div><b>${en?"Pinned · admin":"Закреплено · админ"}</b><span data-notr>${esc(j.pin.tx)}</span></div>${j.own?`<button type="button" data-zunpin>${en?"Unpin":"Открепить"}</button>`:""}`;pin.hidden=false}else pin.hidden=true;
   const items=zcItems(j);
-  const html=items.length?items.map(x=>x.h).join(""):`<p class="zc-sys">${j.open?(en?"No messages yet. Be the first!":"Сообщений пока нет. Напишите первым!"):n<j.from?(en?"The chat opens an hour before the game.":"Чат откроется за час до начала матча."):(en?"Nobody wrote in this match chat.":"В чате этого матча никто не писал.")}</p>`;
+  const html=items.length?items.map(x=>x.h).join(""):`<p class="zc-sys">${j.open?(en?"No messages yet. Be the first!":"Сообщений пока нет. Напишите первым!"):n<j.from?(en?`The chat of this game opens ${zcWhen(j.from)}, when the previous game's chat closes.`:`Чат этого матча откроется ${zcWhen(j.from)} — когда закроется чат прошлого матча.`):(en?"Nobody wrote in this match chat.":"В чате этого матча никто не писал.")}</p>`;
   if(html!==ZC.html){const atEnd=feed.scrollHeight-feed.scrollTop-feed.clientHeight<80||!ZC.html;ZC.html=html;const top=feed.scrollTop;feed.innerHTML=html;feed.scrollTop=atEnd?feed.scrollHeight:top}
   zcFoot()}
 
@@ -4921,7 +4921,7 @@ function zcFoot(){const f=zcE("zcFoot"),j=ZC.data||{},en=zcEn(),n=zcNowS();let k
   const re=ZC.re&&ZC.msgs.get(ZC.re);
   if(!j.d)key="none";
   else if(!TG){key="notg";h=`<p class="zc-ro"><b>${en?"Reading only":"Только чтение"}</b>${en?"You can write in the match chat from the app in Telegram.":"Писать в чат матча можно в приложении в Телеграме."}</p>`}
-  else if(!j.open&&n<j.from){key="before";h=`<p class="zc-ro"><b>${en?"The chat opens an hour before the game":"Чат откроется за час до начала"}</b>${esc(zcWhen(j.from))}</p>`}
+  else if(!j.open&&n<j.from){key="before";h=`<p class="zc-ro"><b>${en?"The chat of this game opens":"Чат этого матча откроется"}</b>${esc(zcWhen(j.from))}</p>`}
   else if(!j.open){key="after";h=`<p class="zc-ro"><b>${en?"The match chat is read-only now":"Чат матча — только для чтения"}</b>${en?"Writing was open until ":"Писать можно было до "}${esc(zcWhen(j.to))}</p>`}
   else{key="in|"+(j.closed?1:0)+"|"+(re?re.id:0)+"|"+(j.fin?1:0);
     h=(j.fin?`<p class="zc-until">${en?`You can write until ${esc(zcWhen(j.to))} · then read-only`:`Писать можно до ${esc(zcWhen(j.to))} · потом только чтение`}</p>`:"")
@@ -4975,9 +4975,11 @@ function zcEntry(){const all=[...document.querySelectorAll(".zc-entry")];if(!all
   if(UI==="lite"&&typeof ZTEAM!=="undefined"&&ZTEAM!=="sal"){a.hidden=true;return}
   if(!ZC.ok){a.hidden=true;zcProbe();return}
   const ko=c=>Date.parse(`${c[0]}T${c[1]&&/^\d\d:\d\d$/.test(c[1])?c[1]:"23:59"}:00+03:00`)/1000;
-  const open=CAL.find(c=>n>=ko(c)-3600&&n<=ko(c)+86400),nx=CAL.find(c=>ko(c)>n);let sub;
-  if(open)sub=n<ko(open)?(en?`open · the game starts at ${zcTime(ko(open))}`:`открыт · матч в ${zcTime(ko(open))}`):(en?"open · discuss the game with other fans":"открыт · обсуждайте игру с болельщиками");
-  else if(nx)sub=en?`opens ${zcWhen(ko(nx)-3600)} · an hour before the game`:`откроется ${zcWhen(ko(nx)-3600)} · за час до матча`;
+  /* чат открыт всегда: чат следующего матча открывается, как только закрылся чат прошлого (через сутки после его начала) — как chat_from на сервере */
+  const cal=CAL.map(ko).sort((x,y)=>x-y),from=k=>{const p=cal.filter(x=>x<k);return p.length?Math.min(p[p.length-1]+86400,k-3600):0};
+  const op=cal.find(k=>n>=from(k)&&n<=k+86400),nx=cal.find(k=>k>n);let sub;
+  if(op)sub=n<op?(op-n<12*3600?(en?`open · the game starts at ${zcTime(op)}`:`открыт · матч в ${zcTime(op)}`):(en?`open · next game ${zcWhen(op)}`:`открыт · матч ${zcWhen(op)}`)):(en?"open · discuss the game with other fans":"открыт · обсуждайте игру с болельщиками");
+  else if(nx)sub=en?`opens ${zcWhen(from(nx))}`:`откроется ${zcWhen(from(nx))}`;
   else{a.hidden=true;return}
   a.innerHTML=`<span aria-hidden="true">💬</span><span><b>${en?"Match chat":"Чат матча"}</b><small>${esc(sub)}</small></span><span aria-hidden="true">›</span>`;a.hidden=false}
 

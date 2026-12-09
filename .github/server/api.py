@@ -3251,8 +3251,8 @@ def set_goals(uid, on):
 # Хранилище на матч — chat-ДАТА: {"n": последний номер, "msgs": [...], "ev": {событие: {эмодзи: [uid]}}, "poll": {...}};
 # общее — chatmeta: {"pin": {дата: {tx, t}}, "closed": {uid: t}, "cnt": {uid: опубликовано}, "rnot": {uid: t}}.
 # uid наружу не отдаём: в ответах подпись (nm) и короткий хэш (a) — для «скрыть этого человека».
-CHAT_OPEN = 3600  # писать можно за час до начала
-CHAT_LONG = 24 * 3600  # и сутки после начала, потом только чтение
+CHAT_OPEN = 3600  # чат следующего матча открыт самое позднее за час до начала (если прошлый матч был меньше чем за сутки)
+CHAT_LONG = 24 * 3600  # писать можно до суток после начала, потом только чтение; тогда же открывается чат следующего матча
 CHAT_MAX = 500
 CHAT_GAP = 5  # секунд между сообщениями одного человека
 CHAT_EMO = ("🔥", "👏", "😱", "😂", "😢")
@@ -3374,7 +3374,7 @@ def chat_game(d=None, now=None):
     cal = calendar()
     if d:
         return (d, cal[d]) if d in cal else (None, None)
-    open_ = [x for x in sorted(cal.items()) if x[1]["kickoff"] - CHAT_OPEN <= now <= x[1]["kickoff"] + CHAT_LONG]
+    open_ = [x for x in sorted(cal.items()) if chat_from(x[1]) <= now <= x[1]["kickoff"] + CHAT_LONG]
     if open_:
         return open_[-1]
     nxt = [x for x in sorted(cal.items()) if x[1]["kickoff"] > now]
@@ -3384,9 +3384,16 @@ def chat_game(d=None, now=None):
     return nxt[0] if nxt else (past[-1] if past else (None, None))
 
 
+def chat_from(g):
+    """С какого времени в чат матча можно писать: чат открыт всегда — чат следующего матча открывается,
+    как только закрылся чат прошлого (через сутки после его начала), но не позже чем за час до начала."""
+    prev = [x["kickoff"] for x in calendar().values() if x["kickoff"] < g["kickoff"]]
+    return min(max(prev) + CHAT_LONG, g["kickoff"] - CHAT_OPEN) if prev else 0
+
+
 def chat_open(g, now=None):
     now = now or time.time()
-    return bool(g) and g["kickoff"] - CHAT_OPEN <= now <= g["kickoff"] + CHAT_LONG
+    return bool(g) and chat_from(g) <= now <= g["kickoff"] + CHAT_LONG
 
 
 def chat_store(d):
@@ -3579,7 +3586,7 @@ def _chat_state(d, uid, after, who, now):
     vis = [m for m in c["msgs"] if not m.get("held")]
     new = [m for m in vis if m["id"] > after][-300:]
     out = {"d": d, "o": g["o"], "home": bool(g.get("home")), "kickoff": int(g["kickoff"]),
-           "from": int(g["kickoff"] - CHAT_OPEN), "to": int(g["kickoff"] + CHAT_LONG), "open": chat_open(g, now),
+           "from": int(chat_from(g)), "to": int(g["kickoff"] + CHAT_LONG), "open": chat_open(g, now),
            "fin": chat_fin(d, g, now), "now": chat_seen(d, who or uid or "?", now),
            "total": sum(1 for m in vis if not m.get("hid")), "last": c["n"],
            "msgs": [chat_msg_out(m, uid, own) for m in new]}

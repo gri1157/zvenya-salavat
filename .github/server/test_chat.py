@@ -47,7 +47,8 @@ expect(f"имена и клубы из index.html не трогаются ({len(
 # ----- обстановка: матч 16.12.2026 в 21:00 по Уфе, владелец — 900
 KO = datetime.fromisoformat("2026-12-16T19:00:00").replace(tzinfo=api.MSK).timestamp()
 D = "2026-12-16"
-api.calendar = lambda: {D: {"o": "Ак Барс", "home": False, "kickoff": KO, "deadline": KO - 600},
+api.calendar = lambda: {"2026-12-13": {"o": "Северсталь", "home": True, "kickoff": KO - 3 * 86400, "deadline": KO - 3 * 86400 - 600},
+                        D: {"o": "Ак Барс", "home": False, "kickoff": KO, "deadline": KO - 600},
                         "2026-12-19": {"o": "Адмирал", "home": True, "kickoff": KO + 3 * 86400, "deadline": KO + 3 * 86400 - 600}}
 api.owner_id = lambda: "900"
 sent = []
@@ -70,7 +71,11 @@ def send(uid, tx, at, re_=None):
 
 
 T0 = KO - 30 * 60  # за 30 минут до начала
-expect("до окна писать нельзя", api.chat_send(U["2"], {"d": D, "tx": "рано"}, KO - 2 * 3600)[0], 409)
+expect("пока открыт чат прошлого матча, в этот писать нельзя", api.chat_send(U["2"], {"d": D, "tx": "рано"}, KO - 2 * 86400 - 600)[0], 409)
+expect("чат открыт заранее — сразу после чата прошлого матча", (api.chat_open(api.calendar()[D], KO - 2 * 86400 + 60), api.chat_open(api.calendar()[D], KO - 2 * 3600)), (True, True))
+expect("открыт всегда ровно один чат", [api.chat_game(None, t)[0] for t in (KO - 3 * 86400 + 3600, KO - 2 * 86400 + 60, KO + 23 * 3600, KO + 25 * 3600)],
+       ["2026-12-13", D, D, "2026-12-19"])
+expect("первый матч в календаре — чат открыт и до него", api.chat_from({"kickoff": KO - 3 * 86400}), 0)
 expect("после суток — только чтение", api.chat_send(U["2"], {"d": D, "tx": "поздно"}, KO + 25 * 3600)[0], 409)
 c, r = send("2", "Кузнецов в третьей, наконец-то", T0)
 expect("сообщение принято", (c, r["msg"]["nm"], r["msg"]["tx"], "uid" in r["msg"]), (200, "@salavat_fan02", "Кузнецов в третьей, наконец-то", False))
