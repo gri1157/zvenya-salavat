@@ -1,12 +1,15 @@
-"""Игроки «Салавата» в составе «Тороса» → отметка «в Торосе» в составе «Салавата» (INJ для полевых, GINJ для вратарей).
+"""Игроки «Салавата» в заявке «Тороса» / «Толпара» → отметка «в Торосе» / «в Толпаре» в составе «Салавата»
+(INJ для полевых, GINJ для вратарей).
 Запуск: python3 .github/data/farm_moves.py index.html [https://сервер | ответ.json] [--dry]
-Источник — /api/public/teams сервера, поле toros.from_sal: кого сервер увидел в заявке «Тороса» на матч
-(онлайн-трансляция ВХЛ) и кто с тех пор не играл за «Салават». Только добавляет и обновляет отметки, ничего не удаляет:
+Источник — /api/public/teams сервера, поля toros.from_sal и tolpar.from_sal: кого сервер увидел в заявке на матч
+(онлайн-трансляция ВХЛ, текстовая трансляция МХЛ) и кто с тех пор не играл за «Салават». Только добавляет и обновляет отметки, ничего не удаляет:
 когда игрок снова сыграет за «Салават», его отметку уберёт add_game.py.
 Сервер не отвечает — ничего не меняет и выходит с кодом 0 (статистика фарм-клубов важнее)."""
 import json, re, sys, urllib.request
 
-MARK = 'в Торосе'
+# команда → (отметка, родительный падеж, источник заявки)
+FARM = {'toros': ('в Торосе', '«Тороса»', 'онлайн-трансляция ВХЛ'), 'tolpar': ('в Толпаре', '«Толпара»', 'текстовая трансляция МХЛ')}
+MARK = FARM['toros'][0]
 
 
 def jdump(x):
@@ -28,13 +31,14 @@ def goalies(h):
     return set(re.findall(r'\bname:"([^"]+)"', h[i:j])) if i >= 0 else set()
 
 
-def note(x):
+def note(x, key='toros'):
     y, m, d = x['d'].split('-')
-    return 'в составе «Тороса» на матч с «%s» %d.%d (онлайн-трансляция ВХЛ)' % (x['o'], int(d), int(m))
+    return 'в составе %s на матч %d.%d (%s)' % (FARM[key][1], int(d), int(m), FARM[key][2])
 
 
-def apply(h, from_sal):
-    """Новый текст index.html и список изменений."""
+def apply(h, from_sal, key='toros'):
+    """Новый текст index.html и список изменений (from_sal — заявка команды key)."""
+    mark = FARM[key][0]
     raw = {r[1] for r in const(h, 'RAW')[0] if r[1]}
     gk = goalies(h)
     done = []
@@ -43,9 +47,9 @@ def apply(h, from_sal):
         ch = False
         for x in from_sal:
             n = x.get('name')
-            if n not in names or (m.get(n) or [''])[0] == MARK:
+            if n not in names or (m.get(n) or [''])[0] == mark:
                 continue
-            m[n] = [MARK, note(x)]
+            m[n] = [mark, note(x, key)]
             ch = True
             done.append('%s: %s — %s' % (c, n, m[n][1]))
         if ch:
@@ -65,10 +69,16 @@ def main():
     except Exception as e:
         print('сервер не ответил (%s) — отметки «в Торосе» не трогаю' % e)
         return
-    fs = ((j or {}).get('toros') or {}).get('from_sal') or []
     h = open(path, encoding='utf-8').read()
-    out, done = apply(h, fs)
-    print('\n'.join(done) if done else 'новых игроков «Салавата» в составе «Тороса» нет (сервер: %d)' % len(fs))
+    out, done = h, []
+    for key in FARM:
+        fs = ((j or {}).get(key) or {}).get('from_sal') or []
+        out, dn = apply(out, fs, key)
+        done += dn
+        if not dn:
+            print('новых игроков «Салавата» в заявке %s нет (сервер: %d)' % (FARM[key][1], len(fs)))
+    if done:
+        print('\n'.join(done))
     if done and '--dry' not in sys.argv:
         open(path, 'w', encoding='utf-8').write(out)
 

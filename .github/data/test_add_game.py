@@ -144,8 +144,12 @@ gk = [n for n in GK if n not in GINJ0][0]
 fs = [{'name': sk, 'd': '2026-12-11', 'o': 'Динамо СПб'}, {'name': gk, 'd': '2026-12-11', 'o': 'Динамо СПб'}, {'name': 'Нет Такого', 'd': '2026-12-11', 'o': 'Динамо СПб'}]
 out, done = F.apply(h, fs)
 I2, G2 = A.const(out, 'INJ')[0], A.const(out, 'GINJ')[0]
-ok = (I2.get(sk) == ['в Торосе', 'в составе «Тороса» на матч с «Динамо СПб» 11.12 (онлайн-трансляция ВХЛ)'] and G2.get(gk, [''])[0] == 'в Торосе'
+ok = (I2.get(sk) == ['в Торосе', 'в составе «Тороса» на матч 11.12 (онлайн-трансляция ВХЛ)'] and G2.get(gk, [''])[0] == 'в Торосе'
       and gk not in I2 and len(done) == 2 and 'Нет Такого' not in out and F.apply(out, fs)[1] == []
       and {k: v for k, v in I2.items() if k != sk} == INJ0)
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'farm_moves: %s и вратарь %s — «в Торосе», повторно ничего не меняет' % (sk, gk))
+# farm_moves, «Толпар»: «в Толпаре», в том числе вместо «в Торосе»
+out3, done3 = F.apply(out, [{'name': sk, 'd': '2026-12-13', 'o': 'МХК Молот'}], 'tolpar')
+ok = A.const(out3, 'INJ')[0].get(sk) == ['в Толпаре', 'в составе «Толпара» на матч 13.12 (текстовая трансляция МХЛ)'] and len(done3) == 1 and F.apply(out3, [{'name': sk, 'd': '2026-12-13', 'o': 'МХК Молот'}], 'tolpar')[1] == []
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'farm_moves: заявка «Толпара» — %s «в Толпаре»' % sk)
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
