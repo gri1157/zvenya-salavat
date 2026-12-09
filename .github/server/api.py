@@ -2734,7 +2734,7 @@ def _otext(h):
 
 def online_name(s):
     """«97. Чуркин Алексей», «Яковлев Егор А.» → «Алексей Чуркин», «Егор Яковлев» (как в составах приложения)."""
-    w = [x for x in re.sub(r"^\s*\d+\.\s*", "", _otext(s)).split() if not re.fullmatch(r"[А-ЯЁA-Z][а-яёa-z]?\.", x)]
+    w = [x for x in re.sub(r"^\s*\d+\.\s*", "", _otext(s).replace("\u0301", "")).split() if not re.fullmatch(r"[А-ЯЁA-Z][а-яёa-z]?\.", x)]
     return " ".join(w[1:] + w[:1]) if len(w) >= 2 else " ".join(w)
 
 
@@ -2778,6 +2778,15 @@ def online_parse(page):
             n = f"{first.strip()} {last.strip()}"
             if n not in comp[side]:
                 comp[side].append(n)
+    i = page.find('id="tab-game-teams"')  # МХЛ: вкладка «составы» — блоки игроков слева (хозяева) и справа (m-tr, гости)
+    if i >= 0 and not (comp["A"] or comp["B"]):
+        j = page.find('id="tab-game-', i + 10)
+        for part in page[i:j if j > 0 else len(page)].split('<div class="b-short_lg_block')[1:]:
+            side = "B" if "m-tr" in part[:part.find('"')] else "A"
+            for num, last, first in re.findall(r'<a href="[^"]*/players/\d+/?"[^>]*>\s*<b>\s*(\d+)\.\s*<span>([^<]+)</span>\s*<span>([^<]+)</span>', part):
+                n = online_name(f"{num}. {last} {first}")
+                if n not in comp[side]:
+                    comp[side].append(n)
     return {"goals": sorted(goals.values(), key=lambda g: (g["h"] + g["a"], g["t"])), "pens": sorted(pens.values(), key=lambda p: p["t"]), "comp": comp}
 
 
@@ -2887,7 +2896,7 @@ def team_tick(key, now):
     if se and se["ko"] and not ko:
         ko = se["ko"]
     on = online_feed(key, d, now) if key in ONLINE and rec else None
-    if key == "toros" and on:
+    if on:
         try:
             farm_lineup(key, d, rec, on["comp"]["A" if rec["home"] else "B"], now)
         except Exception as e:
@@ -3278,7 +3287,7 @@ def moves_data():
 
 def farm_lineup(key, d, rec, names, now):
     """Игроки «Салавата» в составе фарм-клуба на матч (состав — из онлайн-трансляции лиги, появляется до начала): сразу
-    сообщение «⬇️ …» (переключатель «вызовы» в /settings) и отметка для приложения — в составе «Салавата» он «в Торосе».
+    сообщение «⬇️ …» (переключатель «вызовы» в /settings) и отметка для приложения — в составе «Салавата» он «в Торосе» / «в Толпаре».
     Кто и так числится в фарм-клубе (INJ/GINJ в приложении или последним играл там), о том не пишем."""
     if not names:
         return
@@ -3295,7 +3304,7 @@ def farm_lineup(key, d, rec, names, now):
         new = last.get(k) != key  # уже знали, что он там (статистика ВХЛ, прошлый состав), — без сообщения
         if new:
             last[k], ch = key, True
-        if T["name"] in D["inj"].get(k, ""):  # приложение и так пишет «в Торосе»
+        if T["name"] in D["inj"].get(k, ""):  # приложение и так пишет «в Торосе» / «в Толпаре»
             continue
         name = D["names"].get(k, n)
         if fm.get(k) != {"name": name, "k": key, "d": d, "o": rec["o"]}:
