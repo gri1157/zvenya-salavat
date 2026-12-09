@@ -9,7 +9,15 @@ def trim(h):
     return re.sub(r"\s+", " ", h)
 
 
-g = api.fetch("https://text.mhl.khl.ru/")
+import time
+g = ""
+for _ in range(4):
+    try:
+        g = api.fetch("https://text.mhl.khl.ru/")
+        break
+    except Exception as e:
+        print("list ERR", e)
+        time.sleep(10)
 print("links", list(dict.fromkeys(re.findall(r'href="([^"#]+)"', g)))[:60])
 i = g.find("Просмотр")
 print("RAW", re.sub(r"\s+", " ", g[i - 900:i + 200]))
