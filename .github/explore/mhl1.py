@@ -27,10 +27,11 @@ print("ids", ids)
 found = {}
 if ids:
     lo = min(int(x) for x in ids)
-    for gid in range(lo - 1, lo - 120, -1):
+    for gid in range(lo - 1, lo - 90, -1):
         try:
-            p = api.fetch(f"https://text.mhl.khl.ru/text/{gid}.html")
+            p = api.fetch(f"https://text.mhl.khl.ru/{gid}.html")
         except Exception as e:
+            print("  miss", gid, e)
             continue
         t = re.search(r"<title>([^<]*)", p)
         t = t.group(1) if t else ""
