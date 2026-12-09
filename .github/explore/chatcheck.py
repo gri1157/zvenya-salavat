@@ -20,3 +20,4 @@ for q in ("/api/public/chat?d=2026-12-16", "/api/public/chat"):
         print("  msgs", len(c.get("msgs", [])), "poll", "poll" in c, "pin", c.get("pin"))
     except Exception as e:
         print(q, "ERR", e)
+# запуск 2026-12-09T18:06:58Z
