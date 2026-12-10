@@ -1025,6 +1025,28 @@ def lineup_tick(now, get=None, get_bytes=None):
     return rec["ok"]
 
 
+_ocr = {}
+
+
+def ocr_status():
+    """Есть ли на сервере чем распознавать картинки составов («Салавата», «Тороса», «Толпара»): tesseract с русским языком
+    и Pillow (их ставит setup.sh, на старый сервер — вручную). Для /api/public/status. Пока чего-то нет — проверяем заново
+    не чаще раза в 10 минут: пакеты могли поставить без перезапуска сервера."""
+    if not _ocr or (not _ocr["ok"] and time.time() - _ocr["t"] > 600):
+        try:
+            r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
+            tess, rus = True, "rus" in (r.stdout + r.stderr).split()
+        except (OSError, subprocess.SubprocessError):
+            tess = rus = False
+        try:
+            import PIL  # noqa: F401
+            pil = True
+        except ImportError:
+            pil = False
+        _ocr.update(t=time.time(), tesseract=tess, rus=rus, pil=pil, ok=tess and rus and pil)
+    return {k: v for k, v in _ocr.items() if k != "t"}
+
+
 def bot_status(now=None):
     """Что бот должен был прислать и что прислал: версия, последние рассылки и проверки. Для задачи «Проверка бота» на GitHub
     (она краснеет, и владельцу приходит сообщение) и для ручной проверки: /api/public/status. Без id и имён получателей."""
@@ -1047,6 +1069,8 @@ def bot_status(now=None):
     with LOCK:
         rows = list(BOTLOG) or list(load("botlog").get("rows", []))
     out["sent"] = rows[-60:]
+    out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in _ftg.items() if v.get("post")}
+    out["ocr"] = ocr_status()
     sent = load("sent")
     checks = []
 
@@ -3312,8 +3336,12 @@ def farm_tg_lineup(key, d, now):
     c["post"] = post["id"]
     import farm_sostav
     r = farm_sostav.read(fetch_bytes(post["photos"][0]), farm_names(key), list(((moves_data() or {}).get("names") or {}).values()))
+    c["err"] = r.get("error")
     if r.get("error"):
         print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", r["error"], file=sys.stderr)
+        o = owner_id()
+        if TOKEN and o:  # как с составом «Салавата»: владелец узнаёт, что картинка не прочиталась (нет tesseract, другая вёрстка)
+            tg("sendMessage", chat_id=int(o), text=f"⚠️ Заявка {TEAMS[key]['gen']} с картинки канала (пост {post['id']}) не распознана: {r['error']}.")
         return None
     c["names"] = r["names"]
     return c["names"]

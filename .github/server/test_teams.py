@@ -497,10 +497,27 @@ expect("картинка состава: пост «В таких сочетан
 cl()
 expect("картинка состава: разобрана один раз", (api.farm_tg_lineup("toros", D, NOW + 400), len(got)), (["Пётр Сидоров", "Олег Седанцов", "Егор Бай"], 1))
 api._ftg.clear()
+api.load("owner")["id"] = 777
 S["chan"]["toros_hockeyclub"][-1] = (-60, "В таких сочетаниях выйдем", "https://cdn.test/trip.jpg")
 cl()
 expect("картинка не распозналась — заявки нет, ту же картинку второй раз не читаем",
        (api.farm_tg_lineup("toros", D, NOW), api.farm_tg_lineup("toros", D, NOW + 200), len(got)), (None, None, 2))
+expect("картинка не распозналась — владельцу сообщение, в /api/public/status — номер поста и причина",
+       ([t for c, t in msgs if c == 777][-1:], api.bot_status(NOW)["farm_lineup"]),
+       (["⚠️ Заявка «Тороса» с картинки канала (пост 102) не распознана: не состав."], {f"toros|{D}": {"post": 102, "n": 0, "err": "не состав"}}))
+api.load("owner").pop("id", None)
+_run = api.subprocess.run
+def _no_tess(*a, **k):
+    raise FileNotFoundError("tesseract")
+api.subprocess.run = _no_tess
+api._ocr.clear()
+expect("на сервере нет tesseract — в /api/public/status видно сразу", {k: v for k, v in api.bot_status(NOW)["ocr"].items() if k != "pil"},
+       {"tesseract": False, "rus": False, "ok": False})
+api.subprocess.run = lambda *a, **k: api.subprocess.CompletedProcess(a, 0, 'List of all languages available in "/x" (3):\neng\nosd\nrus\n', "")
+expect("tesseract поставили без перезапуска — через 10 минут status это видит",
+       (api.ocr_status()["tesseract"], (api._ocr.update(t=api._ocr["t"] - 601), api.ocr_status())[1]["rus"]), (False, True))
+api.subprocess.run = _run
+api._ocr.clear()
 api._cache["moves"]["last"][api.nk("Пётр Сидоров")] = "sal"
 del msgs[:]
 api.farm_lineup("toros", D, {"o": "СКА-ВМФ", "home": False}, ["Пётр Сидоров"], NOW + 7 * 86400 + 120, src="tg")
