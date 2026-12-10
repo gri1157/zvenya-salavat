@@ -8,4 +8,4 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/explore/farmcheck.py
+      - run: python3 .github/explore/tgl1.py
