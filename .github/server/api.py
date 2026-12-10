@@ -1047,6 +1047,7 @@ def bot_status(now=None):
     with LOCK:
         rows = list(BOTLOG) or list(load("botlog").get("rows", []))
     out["sent"] = rows[-60:]
+    out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in _ftg.items() if v.get("post")}
     sent = load("sent")
     checks = []
 
@@ -3312,8 +3313,12 @@ def farm_tg_lineup(key, d, now):
     c["post"] = post["id"]
     import farm_sostav
     r = farm_sostav.read(fetch_bytes(post["photos"][0]), farm_names(key), list(((moves_data() or {}).get("names") or {}).values()))
+    c["err"] = r.get("error")
     if r.get("error"):
         print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", r["error"], file=sys.stderr)
+        o = owner_id()
+        if TOKEN and o:  # как с составом «Салавата»: владелец узнаёт, что картинка не прочиталась (нет tesseract, другая вёрстка)
+            tg("sendMessage", chat_id=int(o), text=f"⚠️ Заявка {TEAMS[key]['gen']} с картинки канала (пост {post['id']}) не распознана: {r['error']}.")
         return None
     c["names"] = r["names"]
     return c["names"]
