@@ -18,7 +18,7 @@ description: Разведка живых источников для «Звен�
      `api.fetch`, `api.text_lines`, `api.se_obj`, `api.se_feed`, `api.tg_posts`, `api.team_games`, `api.vhl_report`.
      Серверный код (`.github/server/`) скрипт берёт из ветки, в которой ты работаешь, — новый разборщик можно проверить вживую до PR.
 3. Вернуться в свою ветку (скрипт делает это сам) и продолжить.
-4. Ответ живого сервера: тот же способ, скрипт с `curl -fsS https://72-56-92-163.sslip.io/api/public/status` (version, news, teams…) или `/api/public/teams`.
+4. Ответ живого сервера: тот же способ, скрипт с `curl -fsS https://72-56-92-163.sslip.io/api/public/status` (version, news, teams, farm_lineup, ocr…) или `/api/public/teams`.
 
 ## Где какие данные (проверено вживую, декабрь 2026)
 - **«Спорт-Экспресс», тег команды** (`api.SE + TEAMS[k]["tag"]`, например `/tag/toros-1591/schedule/`):
