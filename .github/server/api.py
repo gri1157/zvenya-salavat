@@ -2896,11 +2896,16 @@ def team_tick(key, now):
     if se and se["ko"] and not ko:
         ko = se["ko"]
     on = online_feed(key, d, now) if key in ONLINE and rec else None
-    if on:
-        try:
-            farm_lineup(key, d, rec, on["comp"]["A" if rec["home"] else "B"], now)
-        except Exception as e:
-            print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
+    comp = on["comp"]["A" if rec["home"] else "B"] if on else []
+    try:
+        if comp:
+            farm_lineup(key, d, rec, comp, now)
+        elif key in ONLINE and rec and T.get("tg"):  # трансляция лиги заявку ещё не выложила — картинка «Состав на матч» в канале клуба
+            names = farm_tg_lineup(key, d, now)
+            if names:
+                farm_lineup(key, d, rec, names, now, src="tg")
+    except Exception as e:
+        print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
     if not se and on and on["goals"]:  # «Спорт-Экспресс» не открылся, а трансляция лиги идёт: счёт — из неё
         tl = max(x["t"] for x in on["goals"] + on["pens"])
         se = {"code": "", "period": min(4, max(1, (tl - 1) // 1200 + 1)), "goals": [], "pens": [], "h": on["goals"][-1]["h"],
@@ -3285,8 +3290,38 @@ def moves_data():
     return _mv["d"]
 
 
-def farm_lineup(key, d, rec, names, now):
-    """Игроки «Салавата» в составе фарм-клуба на матч (состав — из онлайн-трансляции лиги, появляется до начала): сразу
+FARM_LINEUP_POST = re.compile(r"состав\w* на (?:\S+ )?(?:матч|игру)|сочетани", re.I)  # «В таких сочетаниях выйдем…», «Изучаем состав на матч…»
+_ftg = {}  # "<команда>|<день>" → {"t": последний просмотр канала, "post": последний разобранный пост, "names": заявка}
+
+
+def farm_tg_lineup(key, d, now):
+    """Заявка фарм-клуба с картинки «Состав на матч» в канале клуба (farm_sostav.py) — пока онлайн-трансляция лиги её не
+    выложила. Канал смотрим не чаще раза в 2 минуты, каждую картинку разбираем один раз. Полные имена или None."""
+    c = _ftg.setdefault(f"{key}|{d}", {"t": 0})
+    if c.get("names"):
+        return c["names"]
+    if now - c["t"] < 120:
+        return None
+    c["t"] = now
+    day0 = datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=UFA).timestamp()
+    posts = [p for p in tg_posts(page_cached(f"https://t.me/s/{TEAMS[key]['tg']}", 40))
+             if day0 <= p["ts"] < day0 + 86400 and p["photos"] and FARM_LINEUP_POST.search(p["text"])]
+    post = max(posts, key=lambda p: p["id"]) if posts else None
+    if not post or post["id"] == c.get("post"):
+        return None
+    c["post"] = post["id"]
+    import farm_sostav
+    r = farm_sostav.read(fetch_bytes(post["photos"][0]), farm_names(key), list(((moves_data() or {}).get("names") or {}).values()))
+    if r.get("error"):
+        print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", r["error"], file=sys.stderr)
+        return None
+    c["names"] = r["names"]
+    return c["names"]
+
+
+def farm_lineup(key, d, rec, names, now, src="on"):
+    """Игроки «Салавата» в составе фарм-клуба на матч (состав — из онлайн-трансляции лиги, src="on", или с картинки канала
+    клуба, src="tg"; появляется до начала): сразу
     сообщение «⬇️ …» (переключатель «вызовы» в /settings) и отметка для приложения — в составе «Салавата» он «в Торосе» / «в Толпаре».
     Кто и так числится в фарм-клубе (INJ/GINJ в приложении или последним играл там), о том не пишем."""
     if not names:
@@ -3307,8 +3342,8 @@ def farm_lineup(key, d, rec, names, now):
         if T["name"] in D["inj"].get(k, ""):  # приложение и так пишет «в Торосе» / «в Толпаре»
             continue
         name = D["names"].get(k, n)
-        if fm.get(k) != {"name": name, "k": key, "d": d, "o": rec["o"]}:
-            fm[k], ch = {"name": name, "k": key, "d": d, "o": rec["o"]}, True
+        if fm.get(k) != {"name": name, "k": key, "d": d, "o": rec["o"], "src": src}:
+            fm[k], ch = {"name": name, "k": key, "d": d, "o": rec["o"], "src": src}, True
         if not new:
             continue
         push(f"⬇️ Игрок «Салавата» в составе {T['gen']}\n{name} — в составе на матч с «{rec['o']}» ({int(d[8:])} {list(MONTHS)[int(d[5:7]) - 1]}); "
@@ -3322,7 +3357,7 @@ def farm_sal(key):
     """Для приложения: игроки «Салавата», которых последний раз видели в составе фарм-клуба (и с тех пор — не за «Салават»)."""
     st = load("moves")
     last = st.get("last", {})
-    return [{"name": x["name"], "d": x["d"], "o": x["o"]} for k, x in sorted(st.get("farm", {}).items(), key=lambda i: i[1]["d"])
+    return [{"name": x["name"], "d": x["d"], "o": x["o"], "src": x.get("src", "on")} for k, x in sorted(st.get("farm", {}).items(), key=lambda i: i[1]["d"])
             if x["k"] == key and last.get(k) == key]
 
 

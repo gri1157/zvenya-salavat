@@ -152,4 +152,7 @@ bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'farm_moves: %s и вра
 out3, done3 = F.apply(out, [{'name': sk, 'd': '2026-12-13', 'o': 'МХК Молот'}], 'tolpar')
 ok = A.const(out3, 'INJ')[0].get(sk) == ['в Толпаре', 'в составе «Толпара» на матч 13.12 (текстовая трансляция МХЛ)'] and len(done3) == 1 and F.apply(out3, [{'name': sk, 'd': '2026-12-13', 'o': 'МХК Молот'}], 'tolpar')[1] == []
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'farm_moves: заявка «Толпара» — %s «в Толпаре»' % sk)
+# заявка с картинки канала клуба (src "tg") — так и написано в пояснении
+ok = F.note({'d': '2026-12-11', 'o': 'Динамо СПб', 'src': 'tg'}) == 'в составе «Тороса» на матч 11.12 (картинка состава в канале клуба)'
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'farm_moves: заявка с картинки канала — источник в пояснении')
 print('ВСЁ В ПОРЯДКЕ' if not bad else 'ЕСТЬ ОШИБКИ'); sys.exit(1 if bad else 0)
