@@ -497,10 +497,15 @@ expect("картинка состава: пост «В таких сочетан
 cl()
 expect("картинка состава: разобрана один раз", (api.farm_tg_lineup("toros", D, NOW + 400), len(got)), (["Пётр Сидоров", "Олег Седанцов", "Егор Бай"], 1))
 api._ftg.clear()
+api.load("owner")["id"] = 777
 S["chan"]["toros_hockeyclub"][-1] = (-60, "В таких сочетаниях выйдем", "https://cdn.test/trip.jpg")
 cl()
 expect("картинка не распозналась — заявки нет, ту же картинку второй раз не читаем",
        (api.farm_tg_lineup("toros", D, NOW), api.farm_tg_lineup("toros", D, NOW + 200), len(got)), (None, None, 2))
+expect("картинка не распозналась — владельцу сообщение, в /api/public/status — номер поста и причина",
+       ([t for c, t in msgs if c == 777][-1:], api.bot_status(NOW)["farm_lineup"]),
+       (["⚠️ Заявка «Тороса» с картинки канала (пост 102) не распознана: не состав."], {f"toros|{D}": {"post": 102, "n": 0, "err": "не состав"}}))
+api.load("owner").pop("id", None)
 api._cache["moves"]["last"][api.nk("Пётр Сидоров")] = "sal"
 del msgs[:]
 api.farm_lineup("toros", D, {"o": "СКА-ВМФ", "home": False}, ["Пётр Сидоров"], NOW + 7 * 86400 + 120, src="tg")
