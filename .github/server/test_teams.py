@@ -117,9 +117,10 @@ MHL_LIST = ('<li class="top_calendar_item"><div>Авто</div><div>3</div><div>�
 def chan_page(ch):
     """Открытая лента канала в вёрстке t.me/s/: посты (минута после начала «Толпара», текст)."""
     out = ""
-    for i, (mins, text) in enumerate(S["chan"][ch]):
+    for i, (mins, text, *ph) in enumerate(S["chan"][ch]):
         ts = datetime.fromtimestamp(KT + mins * 60, api.UFA).isoformat()
-        out += (f'<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message" data-post="{ch}/{100 + i}">'
+        img = "".join(f'<a class="tgme_widget_message_photo_wrap" style="width:800px;background-image:url(\'{u}\')"></a>' for u in ph)
+        out += (f'<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message" data-post="{ch}/{100 + i}">{img}'
                 f'<div class="tgme_widget_message_text js-message_text" dir="auto">{text}</div><time datetime="{ts}" class="time">t</time></div></div>')
     return "<html><body>" + out + "</body></html>"
 # как на настоящей странице 08.12: весь сезон («03.09.2026 | Регулярный чемпионат | Торос | - | Молот | 1 | : | 2 | Б | Протокол»), ниже — ближайшие со временем
@@ -477,6 +478,38 @@ MV["GAMES"].append({"d": "2026-12-14", "o": "Ак Барс", "dr": [2], "gk": ["
 mv_write()
 mv_tick(NOW + 9 * 86400)
 expect("сыграл снова за «Салават» — из «в Торосе» убираем", [x["name"] for x in api.farm_sal("toros")], ["Олег Седанцов", "Александр Алексеев"])
+# трансляция лиги заявку ещё не выложила — картинка «Состав на матч» в канале клуба (распознавание подменено, оно — ниже)
+import farm_sostav  # noqa: E402
+real_read, real_bytes, keep_chan = farm_sostav.read, api.fetch_bytes, S["chan"]["toros_hockeyclub"]
+api._ftg.clear()
+got = []
+farm_sostav.read = lambda b, club, others: (got.append((b, len(club) > 0)), {"names": ["Пётр Сидоров", "Олег Седанцов", "Егор Бай"]} if b == b"IMG" else {"error": "не состав"})[1]
+api.fetch_bytes = lambda u: {"https://cdn.test/sostav.jpg": b"IMG", "https://cdn.test/trip.jpg": b"TRIP"}[u]
+cl = lambda: [api._t_page.pop(u) for u in list(api._t_page) if u.startswith("https://t.me/")]
+S["chan"]["toros_hockeyclub"] = [(-300, "Наш состав на выездное турне 📝", "https://cdn.test/trip.jpg"), (-50, "Сегодня играем в Санкт-Петербурге 🔥")]
+cl()
+expect("картинка состава: в канале ещё нет поста «состав на матч» / «сочетания» — ничего не читаем", (api.farm_tg_lineup("toros", D, NOW), got), (None, []))
+S["chan"]["toros_hockeyclub"].append((-60, "Бай - в воротах 🔥 В таких сочетаниях выйдем на матч в Санкт-Петербурге.", "https://cdn.test/sostav.jpg"))
+cl()
+expect("картинка состава: чаще раза в 2 минуты канал не смотрим", api.farm_tg_lineup("toros", D, NOW + 60), None)
+cl()
+expect("картинка состава: пост «В таких сочетаниях выйдем…» — заявка с картинки", api.farm_tg_lineup("toros", D, NOW + 130), ["Пётр Сидоров", "Олег Седанцов", "Егор Бай"])
+cl()
+expect("картинка состава: разобрана один раз", (api.farm_tg_lineup("toros", D, NOW + 400), len(got)), (["Пётр Сидоров", "Олег Седанцов", "Егор Бай"], 1))
+api._ftg.clear()
+S["chan"]["toros_hockeyclub"][-1] = (-60, "В таких сочетаниях выйдем", "https://cdn.test/trip.jpg")
+cl()
+expect("картинка не распозналась — заявки нет, ту же картинку второй раз не читаем",
+       (api.farm_tg_lineup("toros", D, NOW), api.farm_tg_lineup("toros", D, NOW + 200), len(got)), (None, None, 2))
+api._cache["moves"]["last"][api.nk("Пётр Сидоров")] = "sal"
+del msgs[:]
+api.farm_lineup("toros", D, {"o": "СКА-ВМФ", "home": False}, ["Пётр Сидоров"], NOW + 7 * 86400 + 120, src="tg")
+expect("заявка с картинки: сообщение и источник для приложения", ([t.split("\n")[0] for c, t in msgs if c == 1], [x["src"] for x in api.farm_sal("toros") if x["name"] == "Пётр Сидоров"]),
+       (["⬇️ Игрок «Салавата» в составе «Тороса»"], ["tg"]))
+farm_sostav.read, api.fetch_bytes, S["chan"]["toros_hockeyclub"] = real_read, real_bytes, keep_chan
+api._ftg.clear()
+api._cache["moves"]["last"][api.nk("Пётр Сидоров")] = "sal"
+api._cache["moves"]["farm"].pop(api.nk("Пётр Сидоров"), None)
 # заявка «Толпара» (текстовая трансляция МХЛ) — так же: сообщение и «в Толпаре» для приложения
 MV["INJ"] = {"Иван Иванов": ["в Торосе", "отправлен в Торос 22.11"], "Егор Бай": ["в Толпаре", "в составе «Толпара» на матч 13.12"]}
 mv_write()
@@ -547,6 +580,25 @@ expect("онлайн МХЛ (Толпар — Динамо М 6:3): 9 голов
 expect("онлайн МХЛ: состав на матч (вкладка «составы») — хозяева и гости, без ударений и инициалов",
        (len(r["comp"]["A"]), len(r["comp"]["B"]), r["comp"]["A"][:2], "Егор Плотников" in r["comp"]["A"], "Никита Макаров" in r["comp"]["A"], r["comp"]["B"][-1]),
        (21, 22, ["Михаил Поваров", "Иван Васильев"], True, True, "Павел Румянцев"))
+# картинки «Состав на матч» из каналов клубов (настоящие: «Звезда» — «Торос» 9.12, «Толпар» — «Динамо М» 6.12)
+import shutil  # noqa: E402
+if shutil.which("tesseract"):
+    import farm_sostav  # noqa: E402
+    IMG = lambda n: open(os.path.join(HERE, "fixtures", n), "rb").read()
+    card = ["Егор Бай", "Илья Елин", "Николай Хворов", "Василий Филяев", "Дмитрий Сидляров", "Ефим Гуркин", "Ильдан Газимов", "Алан Шайхлисламов",
+            "Тимур Валеев", "Денис Орлович-Грудков", "Дмитрий Пыхтин", "Виталий Будницкий", "Александр Чёрный", "Олег Седанцов", "Артём Набиев",
+            "Никита Димитров", "Егор Гунькин", "Артур Фаизов", "Павел Волокитин", "Булат Ахсянов", "Фёдор Елсуков", "Сергей Колесников"]
+    r = farm_sostav.read(IMG("tg-toros-sostav-2026-12-09.jpg"), card + ["Григорий Орлов", "Никита Богданов", "Прохор Корбит", "Никита Скоропад"],
+                         ["Шелдон Ремпал", "Семен Вязовой", "Александр Алексеев", "Иван Орлов"])
+    expect("картинка «Тороса» 9.12: все 22 из заявки, ни одного лишнего (Орлов ≠ Орлович-Грудков)", sorted(r.get("names", [])), sorted(card))
+    card = ["Ярослав Ахметов", "Амир Хабибуллин", "Артём Макаркин", "Даниил Заец", "Эмиль Шайбаков", "Александр Ранерт", "Артемий Ласкавый",
+            "Александр Шермаков", "Матвей Карасёв", "Максим Белевцев", "Михаил Дегтярёв", "Валерий Буздыганов", "Михаил Шебякин", "Михаил Музычко",
+            "Никита Макаров", "Артур Жук", "Амир Хафизов", "Михаил Поваров", "Иван Васильев"]
+    r = farm_sostav.read(IMG("tg-tolpar-sostav-2026-12-06.jpg"), card + ["Егор Плотников", "Дмитрий Плотников", "Кирилл Ткачёв"], ["Шелдон Ремпал"])
+    expect("картинка «Толпара» 6.12: 19 игроков, однофамильцы Плотниковы — не угадываем", sorted(r.get("names", [])), sorted(card))
+    expect("картинка не состава (другая команда в списке) — ошибка, а не заявка", "error" in farm_sostav.read(IMG("tg-tolpar-sostav-2026-12-06.jpg"), ["Егор Бай", "Илья Елин"]), True)
+else:
+    print("(tesseract не установлен — картинки состава «Тороса» и «Толпара» не проверены)")
 pages = {"https://online.vhlru.ru/online/": FX("vhl-online-list"), "https://online.vhlru.ru/online/904444.html": vo}
 real_fetch, api.fetch = api.fetch, lambda u: pages[u] if u in pages else (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
 api._t_try.pop("toros|2026-12-09|on", None)
