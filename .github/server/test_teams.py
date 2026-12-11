@@ -369,7 +369,7 @@ api._cache["subs"]["7"] = {"on": True, "goals": False}
 del msgs[:]
 r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/settings"}})
 rows = r["reply_markup"]["inline_keyboard"]
-expect("/settings: меню — «Салават», три команды и вызовы", (len(rows), [b["callback_data"] for b in rows[1]]), (5, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
+expect("/settings: меню — «Салават», три команды, вызовы и сводка", (len(rows), [b["callback_data"] for b in rows[1]]), (6, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
 expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:4]), "✅" in rows[4][0]["text"]), (True, True, True))
 q = {"id": "q1", "from": {"id": 7}, "data": "nt|toros|fin", "message": {"message_id": 5, "chat": {"id": 7}}}
 r = api.bot_update({"callback_query": q})
@@ -430,7 +430,8 @@ expect("игрок «Салавата» сыграл за «Торос» — с�
 expect("кто получил: все с включённым ботом (и без «Матча онлайн»)", sorted({c for c, _ in msgs}), [1, 2, 3])
 MV["TOROS_F"][1][2] = 12
 mv_write()
-expect("он же снова за «Торос» — не повторяем", mv_tick(NOW + 120), [])
+expect("он же снова за «Торос» — не повторяем «сыграл за», а строка в утренней сводке", mv_tick(NOW + 120),
+       ["📋 Игроки «Салавата» в фарм-клубах — последние матчи\n\n«Торос»:\n• Иван Иванов — без очков (в сезоне: 12 матчей, 6 очков)\n\nВыключить сводку — /settings."])
 expect("игрок без матчей за «Салават» играет за «Торос» — молчим", api.load("moves")["last"].get("олег седанцов"), None)
 D8 = "2026-12-08"
 api._cache["lineups"] = {D8: {"ok": True, "opp": "Химик", "g": ["Семен Вязовой", "Егор Бай"], "f": [["Олег Седанцов", "Иван Иванов", "Пётр Сидоров"]], "d": [["Александр Алексеев"]]}}
@@ -451,10 +452,30 @@ expect("протокол после матча: о вызванных до ма�
 MV["TOROS_F"][1][2] = 13
 mv_write()
 expect("вызванный снова сыграл за «Торос» — это новость", [t.split("\n")[0] for t in mv_tick(NOW + 4 * 86400)], ["⬇️ Игрок «Салавата» сыграл за «Торос»"])
+# утренняя сводка: игрок «Салавата», который и так в «Тороса», сыграл ещё — одна строка в сводке, не отдельное сообщение
+MV["TOROS_F"][1][2], MV["TOROS_F"][1][5] = 14, 8
+MV["TOLPAR"][0][3] += 1
+mv_write()
+got = mv_tick(NOW + 4 * 86400 + 600)
+expect("сводка «наши в фарм-клубах»: кто уже там — в сводке с очками за матч; кто только что ушёл — отдельным сообщением",
+       got, ["⬇️ Игрок «Салавата» сыграл за «Толпар»\nАлександр Ранерт: в МХЛ в этом сезоне 22 матча, 25 очков; за «Салават» в КХЛ — 1 матч.\n"
+             "Выключить такие сообщения — /settings.",
+             "📋 Игроки «Салавата» в фарм-клубах — последние матчи\n\n«Торос»:\n• Иван Иванов — 2 очка (в сезоне: 14 матчей, 8 очков)\n\n"
+             "Выключить сводку — /settings."])
+expect("сводка — без звука", [c[3] for c in calls if (c[2] or "").startswith("📋")][-1], True)
+MV["TOROS_F"][1][2] = 16
+mv_write()
+expect("сводка: два матча без очков", mv_tick(NOW + 4 * 86400 + 900)[-1].split("\n")[3], "• Иван Иванов — без очков за 2 матча (в сезоне: 16 матчей, 8 очков)")
 r = api.bot_update({"message": {"chat": {"id": 2, "type": "private"}, "text": "/settings"}})
-expect("/settings: строка «Вызовы»", [b["callback_data"] for b in r["reply_markup"]["inline_keyboard"][-1]], ["nt|mv|on", "nt|mv|off"])
+expect("/settings: строки «Вызовы» и «Сводка»", [[b["callback_data"] for b in row] for row in r["reply_markup"]["inline_keyboard"][-2:]],
+       [["nt|mv|on", "nt|mv|off"], ["nt|fd|on", "nt|fd|off"]])
+api.bot_update({"callback_query": {"id": "q8", "from": {"id": 3}, "data": "nt|fd|off", "message": {"message_id": 3, "chat": {"id": 3}}}})
+MV["TOROS_F"][1][2] = 17
+mv_write()
+mv_tick(NOW + 4 * 86400 + 1200)
+expect("выключил сводку (3) — не получает, остальные получают", sorted({c for c, t in msgs if t.startswith("📋")}), [1, 2])
 api.bot_update({"callback_query": {"id": "q9", "from": {"id": 2}, "data": "nt|mv|off", "message": {"message_id": 3, "chat": {"id": 2}}}})
-MV["TOROS_F"][1][2] = 14
+MV["TOROS_F"][1][2] = 18
 api.load("moves")["last"]["иван иванов"] = "sal"
 mv_write()
 mv_tick(NOW + 5 * 86400)
@@ -704,6 +725,28 @@ g = real.nat_calendar()
 fn = real.farm_names("tolpar"), real.farm_names("toros")
 expect("составы «Толпара» и «Тороса» читаются из index.html", (len(fn[0]) > 20, "Александр Ранерт" in fn[0], len(fn[1]) > 20, "Дмитрий Сидляров" in fn[1]), (True,) * 4)
 expect("расписание сборной читается из index.html", bool(g) and all(len(d) == 10 and v["o"] and v["kickoff"] for d, v in g.items()), True)
+# ---------- календарь матчей для телефона (/calendar, /api/public/calendar.ics)
+pg = ('const CAL=[["2026-12-14","19:30","Ак Барс",1],["2026-12-20","","Торпедо",0]];\n'
+      'const GAMES=[{"d":"2026-12-14","o":"Ак Барс","h":1,"gf":2,"ga":3,"r":"OTL","x":"ОТ"}];\n')
+ics = real.ics_text(pg)
+ev = ics.split("BEGIN:VEVENT")[1:]
+expect("календарь .ics: сыгранный — со счётом (хозяева первыми), время по Москве → UTC",
+       [x for x in ev[0].split("\r\n") if x.startswith(("SUMMARY", "DTSTART", "DTEND", "UID"))],
+       ["UID:2026-12-14-salavat@zvenya", "SUMMARY:Салават Юлаев — Ак Барс 2:3 ОТ", "DTSTART:20261214T163000Z", "DTEND:20261214T190000Z"])
+expect("календарь .ics: время неизвестно — на весь день; в гостях — соперник первым",
+       [x for x in ev[1].split("\r\n") if x.startswith(("SUMMARY", "DTSTART"))], ["SUMMARY:Торпедо — Салават Юлаев", "DTSTART;VALUE=DATE:20261220"])
+expect("календарь .ics: строки не длиннее 75 байт, конец строк CRLF, обёртка VCALENDAR",
+       (max(len(x.encode()) for x in ics.split("\r\n")) <= 75, ics.startswith("BEGIN:VCALENDAR\r\n"), ics.endswith("END:VCALENDAR\r\n")), (True, True, True))
+expect("календарь .ics из настоящего index.html — все матчи CAL", real.ics_text().count("BEGIN:VEVENT") == len(real.calendar()) > 0, True)
+real.APP = "https://zv.test"
+r = real.bot_update({"message": {"chat": {"id": 5, "type": "private"}, "from": {"id": 5, "first_name": "Т"}, "text": "/calendar"}})
+expect("/calendar: ссылка на файл календаря", r["reply_markup"]["inline_keyboard"][0][0]["url"], "https://zv.test/api/public/calendar.ics")
+cmds = []
+real.tg = lambda m, **kw: (cmds.append(kw.get("commands")) if m == "setMyCommands" else None, {"ok": True})[1]
+real.TOKEN = "t"
+real.bot_setup()
+expect("меню бота: без дублей /settings (/goals, /toros, /tolpar, /nat), есть /calendar", [c["command"] for c in cmds[0]],
+       ["start", "settings", "table", "calendar", "remind"])
 
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)
