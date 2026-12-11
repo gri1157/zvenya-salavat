@@ -4027,12 +4027,15 @@ def chat_cal(k):
         put(r.get("d"), r.get("o"), r.get("home", True), 0)
     for g in sched:
         put(g.get("d"), g.get("o"), g.get("home", True), g.get("kickoff"))
+    # ключи «команда|ГГГГ-ММ-ДД»; в tids рядом лежат и номера онлайн-трансляций («команда|дата|on» → строка) — их пропускаем
     for fk, f in list(load("tfin").items()):
-        if fk.startswith(k + "|"):
-            put(fk.split("|", 1)[1], f.get("o"), f.get("home", True), f.get("kickoff"))
+        dd = fk.split("|")
+        if len(dd) == 2 and dd[0] == k and isinstance(f, dict):
+            put(dd[1], f.get("o"), f.get("home", True), f.get("kickoff"))
     for ik, r in list(load("tids").items()):
-        if ik.startswith(k + "|") and r:
-            put(ik.split("|", 1)[1], r.get("o"), r.get("home", True), r.get("kickoff"))
+        dd = ik.split("|")
+        if len(dd) == 2 and dd[0] == k and isinstance(r, dict) and r:
+            put(dd[1], r.get("o"), r.get("home", True), r.get("kickoff"))
     t = TL.get(k) or {}
     if t.get("on") and t.get("d"):
         put(t["d"], t.get("o"), t.get("home", True), t.get("kickoff"))
