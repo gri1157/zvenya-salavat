@@ -888,11 +888,29 @@ html.zc-open,html.zc-open body{overflow:hidden}
 .zc-mlist button>span:first-child{width:22px;text-align:center;flex:none}
 .zc-toast{position:absolute;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:4;background:var(--ink);color:var(--solid);border-radius:14px;padding:10px 14px;font-size:14px;max-width:420px;margin:0 auto}
 .zc-toast b{display:block}
-.zc-entry{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);text-decoration:none}
-.zc-entry>span:first-child{font-size:24px}
-.zc-entry b{display:block;font-size:15px}
-.zc-entry small{display:block;font-size:13px;color:var(--muted)}
-.zc-entry>span:last-child{margin-left:auto;color:var(--muted);font-size:18px}
+.zc-entry,.zc-li{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);text-decoration:none}
+.zc-entry>span:first-child,.zc-li>span:first-child{font-size:24px}
+.zc-entry b,.zc-li b{display:block;font-size:15px}
+.zc-entry small,.zc-li small{display:block;font-size:13px;color:var(--muted)}
+.zc-entry>span:last-child,.zc-li>span:last-child{margin-left:auto;color:var(--muted);font-size:18px}
+.zc-li>span:nth-child(2){min-width:0}
+.zc-li{margin:0 0 8px}
+.zc-list{margin:0 0 12px}
+.zc-list[hidden]{display:none}
+.zc-list h3{margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+/* переключатель чатов «Салават · Торос · Толпар» (над шапкой чата) */
+.zc-sw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 0}
+.zc-sw[hidden]{display:none}
+.zc-sw:not([hidden])+.zc-head{padding-top:10px}
+.zc-sw button{min-width:0;height:48px;padding:0 4px;border:1px solid var(--line);border-radius:12px;background:var(--sunk);color:var(--ink);font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.zc-sw button:disabled{opacity:.55;cursor:default}
+.zc-sw b{font-size:14px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zc-sw small{display:flex;align-items:center;gap:4px;max-width:100%;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.zc-sw small.live::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--good)}
+.zc-sw button[aria-pressed="true"]{background:var(--sy);border-color:transparent;color:#fff}
+.zc-sw button[aria-pressed="true"] b{font-weight:700}
+.zc-sw button[aria-pressed="true"] small{color:#fff;font-weight:500}
+.zc-sw button[aria-pressed="true"] small.live::before{background:#fff}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lg-refract" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="7" result="n"/><feGaussianBlur in="n" stdDeviation="2" result="nb"/><feDisplacementMap in="SourceGraphic" in2="nb" scale="22" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="lg-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage result="map" preserveAspectRatio="none" href="data:image/svg+xml;utf8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27100%27 height=%27100%27%3E%3ClinearGradient id=%27x%27%3E%3Cstop offset=%270%27 stop-color=%27%23f00%27/%3E%3Cstop offset=%271%27 stop-color=%27%23000%27/%3E%3C/linearGradient%3E%3ClinearGradient id=%27y%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%230f0%27/%3E%3Cstop offset=%271%27 stop-color=%27%23000%27/%3E%3C/linearGradient%3E%3Crect width=%27100%27 height=%27100%27 fill=%27url(%23x)%27/%3E%3Crect width=%27100%27 height=%27100%27 fill=%27url(%23y)%27 style=%27mix-blend-mode:screen%27/%3E%3C/svg%3E"/><feDisplacementMap in="SourceGraphic" in2="map" scale="14" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
@@ -933,7 +951,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
   <!-- ПЛАН НА МАТЧ (в Pro — вкладка «Матч», над доской звеньев) -->
   <section class="view" id="v-plan" aria-label="План на матч" hidden>
     <div class="pro-fresh" aria-live="polite"></div>
-    <a class="zc-entry pro-only" href="#chat" hidden></a>
+    <a class="zc-entry pro-only" href="#chat-sal" hidden></a>
     <div class="panel no-print">
       <div class="ctl-row"><span class="ctl-label">Матч</span><div class="seg" id="planSeg"></div></div>
       <div class="ctl-row"><span class="ctl-label">Состав</span><div class="seg" id="planSrc"><button data-ps="model" aria-pressed="true">Модель на день матча</button><button data-ps="board" aria-pressed="false">Как на вкладке «Состав»</button></div></div>
@@ -1028,7 +1046,8 @@ html.zc-open,html.zc-open body{overflow:hidden}
   <!-- ПЛАН НА МАТЧ -->
   <section class="view" id="v-games" aria-label="Матч" hidden>
     <div class="teampick lite-only"></div>
-    <a class="zc-entry" id="zcEntry" href="#chat" hidden></a>
+    <a class="zc-entry" id="zcEntry" href="#chat-sal" hidden></a>
+    <div class="zc-list lite-only" id="zcList" hidden></div>
     <div class="tmbox lite-only" id="teamGames" hidden></div>
     <div class="natfeed" id="zvNatFeed" role="log" aria-live="polite" hidden></div>
     <div class="livefeed" id="zvFeedGames" role="log" aria-live="polite" hidden></div>
@@ -1056,7 +1075,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
   <!-- ВРЕМЯ И БРОСКИ -->
   <section class="view" id="v-toi" aria-label="Время и броски" hidden>
     <div class="pro-fresh" aria-live="polite"></div>
-    <a class="zc-entry pro-only" href="#chat" hidden></a>
+    <a class="zc-entry pro-only" href="#chat-sal" hidden></a>
     <div id="toiBody" class="view"></div>
   </section>
 
@@ -1314,6 +1333,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shName" hidden><div class="sheet-in" id="sheetIn"></div></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="zchat" id="zvChat" role="dialog" aria-modal="true" aria-label="Чат матча" hidden>
+  <div class="zc-sw" id="zcSw" role="group" aria-label="Чат команды" hidden></div>
   <div class="zc-head"><button type="button" class="zc-back" data-zc="close" aria-label="Назад">‹</button><div class="zc-hm"><div class="zc-eb"><span id="zcEb">Чат матча</span><span class="zc-now" id="zcNow" hidden></span></div><div class="zc-tr"><b class="zc-title" id="zcTitle"></b><span class="zc-pill" id="zcPill" hidden></span></div></div></div>
   <div class="zc-pin" id="zcPin" hidden></div>
   <div class="zc-feed" id="zcFeed" role="log" aria-live="polite"></div>
@@ -1328,7 +1348,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.166";
+const APP_VERSION="1.115.167";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -4800,39 +4820,51 @@ function gShare(){const nx=gameNext();const pk=nx&&GMINE&&GMINE.picks&&GMINE.pic
   tgShare(`🏒 Мой прогноз на матч: ${sc}${top?`\nПервое звено: ${top}`:""}${pk.g?`\nВ воротах: ${SUR(pk.g)}`:""}${pk.a?`\nМой игрок: ${SUR(pk.a)}`:""}${pk.fg?`\nПервый гол: ${pk.fg==="S"?"Салават":nx.o}`:""}${pk.ot?`\nОвертайм: ${pk.ot==="y"?"да":"нет"}`:""}\nА ты как думаешь? Сделай свой прогноз в «Звеньях Салавата» 👇`,tgLink("game"))}
 if(TG){setTimeout(()=>{const sp=(TG.initDataUnsafe||{}).start_param||"";if(!/^L[a-z0-9]{6}$/.test(sp))leaguesLoad();
   if(/^L[a-z0-9]{6}$/.test(sp))tgApi("POST","/league/join",{id:sp.slice(1)}).then(j=>{GLEAGUES=j.leagues||GLEAGUES;GLEAGUE=sp.slice(1);const l=GLEAGUES.find(x=>x.id===GLEAGUE);toast(l?`Ты в лиге «${l.name}»`:"Ты в лиге");hap("success");location.hash="#game";leaguesLoad()}).catch(err=>{toast(err.message||"Лига не найдена");leaguesLoad()});
-  else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor";else if(/^chat(-\d{4}-\d{2}-\d{2})?$/.test(sp))location.hash="#"+sp},300)}
+  else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor";else if(/^chat(-(toros|tolpar|sal))?(-\d{4}-\d{2}-\d{2})?$/.test(sp))location.hash="#"+sp},300)}
 
 /* ===== ЧАТ МАТЧА (docs/fan-chat): у каждого матча «Салавата» свой чат. Экран — поверх приложения по адресу #chat или #chat-ДАТА.
+   У «Тороса» и «Толпара» — свои чаты: #chat-toros-ДАТА, #chat-tolpar-ДАТА; #chat-sal / #chat-toros — текущий чат команды,
+   #chat — по правилу сервера («Салават», если играет сегодня). Наверху — переключатель «Салават · Торос · Толпар» (j.tabs).
    Сервер: /api/public/chat (чтение, без подписи — только чтение), /api/chat/send|react|report|vote|admin (с подписью Телеграма).
    События матча в ленте — из уже имеющихся данных: состав (LINEUP), голы и удаления (LIVE), итоги периодов (LIVE.per). ===== */
-const ZC={want:null,d:null,data:null,msgs:new Map(),last:0,t:null,re:null,busy:false,foot:"",lastLive:0,came:false,hidSeen:new Set(),lp:null,ok:null,okAt:0};
+const ZC={want:null,d:null,data:null,msgs:new Map(),last:0,t:null,re:null,busy:false,foot:"",lastLive:0,came:false,hidSeen:new Set(),lp:null,ok:null,okAt:0,tabs:null,tabsAt:0,sw:"",ls:""};
 const ZC_EMO=["🔥","👏","😱","😂","😢"];
 let ZC_HIDE=new Set();try{ZC_HIDE=new Set(JSON.parse(localStorage.getItem("zv-chat-hide")||"[]"))}catch(e){}
 const zcE=id=>document.getElementById(id);
 const zcEn=()=>LANG==="en";
-const zcHash=()=>{const m=location.hash.match(/^#chat(?:-(\d{4}-\d{2}-\d{2}))?(?=$|[?&])/);return m?{d:m[1]||null}:null};
+const zcHash=()=>{const m=location.hash.match(/^#chat(?:-((?:(?:toros|tolpar)-)?\d{4}-\d{2}-\d{2})|-(sal|toros|tolpar))?(?=$|[?&])/);return m?{d:m[1]||null,t:m[2]||null}:null};
 const zcNowS=()=>Date.now()/1000;
 const zcSur=n=>lvName(SUR(n||""));
 const zcTime=ts=>new Date(ts*1000).toLocaleTimeString(zcEn()?"en-GB":"ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"});
 const zcWhen=ts=>new Date(ts*1000).toLocaleString(zcEn()?"en-GB":"ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"});
 const zcCol=a=>{let h=0;for(const c of String(a||""))h=(h*31+c.charCodeAt(0))>>>0;return "zc-c"+(h%6)};
-const zcLive=()=>{const l=typeof LIVE!=="undefined"?LIVE:null;return l&&ZC.d&&l.d===ZC.d?l:null};
+const zcK=()=>ZC.data&&ZC.data.k||"sal";
+/* трансляция матча этого чата: «Салават» — LIVE (/api/public/live), «Торос»/«Толпар» — lv из ответа чата */
+const zcLive=()=>{if(zcK()!=="sal"){const v=ZC.data.lv;return v?Object.assign({d:ZC.d},v):null}const l=typeof LIVE!=="undefined"?LIVE:null;return l&&ZC.d&&l.d===ZC.d?l:null};
+const zcFull=(k,en)=>k==="sal"?(en?"Salavat Yulaev":"Салават Юлаев"):TMN[k][en?1:0];
+const zcClk=g=>g.t>0?lvClock(g.t):g.min?g.min+"’":"";
+const zcSc=x=>x.home?`${x.us}:${x.them}`:`${x.them}:${x.us}`;
+const zcLine=(k,x,en)=>{const me=zcFull(k,en),o=lvName(x.o||"");return x.home?`${me} ${x.us}:${x.them} ${o}`:`${o} ${x.them}:${x.us} ${me}`};
+const zcDay=ts=>new Date(ts*1000).toLocaleDateString("sv-SE",{timeZone:"Asia/Yekaterinburg"});
+const zcDate=ts=>new Date(ts*1000).toLocaleDateString(zcEn()?"en-GB":"ru-RU",{day:"numeric",month:"long",timeZone:"Asia/Yekaterinburg"});
 const zcCan=()=>!!(TG&&ZC.data&&ZC.data.open&&!ZC.data.closed);
 function zcToast(b,s){const el=zcE("zcToast");if(!el)return;el.innerHTML=`<b>${esc(b)}</b>${s?esc(s):""}`;el.hidden=false;clearTimeout(zcToast.t);zcToast.t=setTimeout(()=>el.hidden=true,s?4200:2400)}
 function zcApi(p,b){return tgApi("POST","/chat/"+p,Object.assign({d:ZC.d},b))}
 
 function zcSync(e){const h=zcHash(),box=zcE("zvChat");if(!box)return;
   if(!h){if(!box.hidden){box.hidden=true;document.documentElement.classList.remove("zc-open");clearTimeout(ZC.t);zcMenu(null)}return}
-  if(e&&e.oldURL)ZC.came=!/#chat/.test(e.oldURL);
-  if(h.d!==ZC.want||!ZC.data){ZC.want=h.d;ZC.d=null;ZC.data=null;ZC.msgs.clear();ZC.last=0;ZC.re=null;ZC.foot="";ZC.hidSeen.clear();zcE("zcFeed").innerHTML=`<p class="zc-sys">${zcEn()?"Loading the match chat…":"Загружаем чат матча…"}</p>`}
+  if(e&&e.oldURL&&!/#chat/.test(e.oldURL))ZC.came=true;  /* переключение между чатами (location.replace) «откуда пришли» не меняет */
+  const w=h.d||"t:"+(h.t||"auto");
+  if(w!==ZC.want||!ZC.data){ZC.want=w;ZC.d=null;ZC.data=null;ZC.msgs.clear();ZC.last=0;ZC.re=null;ZC.foot="";ZC.hidSeen.clear();zcE("zcFeed").innerHTML=`<p class="zc-sys">${zcEn()?"Loading the match chat…":"Загружаем чат матча…"}</p>`}
   box.hidden=false;document.documentElement.classList.add("zc-open");zcTick()}
 function zcClose(){if(ZC.came&&history.length>1)history.back();else location.hash=UI==="lite"?"#games":"#match"}
 
 function zcTick(){clearTimeout(ZC.t);const box=zcE("zvChat");if(!box||box.hidden||document.hidden)return;
-  const d=ZC.d||ZC.want,q=`/api/public/chat?${d?"d="+d+"&":""}after=${ZC.last}`;
+  const w=ZC.want||"t:auto",q=`/api/public/chat?${ZC.d?"d="+ZC.d:w.startsWith("t:")?"t="+w.slice(2):"d="+w}&after=${ZC.last}`;
   const hd=TG?{"X-Tg-Init":TG.initData}:{};
   fetch(q,{cache:"no-store",headers:hd}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&!ZC.ok){ZC.ok=true;zcEntry()}if(!j||zcE("zvChat").hidden)return;
-    if(!j.d){ZC.data={none:true};zcRender();return}
+    if(j.tabs){ZC.tabs={tabs:j.tabs,def:j.def};ZC.tabsAt=Date.now()}
+    if(!j.d){ZC.data={none:true,k:j.k||"sal",tabs:j.tabs};zcRender();return}
     if(ZC.d&&j.d!==ZC.d){ZC.msgs.clear();ZC.last=0}
     ZC.d=j.d;for(const m of j.msgs||[])ZC.msgs.set(m.id,m);
     for(const [id,u] of Object.entries(j.upd||{})){const m=ZC.msgs.get(+id);if(m){m.rx=u.rx;m.myrx=u.myrx}}
@@ -4845,14 +4877,15 @@ function zcTick(){clearTimeout(ZC.t);const box=zcE("zvChat");if(!box||box.hidden
    .finally(()=>{const j=ZC.data||{},n=zcNowS(),live=j.kickoff&&n>=j.kickoff-600&&n<=j.kickoff+4*3600&&!j.fin;
      if(!zcE("zvChat").hidden)ZC.t=setTimeout(zcTick,live?4000:j.open?15000:60000)})}
 /* голы и удаления во время матча: /api/public/live не реже раза в 10 секунд, пока экран чата открыт */
-function zcLiveFetch(j){const n=zcNowS();if(!(j.kickoff&&n>=j.kickoff-300&&n<=j.kickoff+5*3600))return;if(n-ZC.lastLive<10)return;ZC.lastLive=n;
+function zcLiveFetch(j){const n=zcNowS();if(j.k&&j.k!=="sal")return;if(!(j.kickoff&&n>=j.kickoff-300&&n<=j.kickoff+5*3600))return;if(n-ZC.lastLive<10)return;ZC.lastLive=n;
   fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(l=>{if(l&&l.d){LIVE=l;try{renderLive()}catch(e){}zcRender()}}).catch(()=>{})}
 
-function zcTitle(j){const en=zcEn(),us=en?"Salavat Yulaev":"Салават Юлаев",o=lvName(j.o||""),l=zcLive();
+function zcTitle(j){const en=zcEn(),us=zcFull(j.k||"sal",en),o=lvName(j.o||""),l=zcLive();
   const t=j.home?[us,o]:[o,us];if(!l||!l.on)return `${esc(t[0])} – ${esc(t[1])}`;
   const n=j.home?[l.us,l.them]:[l.them,l.us];return `${esc(t[0])} ${+n[0]||0}:${+n[1]||0} ${esc(t[1])}`}
 function zcPill(j){const en=zcEn(),n=zcNowS(),l=zcLive();
   if(j.fin||(l&&l.fin))return ["",en?"final":"матч окончен"];
+  if(n<j.kickoff&&j.ko0)return ["",zcDate(j.kickoff)];
   if(n<j.kickoff){const m=Math.ceil((j.kickoff-n)/60);if(m<=60)return ["soon",en?`in ${m} min`:`через ${m} мин`];
     return ["",new Date(j.kickoff*1000).toLocaleString(en?"en-GB":"ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"})]}
   if(l&&l.on){const ps=(l.per&&l.per.ps)||[];if(l.period&&l.period<4&&ps.some(q=>q.p===l.period))return ["brk",en?"intermission":"перерыв"];
@@ -4879,14 +4912,15 @@ function zcItems(j){const en=zcEn(),out=[],l=zcLive(),ko=j.kickoff,ev=j.ev||{},e
     out.push({at:LINEUP.at||ko-3600,o:0,h:`<div class="zc-card lu"><h4>${en?"Lineup published":"Состав на матч опубликован"}${LINEUP.at?`<small>${zcTime(LINEUP.at)}</small>`:""}</h4><div>${esc(txt.trim())}</div>${chips?`<div class="zc-chips">${chips}</div>`:""}<a class="zc-btn" href="#board">${en?"See the lineup":"Посмотреть состав"}</a></div>`})}
   /* голы, удаления, итоги периодов */
   let lastAt=ko,perAt=0;const p=j.poll,res={};(p&&p.res||[]).forEach(r=>res[r.r]=r);
-  if(l){(l.goals||[]).filter(g=>g.t<3900).forEach((g,i)=>{const at=g.at||guess(g.t);lastAt=Math.max(lastAt,at);const k="g:"+g.t;
+  if(l){(l.goals||[]).filter(g=>g.t<3900).forEach((g,i)=>{const at=g.at||guess(g.t);lastAt=Math.max(lastAt,at);const k="g:"+(g.t||`s${g.us}-${g.them}`);
       const sc=j.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`,opp=g.mine===false;
       const who=zcSur(g.who)+((g.a||[]).length?` (${g.a.map(zcSur).join(", ")})`:"");
-      out.push({at,o:1,h:`<div class="zc-ev goal ${opp?"opp":"ours"}"><span class="k">${opp?(en?"Goal · ":"Гол · ")+esc(lvName(j.o)):(en?"Goal":"Гол")} ${lvClock(g.t)}</span>${esc(who)} · ${sc}${zcRxRow(ev[k],evmy[k],`data-zev="${k}"`,["🔥","👏","😱"])}</div>`});
+      out.push({at,o:1,h:`<div class="zc-ev goal ${opp?"opp":"ours"}"><span class="k">${opp?(en?"Goal · ":"Гол · ")+esc(lvName(j.o)):(en?"Goal":"Гол")} ${zcClk(g)}</span>${g.who?esc(who)+" · ":""}${sc}${zcRxRow(ev[k],evmy[k],`data-zev="${k}"`,["🔥","👏","😱"])}</div>`});
       const r=res[i];if(r&&r.n){const pct=Math.round(100*r.ok/r.n);
         out.push({at:at+1,o:2,h:`<p class="zc-sys">🎯 ${i?(en?"Who scores next":"Кто забьёт следующим"):(en?"Who scores first":"Кто забьёт первым")}: ${en?`${pct}% guessed right`:`угадали ${pct}%`}${r.my?(r.my===r.win?(en?" · you too ✓":" · вы тоже ✓"):(en?" · not you this time":" · вы — нет")):""}</p>`})}});
     (l.pens||[]).forEach(x=>{const at=x.at||guess(x.t);lastAt=Math.max(lastAt,at);
-      out.push({at,o:1,h:`<div class="zc-ev pen"><span class="k">${en?"Penalty":"Удаление"} ${lvClock(x.t)}</span>${esc(zcSur(x.who))}${x.mine===false?` (${esc(lvName(j.o))})`:""}${x.why&&!en?" — "+esc(x.why):""}</div>`})});
+      const fm=zcK()!=="sal",who=x.who?zcSur(x.who):fm?(en?"Bench minor":"Командный штраф"):"";
+      out.push({at,o:1,h:`<div class="zc-ev pen"><span class="k">${en?"Penalty":"Удаление"} ${x.t>0?lvClock(x.t):""}</span>${esc(who)}${x.mine===false?` (${esc(lvName(j.o))})`:""}${x.why&&!en?" — "+esc(fm?x.why.charAt(0).toLowerCase()+x.why.slice(1):x.why):""}${fm&&x.min?`, ${x.min} ${en?"min":"мин"}`:""}</div>`})});
     ((l.per&&l.per.ps)||[]).forEach(q=>{if(q.p>3&&!l.fin)return;const at=Math.max(ko+(q.p*53-18)*60,...(l.goals||[]).concat(l.pens||[]).filter(e=>e.t<=q.p*1200).map(e=>(e.at||guess(e.t))+30));
       perAt=Math.max(perAt,at);const sc=q.sc||[0,0],s=j.home?`${sc[0]}:${sc[1]}`:`${sc[1]}:${sc[0]}`,st=zcStat(q.v);
       out.push({at,o:3,h:`<div class="zc-card"><h4>${q.p===4?(en?"Overtime":"Итог овертайма"):en?`End of period ${q.p}`:`Итог ${q.p}-го периода`} · ${s}</h4>${st?`<div>${st}</div><p class="zc-note">${en?"Salavat : opponent":"«Салават» : соперник"}</p>`:""}</div>`})})}
@@ -4912,12 +4946,24 @@ function zcItems(j){const en=zcEn(),out=[],l=zcLive(),ko=j.kickoff,ev=j.ev||{},e
   out.sort((a,b)=>a.at-b.at||a.o-b.o||(a.id||0)-(b.id||0));
   return out}
 
+/* переключатель «Салават · Торос · Толпар»: у каждой команды — её текущий чат и коротко, что с матчем */
+function zcSwHTML(j){const T=j&&j.tabs;if(!T)return "";const en=zcEn(),n=zcNowS(),cur=j.k||"sal";
+  return ["sal","toros","tolpar"].map(k=>{const x=T[k];let st,live=false;
+    if(!x)st=en?"no games":"нет матчей";
+    else if(x.live){live=true;st=(en?"live · ":"идёт · ")+zcSc(x)}
+    else if(x.fin&&x.us!=null)st=(en?"final · ":"итог · ")+zcSc(x);
+    else if(zcDay(x.kickoff)===zcDay(n))st=x.ko0?(en?"today":"сегодня"):(en?"today ":"сегодня ")+zcTime(x.kickoff);
+    else st=zcDate(x.kickoff);
+    return `<button type="button" data-zsw="${x?esc(x.room):""}" aria-pressed="${k===cur}"${x?"":" disabled"}><b>${esc(k==="sal"?(en?"Salavat":"Салават"):TMN[k][en?1:0])}</b><small${live?' class="live"':""}>${esc(st)}</small></button>`}).join("")}
+function zcSwRender(j){const sw=zcE("zcSw");if(!sw)return;const h=zcSwHTML(j);if(h!==ZC.sw){ZC.sw=h;sw.innerHTML=h}sw.hidden=!h}
+
 function zcRender(){const box=zcE("zvChat");if(!box||box.hidden)return;const j=ZC.data,en=zcEn();
-  const feed=zcE("zcFeed");
-  if(!j||j.none){zcE("zcTitle").textContent=en?"Match chat":"Чат матча";zcE("zcPill").hidden=true;zcE("zcNow").hidden=true;zcE("zcPin").hidden=true;
-    if(j&&j.none)feed.innerHTML=`<p class="zc-sys">${en?"No upcoming Salavat game in the calendar yet.":"В календаре пока нет ближайшего матча «Салавата»."}</p>`;zcFoot();return}
+  const feed=zcE("zcFeed"),k=j&&j.k||"sal";
+  if(j)zcSwRender(j);
+  if(!j||j.none){zcE("zcTitle").textContent=k==="sal"?(en?"Match chat":"Чат матча"):(en?TMN[k][1]+" chat":"Чат "+TMGEN[k]);zcE("zcPill").hidden=true;zcE("zcNow").hidden=true;zcE("zcPin").hidden=true;
+    if(j&&j.none)feed.innerHTML=`<p class="zc-sys">${k==="sal"?(en?"No upcoming Salavat game in the calendar yet.":"В календаре пока нет ближайшего матча «Салавата»."):(en?`No upcoming ${TMN[k][1]} game in the schedule yet.`:`В расписании пока нет ближайшего матча ${TMGEN[k]}.`)}</p>`;zcFoot();return}
   const n=zcNowS(),arch=!j.open&&n>j.to;
-  zcE("zcEb").textContent=(en?"Match chat":"Чат матча")+(arch?(en?" · archive":" · архив"):"")+((arch||j.fin)&&j.total?` · ${j.total} ${en?(j.total===1?"message":"messages"):pl(j.total,["сообщение","сообщения","сообщений"])}`:"");
+  zcE("zcEb").textContent=(k==="sal"?(en?"Match chat":"Чат матча"):(en?`${TMN[k][1]} chat · ${TMLG[k][1]}`:`Чат ${TMGEN[k]} · ${TMLG[k][0]}`))+(arch?(en?" · archive":" · архив"):"")+((arch||j.fin)&&j.total?` · ${j.total} ${en?(j.total===1?"message":"messages"):pl(j.total,["сообщение","сообщения","сообщений"])}`:"");
   const nw=zcE("zcNow");nw.hidden=!j.open||!j.now;nw.textContent=en?`in chat now ${j.now}`:`в чате сейчас ${j.now}`;
   zcE("zcTitle").innerHTML=zcTitle(j);const [pc,pt]=zcPill(j),pe=zcE("zcPill");pe.className="zc-pill"+(pc?" "+pc:"");pe.textContent=pt;pe.hidden=!pt;
   const pin=zcE("zcPin");if(j.pin){pin.innerHTML=`<span aria-hidden="true">📌</span><div><b>${en?"Pinned · admin":"Закреплено · админ"}</b><span data-notr>${esc(j.pin.tx)}</span></div>${j.own?`<button type="button" data-zunpin>${en?"Unpin":"Открепить"}</button>`:""}`;pin.hidden=false}else pin.hidden=true;
@@ -4933,10 +4979,10 @@ function zcFoot(){const f=zcE("zcFoot"),j=ZC.data||{},en=zcEn(),n=zcNowS();let k
   else if(!TG){key="notg";h=`<p class="zc-ro"><b>${en?"Reading only":"Только чтение"}</b>${en?"You can write in the match chat from the app in Telegram.":"Писать в чат матча можно в приложении в Телеграме."}</p>`}
   else if(!j.open&&n<j.from){key="before";h=`<p class="zc-ro"><b>${en?"The chat of this game opens":"Чат этого матча откроется"}</b>${esc(zcWhen(j.from))}</p>`}
   else if(!j.open){key="after";h=`<p class="zc-ro"><b>${en?"The match chat is read-only now":"Чат матча — только для чтения"}</b>${en?"Writing was open until ":"Писать можно было до "}${esc(zcWhen(j.to))}</p>`}
-  else{key="in|"+(j.closed?1:0)+"|"+(re?re.id:0)+"|"+(j.fin?1:0);
+  else{const k=j.k||"sal";key="in|"+(j.closed?1:0)+"|"+(re?re.id:0)+"|"+(j.fin?1:0)+"|"+k;
     h=(j.fin?`<p class="zc-until">${en?`You can write until ${esc(zcWhen(j.to))} · then read-only`:`Писать можно до ${esc(zcWhen(j.to))} · потом только чтение`}</p>`:"")
      +(re?`<div class="zc-reply"><div><b data-notr>${en?"Reply to":"Ответ"} ${esc(re.me?(en?"yourself":"себе"):re.nm)}</b><span data-notr>${esc(re.tx||"")}</span></div><button type="button" data-zrecancel aria-label="${en?"Cancel reply":"Отменить ответ"}">×</button></div>`:"")
-     +`<div class="zc-in"><textarea id="zcTa" rows="1" maxlength="500" ${j.closed?"disabled ":""}placeholder="${j.closed?(en?"You can no longer write in the chat":"Писать в чат вам закрыто"):(en?"Write in the match chat":"Написать в чат матча")}" aria-label="${en?"Message":"Сообщение"}"></textarea><button type="button" class="zc-send" id="zcSend" aria-label="${en?"Send":"Отправить"}" disabled>→</button></div>`}
+     +`<div class="zc-in"><textarea id="zcTa" rows="1" maxlength="500" ${j.closed?"disabled ":""}placeholder="${j.closed?(en?"You can no longer write in the chat":"Писать в чат вам закрыто"):k==="sal"?(en?"Write in the match chat":"Написать в чат матча"):(en?`Write in the ${TMN[k][1]} chat`:`Написать в чат ${TMGEN[k]}`)}" aria-label="${en?"Message":"Сообщение"}"></textarea><button type="button" class="zc-send" id="zcSend" aria-label="${en?"Send":"Отправить"}" disabled>→</button></div>`}
   const full=key+"|"+LANG+"|"+ZC_HIDE.size;if(full===ZC.foot)return;ZC.foot=full;
   const ta=zcE("zcTa"),keep=ta?ta.value:"",had=ta&&document.activeElement===ta;
   f.innerHTML=h+hidn;const t2=zcE("zcTa");if(t2){if(keep){t2.value=keep;zcGrow(t2)}if(re||had)t2.focus()}}
@@ -4973,17 +5019,37 @@ function zcAct(act,b){const id=+b.closest("[data-zmid]")?.dataset.zmid,m=ZC.msgs
   if(act==="del")return zcApi("admin",{act:"del",id}).then(()=>{m.hid="del";delete m.tx;ZC.html="";zcRender()}).catch(e=>zcToast(e.message||"…"));
   if(act==="ban")return zcApi("admin",{act:"ban",id}).then(()=>zcToast(en?"Chat closed for this person":"Чат ему закрыт")).catch(e=>zcToast(e.message||"…"))}
 
-/* вход во вкладке «Матч»: ближайший или идущий матч «Салавата». Только если сервер чата отвечает
-   (в копии приложения без сервера, например на claude.ai, входа нет) */
-function zcProbe(){if(ZC.ok!==null&&(ZC.ok||Date.now()-ZC.okAt<60000))return;ZC.ok=false;ZC.okAt=Date.now();
-  fetch("/api/public/chat",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"){ZC.ok=true;zcEntry()}}).catch(()=>{})}
+/* вход во вкладке «Матч»: в Pro — чат «Салавата»; в Lite — блок «Чаты матчей» (три карточки, «Салават» первым).
+   Только если сервер чата отвечает (в копии приложения без сервера, например на claude.ai, входа нет) */
+function zcTabsFetch(){ZC.tabsAt=Date.now();
+  return fetch("/api/public/chats",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.tabs){ZC.ok=true;ZC.tabs=j;zcEntry()}}).catch(()=>{})}
+function zcProbe(){if(ZC.ok!==null&&(ZC.ok||Date.now()-ZC.okAt<60000))return;ZC.ok=false;ZC.okAt=Date.now();zcTabsFetch()}
+const zcRank=(x,n)=>x.live?0:x.open&&!x.fin?1:x.open?2:3+Math.abs(x.kickoff-n)/1e10;
+function zcSub(k,x,n){const en=zcEn(),o=lvName(x.o||""),here=x.open&&x.now?(en?` · ${x.now} in chat`:` · ${x.now} в чате`):"";
+  if(x.live)return (en?"live · ":"идёт · ")+zcLine(k,x,en);
+  if(x.open&&x.fin)return (x.us!=null?(en?"final · ":"матч окончен · ")+zcLine(k,x,en):(en?"open · the game is over":"открыт · матч окончен"))+here;
+  if(x.open&&n<x.kickoff){const today=zcDay(x.kickoff)===zcDay(n),day=zcDate(x.kickoff);
+    return (en?"open · ":"открыт · ")+(today?(x.ko0?(en?"game today":"матч сегодня"):(en?"starts at ":"начало в ")+zcTime(x.kickoff)):(en?"game on ":"матч ")+day+(x.ko0?"":(en?" at ":" в ")+zcTime(x.kickoff)))+here}
+  if(x.open)return (en?"open · discuss the game with other fans":"открыт · обсуждайте игру с болельщиками")+here;
+  if(n<x.kickoff)return (en?"next game ":"следующий матч ")+zcDate(x.kickoff)+" · "+o;
+  return (en?"archive · ":"архив · ")+(x.us!=null?zcLine(k,x,en):zcDate(x.kickoff))}
+function zcList(ls){const en=zcEn(),n=zcNowS(),T=ZC.tabs&&ZC.tabs.tabs;
+  if(Date.now()-ZC.tabsAt>60000)zcTabsFetch();
+  if(!T||(typeof ZTEAM!=="undefined"&&ZTEAM==="nat")){ls.hidden=true;return}
+  const ks=["sal"].concat(["toros","tolpar"].sort((a,b)=>(T[a]?zcRank(T[a],n):9)-(T[b]?zcRank(T[b],n):9))).filter(k=>T[k]);
+  if(!ks.length){ls.hidden=true;return}
+  const h=`<h3>${en?"Match chats":"Чаты матчей"}</h3>`+ks.map(k=>{const x=T[k];
+    return `<a class="zc-li" href="#chat-${esc(x.room)}"><span aria-hidden="true">💬</span><span><b>${k==="sal"?(en?"Salavat match chat":"Чат матча «Салавата»"):(en?TMN[k][1]+" chat":"Чат "+TMGEN[k])}</b><small>${esc(zcSub(k,x,n))}</small></span><span aria-hidden="true">›</span></a>`}).join("");
+  if(h!==ZC.ls){ZC.ls=h;ls.innerHTML=h}ls.hidden=false}
 /* смена языка: чат и вход в него рисуются заново (тексты — тернарии, не автоперевод) */
 function zcLang(){const en=LANG==="en",bk=document.querySelector("#zvChat .zc-back");if(bk)bk.setAttribute("aria-label",en?"Back":"Назад");zcE("zvChat").setAttribute("aria-label",en?"Match chat":"Чат матча");
-  const eb=zcE("zcEb");if(eb&&zcE("zvChat").hidden)eb.textContent=en?"Match chat":"Чат матча";ZC.html="";ZC.foot="";zcRender();zcEntry()}
-function zcEntry(){const all=[...document.querySelectorAll(".zc-entry")];if(!all.length)return;const en=LANG==="en",n=zcNowS();
+  const eb=zcE("zcEb");if(eb&&zcE("zvChat").hidden)eb.textContent=en?"Match chat":"Чат матча";zcE("zcSw").setAttribute("aria-label",en?"Team chat":"Чат команды");
+  ZC.html="";ZC.foot="";ZC.sw="";ZC.ls="";zcRender();zcEntry()}
+function zcEntry(){const all=[...document.querySelectorAll(".zc-entry")],ls=zcE("zcList");if(!all.length&&!ls)return;const en=LANG==="en",n=zcNowS();
   const a={set hidden(v){all.forEach(e=>e.hidden=v)},set innerHTML(v){all.forEach(e=>{if(e.innerHTML!==v)e.innerHTML=v})}};
-  if(UI==="lite"&&typeof ZTEAM!=="undefined"&&ZTEAM!=="sal"){a.hidden=true;return}
-  if(!ZC.ok){a.hidden=true;zcProbe();return}
+  if(!ZC.ok){a.hidden=true;if(ls)ls.hidden=true;zcProbe();return}
+  if(UI==="lite"){a.hidden=true;if(ls)zcList(ls);return}
+  if(ls)ls.hidden=true;
   const ko=c=>Date.parse(`${c[0]}T${c[1]&&/^\d\d:\d\d$/.test(c[1])?c[1]:"23:59"}:00+03:00`)/1000;
   /* чат открыт всегда: чат следующего матча открывается, как только закрылся чат прошлого (через сутки после его начала) — как chat_from на сервере */
   const cal=CAL.map(ko).sort((x,y)=>x-y),from=k=>{const p=cal.filter(x=>x<k);return p.length?Math.min(p[p.length-1]+86400,k-3600):0};
@@ -4996,6 +5062,7 @@ function zcEntry(){const all=[...document.querySelectorAll(".zc-entry")];if(!all
 (function(){const box=zcE("zvChat");if(!box)return;
   box.addEventListener("click",e=>{const t=e.target;
     if(t.closest('[data-zc="close"]'))return zcClose();
+    const sw=t.closest("[data-zsw]");if(sw){const r=sw.dataset.zsw;if(r&&r!==ZC.d){zcE("zcSw").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b===sw)));hap("sel");location.replace("#chat-"+r)}return}
     const ac=t.closest("[data-zact]");if(ac)return zcAct(ac.dataset.zact,ac);
     if(t.closest("#zcSend"))return zcSend();
     if(t.closest("[data-zrecancel]")){ZC.re=null;ZC.foot="";zcFoot();return}
