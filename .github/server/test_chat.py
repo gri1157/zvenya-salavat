@@ -309,5 +309,14 @@ expect("кому «Торос»: не выключен /goals и «все гол
 k25 = api.chat_cal("tolpar")["2026-12-25"]["kickoff"]
 expect("время начала неизвестно — не зовём", invites(k25 - 3000), [])
 
+# в tids рядом с матчами лежат номера онлайн-трансляций («toros|2026-12-11|on» → "123456") — чат не должен на них падать
+ids = api.load("tids")
+ids["tolpar|2026-12-23|on"] = "654321"
+ids["toros|2026-12-21"] = {}
+api.save("tids")
+cal = api.chat_cal("tolpar")
+expect("номер трансляции в tids — не матч, чат и карточки работают", (sorted(cal) == sorted(k for k in cal if re.fullmatch(r"\d{4}-\d\d-\d\d", k)),
+       "2026-12-23|on" in cal, api.chat_state(R, "2", 0, "2", FK)["k"], sorted(api.chat_tabs(FK))), (True, False, "tolpar", sorted(api.CHAT_KEYS)))
+
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)
