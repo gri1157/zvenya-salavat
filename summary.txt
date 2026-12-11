@@ -1,0 +1,6 @@
+bot exit=0
+teams exit=0
+chat exit=0
+khl exit=0
+addgame exit=0
+check exit=0

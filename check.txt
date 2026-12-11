@@ -1,0 +1,7 @@
+{
+ "file": "/home/user/zvenya-salavat/index.html",
+ "errors": [],
+ "failedChecks": [],
+ "overflow": [],
+ "ok": true
+}
