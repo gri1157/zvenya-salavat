@@ -3783,9 +3783,10 @@ def chat_game(d=None, now=None, k="sal"):
         k, day = chat_split(d)
         g = chat_cal(k).get(day) if k else None
         return (d, dict(g, k=k, d=day)) if g else (None, None)
-    cal = sorted(chat_cal(k).items())
+    whole = chat_cal(k)
+    cal = sorted(whole.items())
     pick = None
-    open_ = [x for x in cal if chat_from(x[1], k) <= now <= x[1]["kickoff"] + CHAT_LONG]
+    open_ = [x for x in cal if chat_from(x[1], k, whole) <= now <= x[1]["kickoff"] + CHAT_LONG]
     if open_:
         pick = open_[-1]
     else:
@@ -3800,12 +3801,12 @@ def chat_game(d=None, now=None, k="sal"):
     return chat_room(k, pick[0]), dict(pick[1], k=k, d=pick[0])
 
 
-def chat_from(g, k=None):
+def chat_from(g, k=None, cal=None):
     """С какого времени в чат матча можно писать: чат открыт всегда — чат следующего матча открывается,
     как только закрылся чат прошлого (через сутки после его начала), но не позже чем за час до начала.
     У каждой команды — по своему расписанию; у фарм-клуба без прошлого матча — за час до начала."""
     k = k or g.get("k") or "sal"
-    prev = [x["kickoff"] for x in chat_cal(k).values() if x["kickoff"] < g["kickoff"]]
+    prev = [x["kickoff"] for x in (cal or chat_cal(k)).values() if x["kickoff"] < g["kickoff"]]
     if prev:
         return min(max(prev) + CHAT_LONG, g["kickoff"] - CHAT_OPEN)
     return 0 if k == "sal" else g["kickoff"] - CHAT_OPEN

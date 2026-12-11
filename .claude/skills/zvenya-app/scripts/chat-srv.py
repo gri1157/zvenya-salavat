@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Настоящий api.py на локальном порту с данными сценария чата матча 16.12.2026 (Ак Барс — «Салават», 19:00 МСК).
-python3 chat-srv.py <before|live|after|archive|early> <порт> <каталог вне репозитория>
-before — за 45 мин до начала, live — 62-я минута (перерыв), after — через 3 ч, archive — через 30 ч, early — за 3 дня.
+python3 chat-srv.py <before|live|after|archive|early|farm> <порт> <каталог вне репозитория>
+before — за 45 мин до начала, live — 62-я минута (перерыв), after — через 3 ч, archive — через 30 ч, early — за 3 дня,
+farm — за 30 мин до начала, тот же вечер у «Толпара» (начало в 18:30 по Уфе, идёт 3-й период, свой чат «tolpar-ДАТА»),
+«Торос» — 20 декабря (переключатель чатов, блок «Чаты матчей»).
 Время api.py подменено, данные — во временной папке; в <каталог>/init-<сценарий>.json — initData, подписанная тестовым
 токеном, для пользователя 2 (@salavat_fan02) и владельца 900, и время сценария. Снимки — chat-shots.js."""
 import hashlib
@@ -28,7 +30,7 @@ sc, port, OUT = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 os.makedirs(OUT, exist_ok=True)
 D = "2026-12-16"
 KO = datetime.fromisoformat("2026-12-16T19:00:00").replace(tzinfo=api.MSK).timestamp()
-NOW = {"before": KO - 45 * 60, "live": KO + 62 * 60, "after": KO + 3 * 3600, "archive": KO + 30 * 3600, "early": KO - 3 * 86400}[sc]
+NOW = {"before": KO - 45 * 60, "live": KO + 62 * 60, "after": KO + 3 * 3600, "archive": KO + 30 * 3600, "early": KO - 3 * 86400, "farm": KO - 30 * 60}[sc]
 T0 = _t.time()
 api.time = types.SimpleNamespace(time=lambda: NOW + (_t.time() - T0), sleep=_t.sleep, monotonic=_t.monotonic)
 api.tg = lambda method, **kw: {"ok": True, "result": {"message_id": 1, "username": "zvenya_bot"}}
@@ -120,6 +122,30 @@ if sc in ("live", "after", "archive"):
         api.chat_vote(user("2"), {"d": D, "round": 1, "pick": "Вадим Шипачев"}, KO + 50 * 60)
         for uid, pk in (("1", "Мэттью Маджо"), ("3", "Другой / соперник"), ("4", "Другой / соперник")):
             api.chat_vote(user(uid), {"d": D, "round": 1, "pick": pk}, KO + 50 * 60)
+for k in ("toros", "tolpar", "nat"):
+    api._t_next[k] = (NOW + 10 ** 6, None)  # расписание команд не обновлять из сети
+if sc == "farm":  # «Толпар» в тот же вечер — идёт 3-й период; «Торос» — 20 декабря. Игроки — как в test_teams.py, соперник — заглушки
+    FK, TKO = KO - 150 * 60, KO + 4 * 86400 - 2 * 3600
+    api._t_games["tolpar"] = ([{"d": D, "o": "Белые медведи", "home": True, "kickoff": int(FK), "t": "МХЛ"}],
+                              [{"d": "2026-12-13", "o": "МХК Молот", "home": False, "us": 4, "them": 2, "x": ""}])
+    api._t_games["toros"] = ([{"d": "2026-12-20", "o": "ЦСК ВВС", "home": True, "kickoff": int(TKO), "t": "ВХЛ"}],
+                             [{"d": "2026-12-13", "o": "СКА-ВМФ", "home": False, "us": 2, "them": 1, "x": ""}])
+    api.TL["tolpar"].clear()
+    api.TL["tolpar"].update(on=True, key="tolpar", d=D, o="Белые медведи", home=True, t="МХЛ", kickoff=int(FK), ts=int(NOW), us=2, them=1, period=3, x="", fin=False,
+                            goals=[{"t": 725, "p": 1, "min": 0, "who": "Ярослав Ахметов", "a": ["Михаил Шебякин"], "mine": True, "ru": True, "us": 1, "them": 0, "sy": False, "at": int(FK + 22 * 60)},
+                                   {"t": 2020, "p": 2, "min": 0, "who": "Пётр Петров", "a": [], "mine": False, "ru": False, "us": 1, "them": 1, "sy": False, "at": int(FK + 65 * 60)},
+                                   {"t": 2472, "p": 3, "min": 0, "who": "Александр Ранерт", "a": ["Артемий Ласкавый", "Ярослав Ахметов"], "mine": True, "ru": True, "us": 2, "them": 1,
+                                    "sy": False, "at": int(FK + 110 * 60)}],
+                            pens=[{"t": 2282, "who": "Иван Иванов", "why": "Подножка", "min": 2, "served": "", "mine": False, "sy": False, "at": int(FK + 72 * 60)}])
+    R = "tolpar-" + D
+    for uid, tx, at in (("5", "Вперёд, «Толпар»!", FK - 20 * 60), ("3", "Сравняли, надо собраться", FK + 66 * 60),
+                        ("1", "Ранерт! Какой бросок", FK + 111 * 60), ("2", "Досмотрю тут и в чат «Салавата»", FK + 112 * 60)):
+        api.CHAT_LAST.clear()
+        api.chat_send(user(uid), {"d": R, "tx": tx}, at)
+    for uid in ("1", "3", "4"):
+        api.chat_react(user(uid), {"d": R, "ev": "g:2472", "emoji": "🔥"}, FK + 111 * 60)
+    for i in range(12):
+        api.chat_seen(R, f"ip:{i}", NOW)
 for k in list(api.CHAT_SEEN.get(D, {})):
     api.CHAT_SEEN[D].pop(k, None)
 for i in range(37):
