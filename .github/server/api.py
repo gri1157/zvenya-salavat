@@ -2945,7 +2945,7 @@ def team_tick(key, now):
         st["kick"] = True
         if not late:
             push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off), kind="start",
-                      **({} if key == "nat" else {"reply_markup": kb("Смотреть трансляцию", f"?team={key}#games")}))  # в группы уходит только сборная
+                      **({} if key == "nat" else {"reply_markup": farm_start_kb(key, d)}))  # в группы уходит только сборная
     if key in ONLINE:
         feed, pens, us, them = farm_events(key, d, rec, se, on, st, now, late, ko)
     else:
@@ -3059,17 +3059,27 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
     gm = st.setdefault("gm", {})  # отправленные сообщения о голах: счёт → {m: [(чат, номер)], x: текст, t0}
     for k in [k for k, x in gm.items() if now - x["t0"] > 1800]:
         gm.pop(k)
+    first = st.setdefault("seen", {})  # когда событие появилось (по часам) — его место в ленте чата «Тороса»/«Толпара»
+
+    def at(ek, t):
+        if ek not in first:
+            guess = (ko or now) + min(t, 3600) // 1200 * 53 * 60 + min(t, 3600) % 1200 * 1.75 + max(0, t - 3600) * 1.5
+            first[ek] = int(now if not t or now - guess < 1800 else guess)  # бот подключился поздно — примерное время
+        return first[ek]
+
     feed = []
     for g in goals:
         mine = g["home"] == rec["home"]
         us, them = (g["h"], g["a"]) if rec["home"] else (g["a"], g["h"])
-        feed.append({"t": g["t"], "p": g["p"], "min": g["min"], "who": g["who"], "a": g["ast"], "mine": mine, "ru": mine, "us": us, "them": them, "sy": False})
+        feed.append({"t": g["t"], "p": g["p"], "min": g["min"], "who": g["who"], "a": g["ast"], "mine": mine, "ru": mine, "us": us, "them": them, "sy": False,
+                     "at": at(f"g|{g['h']}:{g['a']}", g["t"])})
         gk, text = f"{g['h']}:{g['a']}", farm_goal_text(key, rec, g)
         if gk in st["goals"]:
             x = gm.get(gk)
             if x and g["who"] and x["x"] != text:  # автор, передачи или точное время появились позже — дописываем в то же сообщение
+                mk = chat_farm_mk(key, d)  # правка без reply_markup убрала бы кнопку чата
                 for cid, mid in x["m"]:
-                    tg("editMessageText", chat_id=cid, message_id=mid, text=text)
+                    tg("editMessageText", chat_id=cid, message_id=mid, text=text, **mk)
                     time.sleep(0.03)
                 x["x"] = text
             continue
@@ -3079,13 +3089,13 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
         if not g["who"] and (on is not None or key == "toros" or (T.get("tg") and mine)) and now - st["wait"].setdefault(gk, now) < GOAL_WAIT:
             continue
         st["goals"].append(gk)
-        gm[gk] = {"m": push_team(key, text, silent=not mine, kind="goal"), "x": text, "t0": now}
+        gm[gk] = {"m": push_team(key, text, silent=not mine, kind="goal", **chat_farm_mk(key, d)), "x": text, "t0": now}
     pens, seen = [], st.setdefault("pens", [])
     newest = max((int(x.split("|", 1)[0]) for x in seen), default=0)
     for p in (on or {}).get("pens", []):
         mine = team_is(key, p["team"])
-        pens.append({"t": p["t"], "who": p["who"], "why": p["why"], "min": p["min"], "served": p["served"], "mine": mine, "sy": False})
         k = f"{p['t']}|{p['who'] or p['served']}|{int(mine)}"
+        pens.append({"t": p["t"], "who": p["who"], "why": p["why"], "min": p["min"], "served": p["served"], "mine": mine, "sy": False, "at": at("p|" + k, p["t"])})
         if k in seen:
             continue
         seen.append(k)
@@ -3223,23 +3233,28 @@ def team_games(key, now):
 _t_next, _t_games = {}, {}
 
 
+def team_sched(k, now):
+    """Ближайший матч, расписание и результаты команды — не чаще раза в 30 минут (их читают и чаты матчей)."""
+    if now - _t_next.get(k, (0, None))[0] > 1800:
+        try:
+            _t_next[k] = (now, team_next(k, now))
+        except Exception as e:
+            print("расписание", k, e, file=sys.stderr)
+            _t_next[k] = (now, None)
+        try:
+            _t_games[k] = team_games(k, now)
+        except Exception as e:
+            print("расписание и результаты", k, e, file=sys.stderr)
+            _t_games.setdefault(k, ([], []))
+    return _t_games.get(k, ([], []))
+
+
 def teams_public(now=None):
     """/api/public/teams: по каждой команде — трансляция (как /api/public/live) и ближайший матч."""
     now = now or time.time()
     out = {}
     for k in TEAMS:
-        if now - _t_next.get(k, (0, None))[0] > 1800:
-            try:
-                _t_next[k] = (now, team_next(k, now))
-            except Exception as e:
-                print("расписание", k, e, file=sys.stderr)
-                _t_next[k] = (now, None)
-            try:
-                _t_games[k] = team_games(k, now)
-            except Exception as e:
-                print("расписание и результаты", k, e, file=sys.stderr)
-                _t_games.setdefault(k, ([], []))
-        sched, res = _t_games.get(k, ([], []))
+        sched, res = team_sched(k, now)
         out[k] = dict(TL[k], next=_t_next[k][1], sched=sched, res=res)
         if k in ONLINE:
             out[k]["from_sal"] = farm_sal(k)
@@ -3260,6 +3275,13 @@ def nat_loop():
                 moves_tick(time.time())
         except Exception as e:
             print("вызовы:", e, file=sys.stderr)
+        try:  # расписание фарм-клубов для их чатов (раз в 30 минут) и «💬 Чат матча открыт» за час до начала
+            for k in CHAT_FARM:
+                team_sched(k, time.time())
+            if TOKEN:
+                chat_invite_tick(time.time())
+        except Exception as e:
+            print("чат открыт:", e, file=sys.stderr)
         time.sleep(10 if on else 60)
 
 
@@ -3699,27 +3721,95 @@ def chat_sig(u):
     return f"{name} · #{str(u['id'])[-4:]}"
 
 
-def chat_game(d=None, now=None):
-    """Матч для чата: по дате, а без даты — идущий или ближайший (в окне «можно писать»), иначе последний сыгранный."""
+# Чаты «Тороса» и «Толпара» — отдельные (решение владельца 11.12): комната «toros-ДАТА», «tolpar-ДАТА»;
+# у «Салавата» комната — просто «ДАТА», как раньше (старые кнопки и ссылки не ломаются).
+CHAT_FARM = ("toros", "tolpar")
+CHAT_KEYS = ("sal",) + CHAT_FARM
+CHAT_ROOM = re.compile(r"(?:(toros|tolpar)-)?(\d{4}-\d{2}-\d{2})")
+CHAT_EVE = 3 * 3600  # «один вечер»: начала ближе трёх часов — в чат зовёт только «Салават»
+
+
+def chat_split(room):
+    """«2026-12-16» → ("sal", "2026-12-16"); «toros-2026-12-13» → ("toros", "2026-12-13"); иначе (None, None)."""
+    m = CHAT_ROOM.fullmatch(room or "")
+    return ((m.group(1) or "sal"), m.group(2)) if m else (None, None)
+
+
+def chat_room(k, d):
+    return d if k == "sal" else f"{k}-{d}"
+
+
+def chat_cal(k):
+    """Матчи для чатов команды: дата → {"o", "home", "kickoff"}. «Салават» — календарь CAL из index.html.
+    «Торос», «Толпар» — расписание и результаты (как во вкладке «Матч»), итоги (tfin), матчи, найденные в день игры (tids),
+    и трансляция. Время начала неизвестно — 19:00 по Уфе ("ko0"): окно чата нужно и такому матчу."""
+    if k == "sal":
+        return calendar()
+    sched, res = _t_games.get(k, ([], []))
+    cal = {}
+
+    def put(d, o, home, ko):
+        if not d or not o:
+            return
+        x = cal.setdefault(d, {"o": o, "home": bool(home), "kickoff": 0})
+        if ko:
+            x["kickoff"] = int(ko)
+
+    for r in res:
+        put(r.get("d"), r.get("o"), r.get("home", True), 0)
+    for g in sched:
+        put(g.get("d"), g.get("o"), g.get("home", True), g.get("kickoff"))
+    for fk, f in list(load("tfin").items()):
+        if fk.startswith(k + "|"):
+            put(fk.split("|", 1)[1], f.get("o"), f.get("home", True), f.get("kickoff"))
+    for ik, r in list(load("tids").items()):
+        if ik.startswith(k + "|") and r:
+            put(ik.split("|", 1)[1], r.get("o"), r.get("home", True), r.get("kickoff"))
+    t = TL.get(k) or {}
+    if t.get("on") and t.get("d"):
+        put(t["d"], t.get("o"), t.get("home", True), t.get("kickoff"))
+    for d, x in cal.items():
+        if not x["kickoff"]:
+            y, m, dd = map(int, d.split("-"))
+            x["kickoff"], x["ko0"] = int(datetime(y, m, dd, 19, 0, tzinfo=UFA).timestamp()), True
+    return cal
+
+
+def chat_game(d=None, now=None, k="sal"):
+    """Матч для чата: (комната, матч с полями k и d). По комнате; без неё — идущий или ближайший матч команды k
+    (в окне «можно писать»), иначе последний сыгранный."""
     now = now or time.time()
-    cal = calendar()
     if d:
-        return (d, cal[d]) if d in cal else (None, None)
-    open_ = [x for x in sorted(cal.items()) if chat_from(x[1]) <= now <= x[1]["kickoff"] + CHAT_LONG]
+        k, day = chat_split(d)
+        g = chat_cal(k).get(day) if k else None
+        return (d, dict(g, k=k, d=day)) if g else (None, None)
+    whole = chat_cal(k)
+    cal = sorted(whole.items())
+    pick = None
+    open_ = [x for x in cal if chat_from(x[1], k, whole) <= now <= x[1]["kickoff"] + CHAT_LONG]
     if open_:
-        return open_[-1]
-    nxt = [x for x in sorted(cal.items()) if x[1]["kickoff"] > now]
-    past = [x for x in sorted(cal.items()) if x[1]["kickoff"] <= now]
-    if past and now - past[-1][1]["kickoff"] < 3 * 86400:
-        return past[-1]
-    return nxt[0] if nxt else (past[-1] if past else (None, None))
+        pick = open_[-1]
+    else:
+        nxt = [x for x in cal if x[1]["kickoff"] > now]
+        past = [x for x in cal if x[1]["kickoff"] <= now]
+        if past and now - past[-1][1]["kickoff"] < 3 * 86400:
+            pick = past[-1]
+        else:
+            pick = nxt[0] if nxt else (past[-1] if past else None)
+    if not pick:
+        return None, None
+    return chat_room(k, pick[0]), dict(pick[1], k=k, d=pick[0])
 
 
-def chat_from(g):
+def chat_from(g, k=None, cal=None):
     """С какого времени в чат матча можно писать: чат открыт всегда — чат следующего матча открывается,
-    как только закрылся чат прошлого (через сутки после его начала), но не позже чем за час до начала."""
-    prev = [x["kickoff"] for x in calendar().values() if x["kickoff"] < g["kickoff"]]
-    return min(max(prev) + CHAT_LONG, g["kickoff"] - CHAT_OPEN) if prev else 0
+    как только закрылся чат прошлого (через сутки после его начала), но не позже чем за час до начала.
+    У каждой команды — по своему расписанию; у фарм-клуба без прошлого матча — за час до начала."""
+    k = k or g.get("k") or "sal"
+    prev = [x["kickoff"] for x in (cal or chat_cal(k)).values() if x["kickoff"] < g["kickoff"]]
+    if prev:
+        return min(max(prev) + CHAT_LONG, g["kickoff"] - CHAT_OPEN)
+    return 0 if k == "sal" else g["kickoff"] - CHAT_OPEN
 
 
 def chat_open(g, now=None):
@@ -3737,17 +3827,44 @@ def chat_store(d):
 
 def chat_count(d):
     """Сколько опубликованных (не скрытых) сообщений в чате матча — для кнопки «Обсудить в чате матча · N»."""
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d or ""):
+    if not CHAT_ROOM.fullmatch(d or ""):
         return 0
     return sum(1 for m in chat_store(d)["msgs"] if not m.get("hid") and not m.get("held"))
 
 
+def chat_where(d):
+    """«матча» — чат «Салавата», «Тороса»/«Толпара» — чат фарм-клуба: «Обсудить в чате …», «Вам ответили в чате …»."""
+    k = chat_split(d)[0]
+    return "матча" if k in (None, "sal") else TEAMS[k]["gen"]
+
+
 def chat_kb(d, group=False):
     n = chat_count(d)
-    text = "💬 Обсудить в чате матча" + (f" · {n}" if n else "")
+    text = f"💬 Обсудить в чате {chat_where(d)}" + (f" · {n}" if n else "")
     if group:
         return kb_url(text, "chat-" + d)
     return kb(text, "#chat-" + d, style="primary")
+
+
+def chat_farm_mk(key, d):
+    """Кнопка «💬 Обсудить в чате «Тороса» · N» под голами фарм-клуба (только в личные: в группы их матчи не уходят)."""
+    try:
+        return {"reply_markup": chat_kb(chat_room(key, d))}
+    except Exception as e:
+        print("кнопка чата:", e, file=sys.stderr)
+        return {}
+
+
+def farm_start_kb(key, d):
+    """«Матч начался» у фарм-клуба: «Смотреть трансляцию» и рядом «💬 Чат «Тороса» · N»."""
+    row = kb("Смотреть трансляцию", f"?team={key}#games")["inline_keyboard"][0]
+    try:
+        room = chat_room(key, d)
+        n = chat_count(room)
+        row = row + kb(f"💬 Чат {TEAMS[key]['gen']}" + (f" · {n}" if n else ""), "#chat-" + room, style="primary")["inline_keyboard"][0]
+    except Exception as e:
+        print("кнопка чата:", e, file=sys.stderr)
+    return {"inline_keyboard": [row]}
 
 
 def chat_mk(d):
@@ -3763,17 +3880,38 @@ def chat_mk(d):
     return out
 
 
+def chat_lv(k, day):
+    """Трансляция матча фарм-клуба для чата (счёт, голы с передачами, удаления обеих команд): из TL, пока матч идёт
+    или закреплён его итог, иначе — сохранённый итог (tfin). Нет — None."""
+    t = TL.get(k) or {}
+    src = t if t.get("on") and t.get("d") == day else load("tfin").get(f"{k}|{day}")
+    if not src:
+        return None
+    out = {x: src.get(x) for x in ("us", "them", "period", "x", "fin", "goals", "pens", "kickoff") if x in src}
+    out["on"] = bool(src.get("period") or src.get("goals") or src.get("fin"))
+    if src.get("wait"):
+        out["wait"] = True
+    return out
+
+
 def chat_goals(d):
     """Голы матча (как в «Матч онлайн»): [{t, who, mine, us, them}] — из трансляции или закреплённого итога."""
+    k, day = chat_split(d)
+    if k and k != "sal":
+        return list((chat_lv(k, day) or {}).get("goals") or [])
     if LIVE.get("d") == d:
         return list(LIVE.get("goals") or [])
     return list((load("finals").get(d) or {}).get("goals") or [])
 
 
 def chat_fin(d, g, now):
-    if LIVE.get("d") == d:
+    k, day = g.get("k") or "sal", g.get("d") or d
+    if k != "sal":
+        lv = chat_lv(k, day)
+        return bool(lv and lv.get("fin")) or now > g["kickoff"] + 4 * 3600
+    if LIVE.get("d") == day:
         return bool(LIVE.get("fin"))
-    return d in load("finals") or now > g["kickoff"] + 4 * 3600
+    return day in load("finals") or now > g["kickoff"] + 4 * 3600
 
 
 def chat_poll_opts(d):
@@ -3802,7 +3940,10 @@ def chat_poll_win(opts, goal):
 
 
 def chat_poll(d, c, g, now):
-    """Опрос «Кто забьёт следующим?»: раунд = голов в матче сейчас; раунд закрывается следующим голом."""
+    """Опрос «Кто забьёт следующим?»: раунд = голов в матче сейчас; раунд закрывается следующим голом.
+    Только у «Салавата»: в чатах «Тороса» и «Толпара» опроса нет (решение владельца 11.12)."""
+    if (g.get("k") or "sal") != "sal":
+        return None
     p = c.get("poll")
     if not p:
         if not chat_open(g, now) or chat_fin(d, g, now):
@@ -3901,16 +4042,60 @@ def chat_top(c):
     return {"id": m["id"], "nm": m["nm"], "tx": m["tx"], "n": best[0], "e": e, "en": len(rx[e])}
 
 
-def chat_state(d, uid=None, after=0, who=None, now=None):
-    """Ответ /api/public/chat: сообщения после after (без отложенных), реакции, закреп, опрос, «в чате сейчас», открыт ли чат."""
+def chat_here(d, now):
+    """Сколько человек открывали чат за последнюю минуту (не отмечая спрашивающего) — для переключателя и карточек."""
+    s = CHAT_SEEN.get(d) or {}
+    return sum(1 for k, t in list(s.items()) if k != "_gc" and now - t <= 60)
+
+
+def chat_tabs(now):
+    """Переключатель «Салават · Торос · Толпар» и карточки «Чаты матчей»: текущий чат каждой команды."""
+    out = {}
+    for k in CHAT_KEYS:
+        room, g = chat_game(None, now, k)
+        if not g:
+            out[k] = None
+            continue
+        x = {"room": room, "d": g["d"], "o": g["o"], "home": bool(g.get("home")), "kickoff": int(g["kickoff"]),
+             "open": chat_open(g, now), "fin": chat_fin(room, g, now), "total": chat_count(room), "now": chat_here(room, now)}
+        if g.get("ko0"):
+            x["ko0"] = True
+        lv = (LIVE if LIVE.get("d") == g["d"] else None) if k == "sal" else chat_lv(k, g["d"])
+        if lv and (lv.get("period") or lv.get("goals") or lv.get("fin")):
+            x.update(us=int(lv.get("us") or 0), them=int(lv.get("them") or 0), live=not lv.get("fin") and not x["fin"])
+        out[k] = x
+    return out
+
+
+def chat_def(now):
+    """Какой чат открыть, если не сказано: «Салават», если он играет сегодня (по Уфе); иначе фарм-клуб, который
+    играет сегодня (идущий матч — первым, потом тот, что ближе к началу); иначе «Салават»."""
+    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    if day in chat_cal("sal"):
+        return "sal"
+    best = None
+    for k in CHAT_FARM:
+        g = chat_cal(k).get(day)
+        if not g:
+            continue
+        lv = chat_lv(k, day) or {}
+        key = (not (lv.get("on") and not lv.get("fin")), bool(lv.get("fin")), abs(g["kickoff"] - now))
+        if not best or key < best[0]:
+            best = (key, k)
+    return best[1] if best else "sal"
+
+
+def chat_state(d, uid=None, after=0, who=None, now=None, k="sal"):
+    """Ответ /api/public/chat: сообщения после after (без отложенных), реакции, закреп, опрос, «в чате сейчас», открыт ли чат,
+    переключатель команд (tabs, def); у чатов «Тороса» и «Толпара» — их трансляция (lv)."""
     with LOCK:
-        return _chat_state(d, uid, after, who, now or time.time())
+        return _chat_state(d, uid, after, who, now or time.time(), k)
 
 
-def _chat_state(d, uid, after, who, now):
-    d, g = chat_game(d, now)
+def _chat_state(d, uid, after, who, now, k="sal"):
+    d, g = chat_game(d, now, k)
     if not g:
-        return {"d": None}
+        return {"d": None, "k": k, "tabs": chat_tabs(now), "def": chat_def(now)}
     c = chat_store(d)
     meta = load("chatmeta")
     own = bool(uid) and uid == owner_id()
@@ -3939,6 +4124,16 @@ def _chat_state(d, uid, after, who, now):
         out["poll"] = chat_poll_view(p, uid, d, g, now)
     if out["fin"]:
         out["top"] = chat_top(c)
+    out["k"] = g["k"]
+    if g["k"] != "sal":
+        out["t"] = TEAMS[g["k"]].get("league", "")
+        lv = chat_lv(g["k"], g["d"])
+        if lv:
+            out["lv"] = lv
+    if g.get("ko0"):
+        out["ko0"] = True
+    out["tabs"] = chat_tabs(now)
+    out["def"] = chat_def(now)
     return out
 
 
@@ -4021,7 +4216,7 @@ def chat_send(u, b, now=None):
 
 
 def chat_replied(d, m, to, now):
-    """«💬 Вам ответили в чате матча» — только тому, кому ответили, не чаще раза в минуту, если бот у него включён."""
+    """«💬 Вам ответили в чате матча» («… в чате «Тороса»») — только тому, кому ответили, не чаще раза в минуту, если бот у него включён."""
     if not TOKEN or to == m["uid"]:
         return False
     sb = load("subs").get(to) or {}
@@ -4034,8 +4229,9 @@ def chat_replied(d, m, to, now):
             return False
         rn[to] = int(now)
         save("chatmeta")
-    tg("sendMessage", chat_id=int(to), text=f"💬 Вам ответили в чате матча\n{m['nm']}: «{chat_short(m['tx'], 200)}»",
-       reply_markup=kb("Открыть чат матча", "#chat-" + d, style="primary"))
+    w = chat_where(d)
+    tg("sendMessage", chat_id=int(to), text=f"💬 Вам ответили в чате {w}\n{m['nm']}: «{chat_short(m['tx'], 200)}»",
+       reply_markup=kb(f"Открыть чат {w}", "#chat-" + d, style="primary"))
     return True
 
 
@@ -4207,7 +4403,7 @@ def chat_callback(q):
         mid = int(mid)
     except ValueError:
         return ans
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+    if not CHAT_ROOM.fullmatch(d):
         return ans
     with LOCK:
         c = chat_store(d)
@@ -4273,6 +4469,79 @@ def chat_sur(n):
     return (n or "").split(" ")[-1]
 
 
+def chat_eve_line(farm, now):
+    """Строка приглашения «Салавата» про фарм-клубы того же вечера и кнопки их чатов (со счётом, если матч идёт)."""
+    parts, btns = [], []
+    for k, g in farm:
+        T, lv = TEAMS[k], chat_lv(k, g["d"]) or {}
+        sc = f" · {lv.get('us', 0)}:{lv.get('them', 0)}" if g.get("home") else f" · {lv.get('them', 0)}:{lv.get('us', 0)}"
+        if lv.get("fin"):
+            parts.append(f"сегодня играл и {T['title']}")
+        elif lv.get("on") or now >= g["kickoff"] and not g.get("ko0"):
+            parts.append(f"сейчас играет и {T['title']}")
+        elif g.get("ko0"):
+            parts.append(f"сегодня играет и {T['title']}")
+            sc = ""
+        else:
+            parts.append(f"сегодня в {datetime.fromtimestamp(g['kickoff'], UFA).strftime('%H:%M')} играет и {T['title']}")
+            sc = ""
+        btns += kb(f"Чат {T['gen']}" + (sc if lv.get("on") else ""), "#chat-" + chat_room(k, g["d"]), style="")["inline_keyboard"][0]
+    line = ", ".join(parts)
+    line = line[:1].upper() + line[1:] + (" — его чат рядом" if len(parts) == 1 else " — их чаты рядом") + ", переключатель вверху чата."
+    return line, btns
+
+
+def chat_invite_tick(now):
+    """«💬 Чат матча открыт» за час до начала, одно сообщение на матч (sent: «комната|chatinv»).
+    «Салават» — всем, у кого включён «Матч онлайн»; «Торос», «Толпар» — у кого в /settings «все голы».
+    Один вечер (начала ближе трёх часов) — приоритет у «Салавата»: зовёт только он, в его сообщении — строка и кнопка
+    чата фарм-клуба, своего «чат открыт» у фарм-клуба в этот вечер нет. Время начала фарм-клуба неизвестно — не зовём."""
+    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    sal = calendar().get(day)
+    farm = []
+    for k in CHAT_FARM:
+        g = chat_cal(k).get(day)
+        if g:
+            farm.append((k, dict(g, k=k, d=day)))
+    sent = load("sent")
+
+    def due(room, ko):
+        return ko - CHAT_OPEN <= now < ko - 300 and room + "|chatinv" not in sent
+
+    def mark(room):
+        with LOCK:
+            sent[room + "|chatinv"] = int(now)
+            save("sent")
+
+    def eve(g):
+        return bool(sal) and (g.get("ko0") or abs(g["kickoff"] - sal["kickoff"]) < CHAT_EVE)
+
+    if sal and due(day, sal["kickoff"]):
+        mark(day)
+        k5 = datetime.fromtimestamp(sal["kickoff"], UFA).strftime("%H:%M")
+        text = (f"💬 Чат матча открыт\n{match_line(sal)}, сегодня в {k5} по Уфе.\n"
+                "Обсуждайте состав, голы и судей вместе с болельщиками «Салавата».")
+        rows = kb("Открыть чат матча", "#chat-" + day, style="primary")["inline_keyboard"]
+        same = [x for x in farm if eve(x[1])]
+        if same:
+            line, btns = chat_eve_line(same, now)
+            text += "\n" + line
+            rows = rows + [btns]
+        push(text, groups=False, reply_markup={"inline_keyboard": rows})
+    for k, g in farm:
+        room = chat_room(k, day)
+        if g.get("ko0") or not due(room, g["kickoff"]):
+            continue
+        mark(room)
+        if eve(g):  # один вечер с «Салаватом»: в чат зовёт «Салават», про этот клуб — строка в его сообщении
+            continue
+        T = TEAMS[k]
+        k5 = datetime.fromtimestamp(g["kickoff"], UFA).strftime("%H:%M")
+        push_team(k, f"💬 Чат матча {T['gen']} открыт\n{team_teams(k, g)}, сегодня в {k5} по Уфе.\n"
+                     f"Это отдельный чат {T['gen']}, чат «Салавата» остаётся своим.", kind="chatinv",
+                  reply_markup=kb(f"Открыть чат {T['gen']}", "#chat-" + room, style="primary"))
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "zvenya"
 
@@ -4330,14 +4599,24 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, bot_status())
         if p[:3] == ["api", "public", "chat"]:
             q = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
-            d = q.get("d") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", q.get("d") or "") else None
+            d = q.get("d") if CHAT_ROOM.fullmatch(q.get("d") or "") else None
+            # t — чей чат без комнаты: sal, toros, tolpar или auto (по правилу chat_def); старое приложение без t — «Салават»
+            t = q.get("t") or "sal"
+            if t == "auto":
+                t = chat_def(time.time())
+            if t not in CHAT_KEYS:
+                t = "sal"
             try:
                 after = max(0, int(q.get("after") or 0))
             except ValueError:
                 after = 0
             u = self.user() if self.headers.get("X-Tg-Init") else None
             who = u["id"] if u else "ip:" + hashlib.sha256(((self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0] or "").encode()).hexdigest()[:12]
-            return self.send(200, chat_state(d, u["id"] if u else None, after, who))
+            return self.send(200, chat_state(d, u["id"] if u else None, after, who, k=t))
+        if p[:3] == ["api", "public", "chats"]:  # карточки «Чаты матчей» во вкладке «Матч»
+            now = time.time()
+            with LOCK:
+                return self.send(200, {"tabs": chat_tabs(now), "def": chat_def(now)})
         u = self.user()
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
