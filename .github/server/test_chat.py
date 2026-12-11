@@ -222,5 +222,92 @@ expect("архив читается, писать нельзя", (api.chat_state
 expect("без даты — ближайший/идущий матч", api.chat_game(None, KO - 600)[0], D)
 expect("uid нигде не отдаётся", "1234821" in json.dumps(api.chat_state(D, "2", 0, "2", KO + 3 * 3600), ensure_ascii=False), False)
 
+# ----- чаты «Тороса» и «Толпара» (решение владельца 11.12): свои комнаты, переключатель, «чат открыт», один вечер
+SKO = datetime.fromisoformat("2026-12-23T19:00:00").replace(tzinfo=api.MSK).timestamp()  # «Салават» в 21:00 по Уфе
+FK = SKO - 2 * 3600  # «Толпар» в 19:00 по Уфе — тот же вечер
+TKO = datetime.fromisoformat("2026-12-20T17:00:00").replace(tzinfo=api.MSK).timestamp()  # «Торос» в 19:00 по Уфе, «Салават» не играет
+api.calendar = lambda: {"2026-12-21": {"o": "Динамо Мн", "home": True, "kickoff": SKO - 2 * 86400 + 600, "deadline": 0},
+                        "2026-12-23": {"o": "Нефтехимик", "home": False, "kickoff": SKO, "deadline": 0}}
+api._t_games["tolpar"] = ([{"d": "2026-12-23", "o": "Белые медведи", "home": True, "kickoff": FK, "t": "МХЛ"},
+                           {"d": "2026-12-25", "o": "Динамо-Шинник", "home": False, "kickoff": 0, "t": "МХЛ"}],
+                          [{"d": "2026-12-19", "o": "Мамонты Югры", "home": True, "us": 3, "them": 2, "x": ""}])
+api._t_games["toros"] = ([{"d": "2026-12-20", "o": "ЦСК ВВС", "home": True, "kickoff": TKO, "t": "ВХЛ"}],
+                         [{"d": "2026-12-13", "o": "СКА-ВМФ", "home": False, "us": 2, "them": 1, "x": ""}])
+for k in ("toros", "tolpar"):
+    api.TL[k].clear()
+    api.TL[k]["on"] = False
+R = "tolpar-2026-12-23"
+expect("комната: дата — «Салават», «toros-…»/«tolpar-…» — фарм-клубы, чужое — нет",
+       [api.chat_split(x) for x in ("2026-12-23", R, "spartak-2026-12-23", "2026-12-2")],
+       [("sal", "2026-12-23"), ("tolpar", "2026-12-23"), (None, None), (None, None)])
+cal = api.chat_cal("tolpar")
+expect("расписание «Толпара»: время начала, неизвестное — 19:00 по Уфе", (cal["2026-12-23"]["kickoff"], cal["2026-12-25"].get("ko0"),
+       datetime.fromtimestamp(cal["2026-12-25"]["kickoff"], api.UFA).strftime("%H:%M")), (FK, True, "19:00"))
+expect("чат «Толпара» открывается через сутки после прошлого матча «Толпара»", (api.chat_game(None, FK - 1800, "tolpar")[0], api.chat_from(api.chat_game(R)[1])),
+       (R, cal["2026-12-19"]["kickoff"] + 86400))
+api.CHAT_LAST.clear()
+c, r = api.chat_send(U["2"], {"d": R, "tx": "Вперёд, «Толпар»!"}, FK - 1700)
+expect("в чат «Толпара» пишется в свою комнату, чат «Салавата» не задет", (c, api.chat_count(R), api.chat_count("2026-12-23")), (200, 1, 0))
+api._cache["lineups"]["2026-12-23"] = api._cache["lineups"][D]
+st = api.chat_state(R, "2", 0, "2", FK - 1600)
+expect("у «Толпара» нет опроса, у «Салавата» в тот же день — есть", ("poll" in st, "poll" in api.chat_state("2026-12-23", "2", 0, "2", FK - 1600)), (False, True))
+expect("ответ чата «Толпара»: команда, лига, соперник", (st["k"], st["t"], st["o"], st["home"]), ("tolpar", "МХЛ", "Белые медведи", True))
+api.TL["tolpar"].update(on=True, key="tolpar", d="2026-12-23", o="Белые медведи", home=True, kickoff=FK, us=2, them=1, period=3, x="", fin=False,
+                        goals=[{"t": 2472, "p": 3, "who": "Александр Ранерт", "a": ["Дегтярёв", "Карасёв"], "mine": True, "us": 2, "them": 1, "at": FK + 4100}],
+                        pens=[{"t": 900, "who": "Иван Иванов", "why": "Подножка", "min": 2, "mine": False, "at": FK + 1500}])
+st = api.chat_state(R, "2", 0, "2", FK + 4200)
+expect("трансляция «Толпара» в чате: счёт, голы с передачами, удаления", (st["lv"]["us"], st["lv"]["them"], st["lv"]["goals"][0]["a"], st["lv"]["pens"][0]["why"], st["lv"]["on"]),
+       (2, 1, ["Дегтярёв", "Карасёв"], "Подножка", True))
+tb = st["tabs"]
+expect("переключатель: текущий чат каждой команды", ({k: (tb[k] or {}).get("room") for k in tb}, tb["tolpar"]["live"], tb["tolpar"]["us"], tb["tolpar"]["total"]),
+       ({"sal": "2026-12-23", "toros": "toros-2026-12-20", "tolpar": R}, True, 2, 1))
+expect("по умолчанию — «Салават», если играет сегодня", st["def"], "sal")
+expect("«Салават» не играет — «Торос», который играет сегодня", api.chat_def(TKO - 3600), "toros")
+expect("никто не играет — «Салават»", api.chat_def(TKO + 86400 + 3600), "sal")
+expect("без комнаты и без команды — «Салават» (старое приложение)", api.chat_state(None, None, 0, "ip:9", FK - 1600)["d"], "2026-12-23")
+expect("t=toros — чат «Тороса»", api.chat_state(None, None, 0, "ip:9", TKO - 600, k="toros")["d"], "toros-2026-12-20")
+del sent[:]
+api.CHAT_LAST.clear()
+mid = api.chat_store(R)["msgs"][0]["id"]
+api.chat_send(U["4"], {"d": R, "tx": "Ранерт!", "re": mid}, FK + 4300)
+rp = [kw for m, kw in sent if m == "sendMessage"]
+expect("«Вам ответили в чате «Толпара»» — кнопка ведёт в чат «Толпара»",
+       (rp[0]["text"].split("\n")[0], rp[0]["reply_markup"]["inline_keyboard"][0][0]["text"], rp[0]["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"].endswith("/#chat-" + R)),
+       ("💬 Вам ответили в чате «Толпара»", "Открыть чат «Толпара»", True))
+expect("кнопки владельца работают и в чате «Толпара»", api.chat_callback({"id": "q", "from": {"id": 900}, "data": f"ch|back|{R}|{mid}", "message": {}}).get("text"), "↩️ Возвращено")
+mk = api.chat_farm_mk("tolpar", "2026-12-23")["reply_markup"]["inline_keyboard"][0][0]
+sk = api.farm_start_kb("tolpar", "2026-12-23")["inline_keyboard"][0]
+expect("кнопки «Толпара»: под голом и рядом с трансляцией", (mk["text"], [b["text"] for b in sk], sk[1]["web_app"]["url"].endswith("/#chat-" + R)),
+       ("💬 Обсудить в чате «Толпара» · 2", ["Смотреть трансляцию", "💬 Чат «Толпара» · 2"], True))
+
+# «💬 Чат матча открыт» за час: «Салават» — у кого «Матч онлайн»; фарм-клуб — у кого «все голы»; один вечер — зовёт только «Салават»
+api._cache["subs"] = {"11": {"on": True}, "12": {"on": True, "goals": False}, "13": {"on": True, "m_tolpar": "fin", "m_toros": "all"}, "14": {"on": False}}
+api._cache["sent"] = {}
+
+
+def invites(at):
+    del sent[:]
+    api.chat_invite_tick(at)
+    return sorted((kw["chat_id"], kw["text"].split("\n")[0]) for m, kw in sent if m == "sendMessage")
+
+
+expect("«Толпар» в один вечер с «Салаватом» — своего «чат открыт» нет", (invites(FK - 3000), R + "|chatinv" in api._cache["sent"]), ([], True))
+got = invites(SKO - 3000)
+expect("«Салават»: «чат открыт» — у кого «Матч онлайн»", got, [(11, "💬 Чат матча открыт"), (13, "💬 Чат матча открыт")])
+m0 = [kw for m, kw in sent if m == "sendMessage"][0]
+expect("в нём — строка и кнопка чата «Толпара» со счётом",
+       (m0["text"].split("\n")[1:], [[b["text"] for b in row] for row in m0["reply_markup"]["inline_keyboard"]]),
+       (["Нефтехимик — Салават Юлаев, сегодня в 21:00 по Уфе.", "Обсуждайте состав, голы и судей вместе с болельщиками «Салавата».",
+         "Сейчас играет и «Толпар» — его чат рядом, переключатель вверху чата."], [["Открыть чат матча"], ["Чат «Толпара» · 2:1"]]))
+expect("второй раз не зовём", invites(SKO - 2900), [])
+got = invites(TKO - 3000)
+expect("«Торос» без «Салавата» — свой «чат открыт»", [t for c, t in got], ["💬 Чат матча «Тороса» открыт"] * 2)
+m0 = [kw for m, kw in sent if m == "sendMessage"][0]
+expect("текст и кнопка «Тороса»", (m0["text"], m0["reply_markup"]["inline_keyboard"][0][0]["text"], m0["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"].endswith("/#chat-toros-2026-12-20")),
+       ("💬 Чат матча «Тороса» открыт\nТорос — ЦСК ВВС, сегодня в 19:00 по Уфе.\nЭто отдельный чат «Тороса», чат «Салавата» остаётся своим.", "Открыть чат «Тороса»", True))
+expect("кому «Торос»: не выключен /goals и «все голы»", [c for c, t in got], [11, 13])
+k25 = api.chat_cal("tolpar")["2026-12-25"]["kickoff"]
+expect("время начала неизвестно — не зовём", invites(k25 - 3000), [])
+
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)
