@@ -25,6 +25,7 @@ description: Устройство бота и сервера «Звеньев С
 |---|---|
 | `kind="news"` | всем с включённым ботом (`sb["on"]`) — объявления владельца |
 | `kind="move"` | у кого `sb.get("mv", True)` — вызовы игроков |
+| `kind="farmday"` | у кого `sb.get("fd", True)` — утренняя сводка «наши в фарм-клубах» (`farm_day`, из `moves_tick`, шаг 3) |
 | `team=None` (матч «Салавата») | у кого «Матч онлайн» `sb.get("goals", True)` (/goals) |
 | `team="nat"/"toros"/"tolpar"`, `kind="start"/"goal"/"pen"/"final"` | по режиму `team_mode(sb, key)`: `all` — всё (удаления `pen` — только тут), `fin` — только `kind="final"`, `off` — ничего |
 
@@ -34,7 +35,8 @@ description: Устройство бота и сервера «Звеньев С
 - `notify_menu(uid)` строит клавиатуру, `notify_callback(q)` обрабатывает кнопки `nt|<k>|<v>` (правит сообщение, отвечает «Сохранено ✅»).
 - Ряды: «Салават» (goals on/off), сборная/«Торос»/«Толпар» (`NT_MODES`: all / fin / off), «🔁 Вызовы игроков» (`nt|mv|on|off`).
 - `team_mode(sb, key)`: если есть `m_<key>` — он; иначе старые флаги `t_<key>`/`goals`. `set_team_mode` записывает `m_` для всех команд сразу.
-- Команды /toros, /tolpar, /nat, /goals — переключатели, работают через те же функции. Новая команда — добавить в `setMyCommands` (bot_setup).
+- Команды /toros, /tolpar, /nat, /goals — переключатели, работают через те же функции, но в меню (`setMyCommands`) их нет с v1.115.167: там /start, /settings, /table, /calendar, /remind. Новая команда — добавить в `setMyCommands` (bot_setup) и в тест «меню бота».
+- /calendar — ссылка на `/api/public/calendar.ics` (`ics_text`: CAL + счёт из GAMES).
 
 ## Объявление «всем в такое-то время»
 Не делать отложенных задач и ручных рассылок — добавить запись в `.github/server/news.json` (меняется обычным PR):

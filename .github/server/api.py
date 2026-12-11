@@ -94,6 +94,52 @@ def calendar():
     return _cal["games"]
 
 
+def ics_text(page=None):
+    """Календарь матчей «Салавата» (iCalendar, RFC 5545): из CAL приложения; сыгранные — со счётом из GAMES.
+    Время неизвестно (в CAL пусто) — событие на весь день."""
+    if page is None:
+        try:
+            with open(PAGE, encoding="utf8") as f:
+                page = f.read()
+        except OSError:
+            page = ""
+    row = re.search(r"^const CAL=(\[.*?\]);?\s*$", page, re.M)
+    cal = json.loads(row.group(1)) if row else []
+    res = {g["d"]: g for g in (page_const(page, "GAMES") or []) if isinstance(g, dict) and g.get("d")}
+    esc = lambda t: str(t).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//zvenya-salavat//calendar//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+           "X-WR-CALNAME:Салават Юлаев — матчи", "X-WR-TIMEZONE:Europe/Moscow", "REFRESH-INTERVAL;VALUE=DURATION:PT12H"]
+    for g in cal:
+        d, t, opp = g[0], g[1], g[2]
+        home = bool(g[3]) if len(g) > 3 else True
+        title = f"Салават Юлаев — {opp}" if home else f"{opp} — Салават Юлаев"
+        r = res.get(d)
+        if r and r.get("gf") is not None and r.get("ga") is not None:
+            sc = (r["gf"], r["ga"]) if home else (r["ga"], r["gf"])
+            title += f" {sc[0]}:{sc[1]}" + (f" {r['x']}" if r.get("x") else "")
+        out += ["BEGIN:VEVENT", f"UID:{d}-salavat@zvenya", f"DTSTAMP:{stamp}", f"SUMMARY:{esc(title)}",
+                f"DESCRIPTION:{esc('КХЛ' + (', дома' if home else ', в гостях') + '. Прогноз и состав — в «Звеньях Салавата».')}"]
+        if t:
+            k = datetime.fromisoformat(f"{d}T{t}:00").replace(tzinfo=MSK).astimezone(timezone.utc)
+            out += [f"DTSTART:{k.strftime('%Y%m%dT%H%M%SZ')}", f"DTEND:{(k + timedelta(hours=2, minutes=30)).strftime('%Y%m%dT%H%M%SZ')}"]
+        else:
+            d0 = datetime.strptime(d, "%Y-%m-%d")
+            out += [f"DTSTART;VALUE=DATE:{d0.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{(d0 + timedelta(days=1)).strftime('%Y%m%d')}"]
+        out.append("END:VEVENT")
+    out.append("END:VCALENDAR")
+
+    def fold(line):  # строки длиннее 75 байт переносятся (RFC 5545), не разрывая букву
+        parts, cur = [], ""
+        for ch in line:
+            if len((cur + ch).encode()) > (75 if not parts else 74):
+                parts.append(cur)
+                cur = ""
+            cur += ch
+        return "\r\n ".join(parts + [cur])
+    return "\r\n".join(fold(x) for x in out) + "\r\n"
+
+
 def deadline_passed(d):
     g = calendar().get(d)
     return bool(g) and time.time() >= g["deadline"]
@@ -369,14 +415,12 @@ def bot_setup():
     r = tg("setWebhook", url=APP + "/api/tg/hook", secret_token=HOOK_SECRET,
            allowed_updates=["message", "my_chat_member", "callback_query"])
     print("webhook:", (r or {}).get("ok"), (r or {}).get("description", ""), flush=True)
+    # /goals, /toros, /tolpar, /nat работают как раньше, но в меню их нет: всё то же — в /settings
     tg("setMyCommands", commands=[{"command": "start", "description": "Открыть приложение"},
-                                  {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"},
-                                  {"command": "goals", "description": "Матч онлайн: периоды и голы — включить или выключить"},
+                                  {"command": "settings", "description": "Уведомления: что присылать по каждой команде"},
                                   {"command": "table", "description": "Рейтинг прогнозистов"},
-                                  {"command": "toros", "description": "Матчи «Тороса» (ВХЛ): включить или выключить"},
-                                  {"command": "tolpar", "description": "Матчи «Толпара» (МХЛ): включить или выключить"},
-                                  {"command": "nat", "description": "Матчи сборной России: включить или выключить"},
-                                  {"command": "settings", "description": "Уведомления: что присылать по каждой команде"}])
+                                  {"command": "calendar", "description": "Матчи «Салавата» в календарь телефона"},
+                                  {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"}])
     tg("setChatMenuButton", menu_button={"type": "web_app", "text": "Играть", "web_app": {"url": APP + "/"}})
     tg("setMyShortDescription", short_description=SHORT_DESCRIPTION)
     tg("setMyDescription", description=DESCRIPTION)
@@ -672,6 +716,13 @@ def bot_update(u):
         else:
             msg += "\nНастроить по командам (сборная, «Торос», «Толпар») — /settings."
         return {"method": "sendMessage", "chat_id": chat["id"], "text": msg}
+    if cmd in ("/calendar", "/ics"):
+        url = APP + "/api/public/calendar.ics"
+        return {"method": "sendMessage", "chat_id": chat["id"],
+                "text": "📅 Все матчи «Салавата» сезона — файлом для календаря телефона: откройте ссылку и нажмите «Добавить» (iPhone) "
+                        "или откройте файл календарём (Android).\nВремя — по Москве, календарь сам переведёт в ваше. "
+                        "Перенесли матч — откройте ссылку ещё раз.",
+                "reply_markup": {"inline_keyboard": [[{"text": "📅 Добавить в календарь", "url": url}]]}}
     if cmd in ("/settings", "/notify"):
         text, mk = notify_menu(uid)
         return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
@@ -1635,6 +1686,8 @@ def wants(sb, team, kind):
         return True
     if kind == "move":  # вызовы между «Салаватом», «Торосом» и «Толпаром» — свой переключатель в /settings
         return sb.get("mv", True)
+    if kind == "farmday":  # утренняя сводка: как сыграли игроки «Салавата» в «Торосе» и «Толпаре»
+        return sb.get("fd", True)
     if not team:
         return sb.get("goals", True)
     m = team_mode(sb, team)
@@ -3577,21 +3630,51 @@ def moves_tick(now):
         st["sal"], ch = g["d"], True
     # 3) игроки «Салавата», сыгравшие за фарм-клуб: матчей в ВХЛ или МХЛ стало больше
     cur = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
+    curp = {k: {n: r["pts"] for n, r in D["farm"][k].items()} for k in D["farm"]}
     if cur != st.get("snap"):
+        day = []  # для утренней сводки: (клуб, ключ игрока, +матчей, +очков или None)
         for k in cur:
             for n, gp in cur[k].items():
-                if gp > (st.get("snap") or {}).get(k, {}).get(n, 0) and D["sal"].get(n, 0) > 0:
+                was = (st.get("snap") or {}).get(k, {}).get(n, 0)
+                if gp > was and D["sal"].get(n, 0) > 0:
                     if last.get(n) == "sal":
                         r = D["farm"][k][n]
                         push(f"⬇️ Игрок «Салавата» сыграл за {TEAMS[k]['title']}\n{r['name']}: {farm_line(D, k, r['name'])}; "
                              f"за «Салават» в КХЛ — {pl_ru(D['sal'][n], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+                    else:
+                        pp = (st.get("snapp") or {}).get(k, {}).get(n)
+                        day.append((k, n, gp - was, curp[k][n] - pp if curp[k][n] is not None and pp is not None else None))
                     last[n] = k
+        if day and "snapp" in st:
+            farm_day(D, day)
         st["snap"], ch = cur, True
+    if st.get("snapp") != curp:
+        st["snapp"], ch = curp, True
     for k in [k for k in ann if k < d][:-10]:  # старое не храним
         ann.pop(k)
     if ch:
         with LOCK:
             save("moves")
+
+
+def farm_day(D, day):
+    """Утренняя сводка (kind="farmday", переключатель «📋 Сводка» в /settings): игроки «Салавата», которые сыграли за «Торос»
+    и «Толпар» в матчах, попавших в утреннюю статистику, — очки за эти матчи и в сезоне. О ком только что было «⬇️ сыграл
+    за…», в сводку не попадает. Только цифры из данных приложения (TOROS_*, TOLPAR*)."""
+    lines = []
+    for k in TEAMS:
+        rows = sorted([x for x in day if x[0] == k], key=lambda x: (-(x[3] or 0), D["farm"][k][x[1]]["name"]))
+        if not rows:
+            continue
+        lines.append(f"\n{TEAMS[k]['title']}:")
+        for _, n, dg, dp in rows:
+            r = D["farm"][k][n]
+            now = (pl_ru(dp, PTS_RU) if dp else "без очков") + (f" за {pl_ru(dg, GP_RU)}" if dg > 1 else "") if dp is not None else \
+                (f"{pl_ru(dg, GP_RU)}" if dg > 1 else "сыграл")
+            lines.append(f"• {r['name']} — {now} (в сезоне: {farm_line(D, k, r['name']).replace('в ' + TEAMS[k]['league'] + ' в этом сезоне ', '')})")
+    if lines:
+        push("📋 Игроки «Салавата» в фарм-клубах — последние матчи\n" + "\n".join(lines) + "\n\nВыключить сводку — /settings.",
+             silent=True, groups=False, kind="farmday")
 
 
 NT_MODES = (("all", "все голы"), ("fin", "только итог"), ("off", "выкл"))
@@ -3638,6 +3721,10 @@ def notify_menu(uid):
     lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
     rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
                  {"text": ("" if mv else "✅ ") + "выкл", "callback_data": "nt|mv|off"}])
+    fd = sb.get("fd", True)
+    lines.append(f"Утренняя сводка «наши в фарм-клубах»: {'присылаю' if fd else 'выключена'}")
+    rows.append([{"text": ("✅ " if fd else "") + "📋 Сводка фарм-клубов", "callback_data": "nt|fd|on"},
+                 {"text": ("" if fd else "✅ ") + "выкл", "callback_data": "nt|fd|off"}])
     text = "🔔 Что присылать во время матчей\n\n" + "\n".join(lines) + "\n\n«Только итог» — одно сообщение после матча."
     if not sb.get("on", True) or uid not in load("subs"):
         text += "\nСейчас все сообщения бота выключены — включатся, как только выберешь что-нибудь здесь (или /remind)."
@@ -3661,10 +3748,10 @@ def notify_callback(q):
                 sb.setdefault("m_" + t, team_mode(sb, t))
             save("subs")
         set_goals(uid, v == "on")
-    elif k == "mv" and v in ("on", "off"):
+    elif k in ("mv", "fd") and v in ("on", "off"):
         with LOCK:
             sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
-            sb["mv"] = v == "on"
+            sb[k] = v == "on"
             if v == "on":
                 sb["on"] = True
             save("subs")
@@ -4694,6 +4781,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "нет такой картинки"})
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
+        if p[:3] == ["api", "public", "calendar.ics"]:
+            b = ics_text().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Content-Disposition", 'inline; filename="salavat.ics"')
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
