@@ -1069,7 +1069,8 @@ def bot_status(now=None):
     with LOCK:
         rows = list(BOTLOG) or list(load("botlog").get("rows", []))
     out["sent"] = rows[-60:]
-    out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in _ftg.items() if v.get("post")}
+    out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in ftg().items() if v.get("post")}
+    out["farm_img"] = farm_img_list()[-20:]
     out["ocr"] = ocr_status()
     sent = load("sent")
     checks = []
@@ -2925,7 +2926,7 @@ def team_tick(key, now):
         if comp:
             farm_lineup(key, d, rec, comp, now)
         elif key in ONLINE and rec and T.get("tg"):  # трансляция лиги заявку ещё не выложила — картинка «Состав на матч» в канале клуба
-            names = farm_tg_lineup(key, d, now)
+            names = farm_tg_lineup(key, d, now, ko)
             if names:
                 farm_lineup(key, d, rec, names, now, src="tg")
     except Exception as e:
@@ -3337,36 +3338,124 @@ def moves_data():
 
 
 FARM_LINEUP_POST = re.compile(r"состав\w* на (?:\S+ )?(?:матч|игру)|сочетани", re.I)  # «В таких сочетаниях выйдем…», «Изучаем состав на матч…»
-_ftg = {}  # "<команда>|<день>" → {"t": последний просмотр канала, "post": последний разобранный пост, "names": заявка}
+FARM_IMG = os.path.join(DATA, "farm-img")  # архив разобранных картинок составов: из него берутся новые случаи для fixtures/farm-sostav.json
+FARM_IMG_KEEP = 80
+_ftg = {}  # "<команда>|<день>" → {"t": последний просмотр канала, "job": идёт разбор} — только в памяти
+_ftg_lock = threading.Lock()
 
 
-def farm_tg_lineup(key, d, now):
+def ftg():
+    """Что уже разобрано (хранилище ftg, переживает перезапуск): "<команда>|<день>" → {"posts": [номера], "post", "names", "err"}."""
+    return load("ftg")
+
+
+def ftg_run(fn):
+    """Разбор картинки — в своём потоке: tesseract долгий (десятки запусков), трансляции других команд не ждут его."""
+    threading.Thread(target=fn, daemon=True).start()
+
+
+def farm_img_save(key, d, pid, i, b, res):
+    """Картинку и итог разбора — в архив (последние FARM_IMG_KEEP картинок). Ошибка архива разбору не мешает."""
+    try:
+        os.makedirs(FARM_IMG, exist_ok=True)
+        name = f"{key}-{d}-{pid}-{i}.jpg"
+        with open(os.path.join(FARM_IMG, name), "wb") as f:
+            f.write(b)
+        log = os.path.join(FARM_IMG, "log.json")
+        try:
+            with open(log, encoding="utf8") as f:
+                rows = json.load(f)
+        except (OSError, ValueError):
+            rows = []
+        rows = [r for r in rows if r.get("f") != name] + [{"f": name, "key": key, "d": d, "post": pid, "names": res.get("names"), "err": res.get("error")}]
+        for r in rows[:-FARM_IMG_KEEP]:
+            try:
+                os.remove(os.path.join(FARM_IMG, r["f"]))
+            except OSError:
+                pass
+        with open(log + ".tmp", "w", encoding="utf8") as f:
+            json.dump(rows[-FARM_IMG_KEEP:], f, ensure_ascii=False)
+        os.replace(log + ".tmp", log)
+    except Exception as e:
+        print("архив картинок состава:", e, file=sys.stderr)
+
+
+def farm_img_list():
+    try:
+        with open(os.path.join(FARM_IMG, "log.json"), encoding="utf8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def farm_tg_job(key, d, post, alert):
+    """Разбор поста: каждую фотографию по очереди, пока одна не окажется составом. Итог — в хранилище ftg."""
+    import farm_sostav
+    others = list(((moves_data() or {}).get("names") or {}).values())
+    res, errs = None, []
+    for i, url in enumerate(post["photos"]):
+        try:
+            b = fetch_bytes(url)
+        except Exception as e:
+            errs.append(f"картинка не скачалась: {e}")
+            continue
+        r = farm_sostav.read(b, farm_names(key), others)
+        farm_img_save(key, d, post["id"], i + 1, b, r)
+        if not r.get("error"):
+            res = r
+            break
+        errs.append(r["error"])
+    res = res or {"error": (errs or ["в посте нет фотографий"])[0] + (f" (и ещё {len(errs) - 1} фото)" if len(errs) > 1 else "")}
+    k = f"{key}|{d}"
+    with LOCK:
+        c = ftg().setdefault(k, {})
+        c["post"], c["err"] = post["id"], res.get("error")
+        if res.get("names"):
+            c["names"] = res["names"]
+        save("ftg")
+    with _ftg_lock:
+        _ftg.setdefault(k, {"t": 0})["job"] = False
+    if res.get("error"):
+        print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", res["error"], file=sys.stderr)
+        o = owner_id()
+        if alert and TOKEN and o:  # как с составом «Салавата»: владелец узнаёт, что картинка не прочиталась (нет tesseract, другая вёрстка)
+            tg("sendMessage", chat_id=int(o), text=f"⚠️ Заявка {TEAMS[key]['gen']} с картинки канала (пост {post['id']}) не распознана: {res['error']}.")
+
+
+def farm_tg_lineup(key, d, now, ko=None):
     """Заявка фарм-клуба с картинки «Состав на матч» в канале клуба (farm_sostav.py) — пока онлайн-трансляция лиги её не
-    выложила. Канал смотрим не чаще раза в 2 минуты, каждую картинку разбираем один раз. Полные имена или None."""
-    c = _ftg.setdefault(f"{key}|{d}", {"t": 0})
+    выложила. Канал смотрим не чаще раза в 2 минуты, каждый пост разбираем один раз (все его фото) и в фоне (ftg_run).
+    Сначала посты с подписью «состав на матч» / «сочетания»; если такого нет, а ko известно, — посты с фото за 2 часа до
+    начала (подпись бывает другой; не состав — молча пропускаем, без сообщения владельцу). Полные имена или None."""
+    k = f"{key}|{d}"
+    st = ftg()
+    with LOCK:
+        for x in [x for x in st if x.split("|")[-1] < (datetime.strptime(d, "%Y-%m-%d") - timedelta(days=3)).strftime("%Y-%m-%d")]:
+            st.pop(x)  # старые дни — не копим
+    c = st.get(k) or {}
     if c.get("names"):
         return c["names"]
-    if now - c["t"] < 120:
-        return None
-    c["t"] = now
+    with _ftg_lock:
+        m = _ftg.setdefault(k, {"t": 0})
+        if m.get("job") or now - m["t"] < 120:
+            return None
+        m["t"] = now
     day0 = datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=UFA).timestamp()
     posts = [p for p in tg_posts(page_cached(f"https://t.me/s/{TEAMS[key]['tg']}", 40))
-             if day0 <= p["ts"] < day0 + 86400 and p["photos"] and FARM_LINEUP_POST.search(p["text"])]
-    post = max(posts, key=lambda p: p["id"]) if posts else None
-    if not post or post["id"] == c.get("post"):
+             if day0 <= p["ts"] < day0 + 86400 and p["photos"] and p["id"] not in (c.get("posts") or [])]
+    cap = [p for p in posts if FARM_LINEUP_POST.search(p["text"])]
+    near = [p for p in posts if ko and ko - 7200 <= p["ts"] <= ko + 600] if not cap else []
+    post = max(cap or near, key=lambda p: p["id"]) if cap or near else None
+    if not post:
         return None
-    c["post"] = post["id"]
-    import farm_sostav
-    r = farm_sostav.read(fetch_bytes(post["photos"][0]), farm_names(key), list(((moves_data() or {}).get("names") or {}).values()))
-    c["err"] = r.get("error")
-    if r.get("error"):
-        print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", r["error"], file=sys.stderr)
-        o = owner_id()
-        if TOKEN and o:  # как с составом «Салавата»: владелец узнаёт, что картинка не прочиталась (нет tesseract, другая вёрстка)
-            tg("sendMessage", chat_id=int(o), text=f"⚠️ Заявка {TEAMS[key]['gen']} с картинки канала (пост {post['id']}) не распознана: {r['error']}.")
-        return None
-    c["names"] = r["names"]
-    return c["names"]
+    with LOCK:
+        c = st.setdefault(k, {})
+        c["posts"] = (c.get("posts") or []) + [post["id"]]
+        save("ftg")
+    with _ftg_lock:
+        m["job"] = True
+    ftg_run(lambda: farm_tg_job(key, d, post, alert=bool(cap)))
+    return (ftg().get(k) or {}).get("names")  # в фоне разбор ещё идёт — None
 
 
 def farm_lineup(key, d, rec, names, now, src="on"):
@@ -4597,6 +4686,18 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, public_lineup())
         if p[:3] == ["api", "public", "status"]:
             return self.send(200, bot_status())
+        if p[:3] == ["api", "public", "farmimg"] and len(p) == 4 and re.fullmatch(r"[a-z]+-\d{4}-\d\d-\d\d-\d+-\d+\.jpg", p[3]):
+            try:  # картинка состава фарм-клуба из архива (их публикует сам клуб) — чтобы добавить новый случай в тесты
+                with open(os.path.join(FARM_IMG, p[3]), "rb") as f:
+                    b = f.read()
+            except OSError:
+                return self.send(404, {"error": "нет такой картинки"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if p[:3] == ["api", "public", "chat"]:
             q = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
             d = q.get("d") if CHAT_ROOM.fullmatch(q.get("d") or "") else None
