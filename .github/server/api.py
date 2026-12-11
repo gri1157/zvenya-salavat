@@ -2644,10 +2644,7 @@ def team_match(key, d, now):
     ids = load("tids")
     k = f"{key}|{d}"
     if k in ids:
-        r = ids[k] or None
-        if r and r.get("o"):  # записи до v1.115.171: «Динамо СПб СПб» из заголовка «Спорт-Экспресса»
-            r["o"] = se_name(r["o"])
-        return r
+        return ids[k] or None
     if now - _t_try.get(k, 0) < 300:  # источники не дёргаем чаще раза в 5 минут
         return None
     _t_try[k] = now
@@ -2686,7 +2683,7 @@ def team_match(key, d, now):
         mine_h, mine_a = team_is(key, h), team_is(key, a)
         if not (mine_h or mine_a) or (pd and pd != d):
             continue
-        other = se_name(a if mine_h else h)  # в заголовке «Спорт-Экспресса» у клубов ВХЛ/МХЛ город повторяется: «Динамо СПб СПб»
+        other = a if mine_h else h
         if opp and opp.split()[0] not in other:
             continue
         rec = {"id": mid, "home": mine_h, "o": other, "kickoff": ko}
@@ -3247,7 +3244,6 @@ def team_pinned(key, now):
     TL[key].clear()
     if ks:
         TL[key].update(fins[max(ks)], on=True, fin=True, kept=True)
-        TL[key]["o"] = se_name(TL[key].get("o", ""))  # итоги до v1.115.171 — «Динамо СПб СПб»
     else:
         TL[key]["on"] = False
     return False
@@ -3297,7 +3293,7 @@ def team_games(key, now):
     fins = {k.split("|", 1)[1]: f for k, f in load("tfin").items() if k.startswith(key + "|")}
     res = {}
     for d, f in fins.items():
-        r = {"d": d, "o": se_name(f.get("o", "")), "home": bool(f.get("home", True)), "us": f.get("us", 0), "them": f.get("them", 0), "x": f.get("x", "")}
+        r = {"d": d, "o": f.get("o", ""), "home": bool(f.get("home", True)), "us": f.get("us", 0), "them": f.get("them", 0), "x": f.get("x", "")}
         if key == "nat":
             r.update(t=f.get("t", ""), goals=[{k: g.get(k) for k in ("t", "p", "min", "who", "a", "mine", "us", "them", "sy")} for g in f.get("goals", [])])
         res[d] = r
@@ -4023,7 +4019,7 @@ def chat_cal(k):
     def put(d, o, home, ko):
         if not d or not o:
             return
-        x = cal.setdefault(d, {"o": se_name(o), "home": bool(home), "kickoff": 0})
+        x = cal.setdefault(d, {"o": o, "home": bool(home), "kickoff": 0})
         if ko:
             x["kickoff"] = int(ko)
 

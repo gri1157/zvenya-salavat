@@ -744,31 +744,6 @@ expect("автор: чужой игрок — пусто", api.chan_author("6’
 expect("автор: однофамильцы без имени — пусто", api.chan_author("Гол! Иванов 🚨 1:0", ["Пётр Иванов", "Олег Иванов"]), "")
 expect("автор: однофамильцы, решает имя", api.chan_author("Гол! Олег Иванов 🚨 1:0", ["Пётр Иванов", "Олег Иванов"]), "Олег Иванов")
 
-# ---------- соперник из заголовка матч-центра: у клубов ВХЛ/МХЛ «Спорт-Экспресс» повторяет город («Динамо СПб СПб», 11.12.2026)
-D0, D = D, "2026-12-20"
-pg20 = se_page(150020, "Динамо СПб СПб", "Торос", [], "not-started", "19:00, 20.12.2026")
-D = D0
-pages = {api.SE + api.TEAMS["toros"]["tag"]: "<p>20.12.2026</p><a href='/hockey/L/matchcenter/150020/'>-:-</a>",
-         f"{api.SE}/hockey/L/matchcenter/150020/": pg20}
-real_fetch, api.fetch = api.fetch, lambda u: pages[u] if u in pages else (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
-api._t_page.pop(api.SE + api.TEAMS["toros"]["tag"], None)
-r20 = api.team_match("toros", "2026-12-20", NOW)
-expect("соперник «Тороса» без повтора города: в матче, в строке счёта и в заголовке",
-       (r20["o"], api.team_line("toros", r20, 0, 1), api.team_teams("toros", r20)), ("Динамо СПб", "Динамо СПб 0:1 Торос", "Динамо СПб — Торос"))
-ids = api.load("tids")
-ids["toros|2026-12-21"] = {"id": "150021", "home": False, "o": "Динамо СПб СПб", "kickoff": 0}  # запись прежней версии
-fins = api.load("tfin")
-fins["toros|2026-12-19"] = {"d": "2026-12-19", "o": "Динамо СПб СПб", "home": False, "us": 1, "them": 3, "fin": True, "kickoff": int(NOW) - 3600}
-expect("записи прежней версии — тоже без повтора: матч дня, итог, закреплённый итог, расписание чата",
-       (api.team_match("toros", "2026-12-21", NOW)["o"], {r["d"]: r["o"] for r in api.team_games("toros", NOW)[1]}.get("2026-12-19"),
-        (api.team_pinned("toros", NOW), api.TL["toros"].get("o"))[1], api.chat_cal("toros")["2026-12-19"]["o"]),
-       ("Динамо СПб", "Динамо СПб", "Динамо СПб", "Динамо СПб"))
-for k in ("toros|2026-12-20", "toros|2026-12-21"):
-    ids.pop(k, None)
-fins.pop("toros|2026-12-19", None)
-api.TL["toros"].clear()
-api.fetch = real_fetch
-
 # ---------- расписание сборной из настоящего index.html
 import importlib  # noqa: E402
 real = importlib.reload(api)
