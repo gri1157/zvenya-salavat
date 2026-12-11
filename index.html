@@ -123,6 +123,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .ctl-row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .ctl-label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;min-width:86px}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
+.btn.fav{margin-top:6px;padding:5px 12px;font-size:12px}.btn.fav.on{background:var(--sy-soft);border-color:var(--sy);color:var(--ink)}
+.note.path span{white-space:nowrap}.note.path i{font-style:normal;color:var(--muted,inherit);opacity:.8}
 .btn{font:600 13px var(--body);padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 .btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .btn:disabled{opacity:.5;cursor:default}
@@ -1348,7 +1350,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.168";
+const APP_VERSION="1.115.169";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3050,7 +3052,17 @@ function worthGM(){const DB=leagueDB(),rows=Object.entries(SALS).map(([n,v])=>({
 const yrs=n=>`${n} ${pl(n,["год","года","лет"])}`,
   bioOf=n=>{const a=AGE[n];return a?[a[0]?yrs(a[0]):"",a[1]?a[1]+" см":"",a[2]?a[2]+" кг":""].filter(Boolean).join(" · "):""},
   htOf=n=>AGE[n]&&AGE[n][1]?AGE[n][1]:"—",wtOf=n=>AGE[n]&&AGE[n][2]?AGE[n][2]:"—",
-  bioLine=n=>{const b=bioOf(n);return b?`<div class="note bio">${b}</div>`:""};
+  bioLine=n=>{const b=bioOf(n);return (b?`<div class="note bio">${b}</div>`:"")+pathLine(n)+favBtn(n)};
+// «Мои игроки» (бот пишет о них, даже если вызовы и сводка выключены) и путь за сезон («Салават» ↔ «Торос»/«Толпар») — с сервера
+var FAV=null,PATHS=null;
+function favHas(n){return !!(FAV&&FAV.indexOf(n)>=0)}
+function favBtn(n){if(typeof TG==="undefined"||!TG||!FAV)return"";const on=favHas(n),en=LANG==="en";
+  return `<button class="btn fav${on?" on":""}" data-fav="${esc(n)}" aria-pressed="${on}">${on?"★ ":"☆ "}${on?(en?"In My players":"В «Моих игроках»"):(en?"Follow in the bot":"Следить в боте")}</button>`}
+function pathLine(n){const h=PATHS&&PATHS[n];if(!Array.isArray(h)||!h.length)return"";const en=LANG==="en";
+  const nm={sal:en?"Salavat":"Салават",toros:en?"Toros":"Торос",tolpar:en?"Tolpar":"Толпар"};
+  const dt=d=>new Date(d+"T12:00:00+05:00").toLocaleDateString(en?"en-GB":"ru-RU",{day:"numeric",month:"short",timeZone:"Asia/Yekaterinburg"});
+  const st=(h[0][0]!=="sal"&&h[0][1])?[`<span>${nm.sal}</span>`]:[];
+  return `<div class="note path" data-notr>${en?"Season path":"Путь за сезон"}: ${st.concat(h.map(x=>`<span>${nm[x[0]]||esc(x[0])}${x[1]?` <i>${en?"from":"с"} ${dt(x[1])}</i>`:""}</span>`)).join(" → ")}</div>`}
 // ----- автоматические сверки данных: считаются при каждом открытии
 function selfChecks(){const C=[];const add=(n,ok,d)=>C.push({n,ok,d});
   const T=TEAMS.find(t=>t[0]==="Салават Юлаев");const so=GAMES.filter(g=>g.x==="Б"),soW=so.filter(g=>g.r==="W").length,soL=so.length-soW;
@@ -3977,8 +3989,14 @@ function natTick(){clearTimeout(NAT_T);
      NAT_T=setTimeout(natTick,!ok?600000:live?20000:120000)})}
 setTimeout(natTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)natTick()});
 var TGSUB=null,TGGOALS=null,TGMVP=null;
+if(location.protocol!=="file:")setTimeout(()=>fetch("/api/public/paths",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&!Array.isArray(j))PATHS=j}).catch(()=>{}),0);
+document.addEventListener("click",e=>{const b=e.target.closest("[data-fav]");if(!b||!TG)return;const n=b.dataset.fav,on=!favHas(n);b.disabled=true;
+  tgApi("POST","/fav",{name:n,on}).then(j=>{FAV=Array.isArray(j.fav)?j.fav:FAV;document.querySelectorAll("[data-fav]").forEach(x=>{x.outerHTML=favBtn(x.dataset.fav)});
+    try{TG.HapticFeedback.impactOccurred("light")}catch(_){}
+    if(on&&TG.showAlert)TG.showAlert(LANG==="en"?`The bot will message you about ${lvName(n)}: goals for Salavat, moves to Toros/Tolpar and back, the farm-club digest.`:`Бот напишет про ${n}: голы за «Салават», переходы в «Торос» или «Толпар» и обратно, сводка фарм-клубов.`)})
+    .catch(err=>{b.disabled=false;b.title=err.message})});
 if(TG)setTimeout(()=>fetch("/api/public/mvp").then(r=>r.json()).then(j=>{if(j&&j.total){TGMVP=j;if(curView()==="game")renderGame()}}).catch(()=>{}),0);
-if(TG)setTimeout(()=>tgApi("GET","/me").then(j=>{TGSUB=!!j.sub;TGGOALS=!!j.goals;proSet(j);if(curView()==="game")renderGame()}).catch(()=>{}),0);
+if(TG)setTimeout(()=>tgApi("GET","/me").then(j=>{TGSUB=!!j.sub;TGGOALS=!!j.goals;FAV=Array.isArray(j.fav)?j.fav:null;proSet(j);if(curView()==="game")renderGame()}).catch(()=>{}),0);
 function proSet(j){if(!j||!j.pro)return;PROACC=j.pro;PROAGAIN=j.again||0;try{localStorage.setItem("zv-pro",PROACC==="yes"?"yes":"")}catch(e){}
   syncUI();if(UI==="pro"&&PROACC!=="yes")setUIMode("lite",true)}
 // окно «Pro — закрытая бета»: запросить доступ, заявка ждёт, отказ
