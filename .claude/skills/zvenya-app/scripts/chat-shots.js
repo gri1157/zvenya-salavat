@@ -1,5 +1,6 @@
 // node chat-shots.js <каталог> <сценарий> <порт> [user|owner|notg] [ru,en] [dark,light] [menu|vote]
 // Сначала python3 chat-srv.py <сценарий> <порт> <каталог> (в фоне). PNG и init-*.json — в <каталог>. UIM=pro — режим Pro.
+// HASH=#chat-tolpar-2026-12-16 — открыть этот чат (иначе — первая карточка «Чаты матчей» в Lite или вход в Pro).
 // menu — долгое нажатие на чужое сообщение, «Ответить» и отправка; vote — голос в опросе.
 const {chromium}=require('playwright');const fs=require('fs');const http=require('http');
 const [DIR,sc,port,who='user',langs='ru,en',themes='dark,light',extra='']=process.argv.slice(2);
@@ -24,8 +25,12 @@ for(const lang of langs.split(','))for(const theme of themes.split(',')){
   await p.goto('http://zv.test/#games');await p.waitForTimeout(1500);
   const k=`${sc}-${who}-${lang}-${theme}`;
   const ent=await p.$('#zcEntry');if(ent&&await ent.isVisible()&&lang==='ru'&&theme==='dark')await ent.screenshot({path:`${DIR}/${k}-entry.png`});
-  out[k]={entry:ent?await ent.innerText().catch(()=>''):''};
-  await p.click('#zcEntry').catch(()=>p.evaluate(()=>location.hash="#chat-2026-12-16"));await p.waitForTimeout(1800);
+  const ls=await p.$('#zcList');const lsOn=!!(ls&&await ls.isVisible());if(lsOn)await ls.screenshot({path:`${DIR}/${k}-list.png`});
+  out[k]={entry:ent&&await ent.isVisible()?await ent.innerText().catch(()=>''):'',list:lsOn?(await ls.innerText()).replace(/\n+/g,' | '):''};
+  if(process.env.HASH)await p.evaluate(h=>location.hash=h,process.env.HASH);
+  else if(lsOn)await p.click('#zcList .zc-li');
+  else await p.click('#zcEntry',{timeout:2000}).catch(()=>p.evaluate(()=>location.hash="#chat-2026-12-16"));
+  await p.waitForTimeout(1800);
   await p.screenshot({path:`${DIR}/${k}.png`});
   out[k].text=(await p.$eval('#zvChat',e=>e.innerText)).replace(/\n+/g,' | ').slice(0,2200);
   out[k].w=await p.evaluate(()=>[document.documentElement.scrollWidth,document.getElementById('zcFeed').scrollWidth,document.getElementById('zcFeed').clientWidth]);
