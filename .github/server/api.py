@@ -94,6 +94,52 @@ def calendar():
     return _cal["games"]
 
 
+def ics_text(page=None):
+    """Календарь матчей «Салавата» (iCalendar, RFC 5545): из CAL приложения; сыгранные — со счётом из GAMES.
+    Время неизвестно (в CAL пусто) — событие на весь день."""
+    if page is None:
+        try:
+            with open(PAGE, encoding="utf8") as f:
+                page = f.read()
+        except OSError:
+            page = ""
+    row = re.search(r"^const CAL=(\[.*?\]);?\s*$", page, re.M)
+    cal = json.loads(row.group(1)) if row else []
+    res = {g["d"]: g for g in (page_const(page, "GAMES") or []) if isinstance(g, dict) and g.get("d")}
+    esc = lambda t: str(t).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//zvenya-salavat//calendar//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+           "X-WR-CALNAME:Салават Юлаев — матчи", "X-WR-TIMEZONE:Europe/Moscow", "REFRESH-INTERVAL;VALUE=DURATION:PT12H"]
+    for g in cal:
+        d, t, opp = g[0], g[1], g[2]
+        home = bool(g[3]) if len(g) > 3 else True
+        title = f"Салават Юлаев — {opp}" if home else f"{opp} — Салават Юлаев"
+        r = res.get(d)
+        if r and r.get("gf") is not None and r.get("ga") is not None:
+            sc = (r["gf"], r["ga"]) if home else (r["ga"], r["gf"])
+            title += f" {sc[0]}:{sc[1]}" + (f" {r['x']}" if r.get("x") else "")
+        out += ["BEGIN:VEVENT", f"UID:{d}-salavat@zvenya", f"DTSTAMP:{stamp}", f"SUMMARY:{esc(title)}",
+                f"DESCRIPTION:{esc('КХЛ' + (', дома' if home else ', в гостях') + '. Прогноз и состав — в «Звеньях Салавата».')}"]
+        if t:
+            k = datetime.fromisoformat(f"{d}T{t}:00").replace(tzinfo=MSK).astimezone(timezone.utc)
+            out += [f"DTSTART:{k.strftime('%Y%m%dT%H%M%SZ')}", f"DTEND:{(k + timedelta(hours=2, minutes=30)).strftime('%Y%m%dT%H%M%SZ')}"]
+        else:
+            d0 = datetime.strptime(d, "%Y-%m-%d")
+            out += [f"DTSTART;VALUE=DATE:{d0.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{(d0 + timedelta(days=1)).strftime('%Y%m%d')}"]
+        out.append("END:VEVENT")
+    out.append("END:VCALENDAR")
+
+    def fold(line):  # строки длиннее 75 байт переносятся (RFC 5545), не разрывая букву
+        parts, cur = [], ""
+        for ch in line:
+            if len((cur + ch).encode()) > (75 if not parts else 74):
+                parts.append(cur)
+                cur = ""
+            cur += ch
+        return "\r\n ".join(parts + [cur])
+    return "\r\n".join(fold(x) for x in out) + "\r\n"
+
+
 def deadline_passed(d):
     g = calendar().get(d)
     return bool(g) and time.time() >= g["deadline"]
@@ -369,14 +415,12 @@ def bot_setup():
     r = tg("setWebhook", url=APP + "/api/tg/hook", secret_token=HOOK_SECRET,
            allowed_updates=["message", "my_chat_member", "callback_query"])
     print("webhook:", (r or {}).get("ok"), (r or {}).get("description", ""), flush=True)
+    # /goals, /toros, /tolpar, /nat работают как раньше, но в меню их нет: всё то же — в /settings
     tg("setMyCommands", commands=[{"command": "start", "description": "Открыть приложение"},
-                                  {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"},
-                                  {"command": "goals", "description": "Матч онлайн: периоды и голы — включить или выключить"},
+                                  {"command": "settings", "description": "Уведомления: что присылать по каждой команде"},
                                   {"command": "table", "description": "Рейтинг прогнозистов"},
-                                  {"command": "toros", "description": "Матчи «Тороса» (ВХЛ): включить или выключить"},
-                                  {"command": "tolpar", "description": "Матчи «Толпара» (МХЛ): включить или выключить"},
-                                  {"command": "nat", "description": "Матчи сборной России: включить или выключить"},
-                                  {"command": "settings", "description": "Уведомления: что присылать по каждой команде"}])
+                                  {"command": "calendar", "description": "Матчи «Салавата» в календарь телефона"},
+                                  {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"}])
     tg("setChatMenuButton", menu_button={"type": "web_app", "text": "Играть", "web_app": {"url": APP + "/"}})
     tg("setMyShortDescription", short_description=SHORT_DESCRIPTION)
     tg("setMyDescription", description=DESCRIPTION)
@@ -672,6 +716,13 @@ def bot_update(u):
         else:
             msg += "\nНастроить по командам (сборная, «Торос», «Толпар») — /settings."
         return {"method": "sendMessage", "chat_id": chat["id"], "text": msg}
+    if cmd in ("/calendar", "/ics"):
+        url = APP + "/api/public/calendar.ics"
+        return {"method": "sendMessage", "chat_id": chat["id"],
+                "text": "📅 Все матчи «Салавата» сезона — файлом для календаря телефона: откройте ссылку и нажмите «Добавить» (iPhone) "
+                        "или откройте файл календарём (Android).\nВремя — по Москве, календарь сам переведёт в ваше. "
+                        "Перенесли матч — откройте ссылку ещё раз.",
+                "reply_markup": {"inline_keyboard": [[{"text": "📅 Добавить в календарь", "url": url}]]}}
     if cmd in ("/settings", "/notify"):
         text, mk = notify_menu(uid)
         return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
@@ -1069,7 +1120,8 @@ def bot_status(now=None):
     with LOCK:
         rows = list(BOTLOG) or list(load("botlog").get("rows", []))
     out["sent"] = rows[-60:]
-    out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in _ftg.items() if v.get("post")}
+    out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in ftg().items() if v.get("post")}
+    out["farm_img"] = farm_img_list()[-20:]
     out["ocr"] = ocr_status()
     sent = load("sent")
     checks = []
@@ -1503,7 +1555,7 @@ def sr_goals_tick(d, g, now):
         done.append(k)
         ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
         head = f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}"
-        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine, **chat_mk(d))
+        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine, about=[who] if mine else None, **chat_mk(d))
         if ast:
             st.setdefault("ast", {})[k] = ast
         else:  # передачи допишем, когда появятся
@@ -1634,17 +1686,21 @@ def wants(sb, team, kind):
         return True
     if kind == "move":  # вызовы между «Салаватом», «Торосом» и «Толпаром» — свой переключатель в /settings
         return sb.get("mv", True)
+    if kind == "farmday":  # утренняя сводка: как сыграли игроки «Салавата» в «Торосе» и «Толпаре»
+        return sb.get("fd", True)
     if not team:
         return sb.get("goals", True)
     m = team_mode(sb, team)
     return m == "all" or (m == "fin" and kind == "final")
 
 
-def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, **extra):
+def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, about=None, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
+    about — о каких игроках сообщение (полные имена; для гола «Салавата» — автор, как на сайте): его получат и те, у кого
+    этот игрок в «Моих игроках», даже если такие сообщения у них выключены.
     Шлёт в 4 потока (до ~25 сообщений в секунду, лимит Telegram — 30), чтобы последний подписчик не ждал минуту.
     Возвращает [(чат, номер сообщения)]."""
-    uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind)]
+    uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind) or (about and fav_hit(sb, about))]
 
     errs = []
 
@@ -1668,6 +1724,52 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, **e
     except Exception as e:
         print("журнал рассылок:", e, file=sys.stderr)
     return out
+
+
+FAV_MAX = 15
+
+
+def fav_hit(sb, about):
+    """Есть ли среди «Моих игроков» подписчика (sb["fav"], бот включён) кто-то из about: полное имя — точно, иначе по фамилии."""
+    fav = sb.get("fav") or []
+    if not sb.get("on") or not fav:
+        return False
+    for a in about:
+        if " " in a and not re.search(r"\b[А-ЯЁA-Z]\.", a):
+            if any(nk(f) == nk(a) for f in fav):
+                return True
+        elif any(same_sur(f, a) for f in fav):
+            return True
+    return False
+
+
+def fav_names():
+    """Кого можно добавить в «Мои игроки»: игроки «Салавата» (RAW и вратари GAMES) и «Тороса» и «Толпара» — ключ nk → полное имя."""
+    D = moves_data() or {}
+    out = dict(D.get("names") or {})
+    for k in (D.get("farm") or {}):
+        for n, r in D["farm"][k].items():
+            out.setdefault(n, r["name"])
+    return out
+
+
+def set_fav(uid, b):
+    """POST /api/fav {"name", "on"}: добавить игрока в «Мои игроки» или убрать. Добавил — бот включается."""
+    name, on = str((b or {}).get("name") or ""), bool((b or {}).get("on"))
+    names = fav_names()
+    if on and nk(name) not in names:
+        return 400, {"error": "нет такого игрока"}
+    with LOCK:
+        sb = load("subs").setdefault(uid, {"ts": int(time.time())})
+        fav = [x for x in sb.get("fav") or [] if nk(x) != nk(name)]
+        if on:
+            if len(fav) >= FAV_MAX:
+                return 400, {"error": f"не больше {FAV_MAX} игроков"}
+            fav.append(names[nk(name)])
+            sb["on"] = True
+        sb["fav"] = fav
+        save("subs")
+    return 200, {"fav": fav}
 
 
 def goal_time(t):
@@ -2925,7 +3027,7 @@ def team_tick(key, now):
         if comp:
             farm_lineup(key, d, rec, comp, now)
         elif key in ONLINE and rec and T.get("tg"):  # трансляция лиги заявку ещё не выложила — картинка «Состав на матч» в канале клуба
-            names = farm_tg_lineup(key, d, now)
+            names = farm_tg_lineup(key, d, now, ko)
             if names:
                 farm_lineup(key, d, rec, names, now, src="tg")
     except Exception as e:
@@ -3337,36 +3439,124 @@ def moves_data():
 
 
 FARM_LINEUP_POST = re.compile(r"состав\w* на (?:\S+ )?(?:матч|игру)|сочетани", re.I)  # «В таких сочетаниях выйдем…», «Изучаем состав на матч…»
-_ftg = {}  # "<команда>|<день>" → {"t": последний просмотр канала, "post": последний разобранный пост, "names": заявка}
+FARM_IMG = os.path.join(DATA, "farm-img")  # архив разобранных картинок составов: из него берутся новые случаи для fixtures/farm-sostav.json
+FARM_IMG_KEEP = 80
+_ftg = {}  # "<команда>|<день>" → {"t": последний просмотр канала, "job": идёт разбор} — только в памяти
+_ftg_lock = threading.Lock()
 
 
-def farm_tg_lineup(key, d, now):
+def ftg():
+    """Что уже разобрано (хранилище ftg, переживает перезапуск): "<команда>|<день>" → {"posts": [номера], "post", "names", "err"}."""
+    return load("ftg")
+
+
+def ftg_run(fn):
+    """Разбор картинки — в своём потоке: tesseract долгий (десятки запусков), трансляции других команд не ждут его."""
+    threading.Thread(target=fn, daemon=True).start()
+
+
+def farm_img_save(key, d, pid, i, b, res):
+    """Картинку и итог разбора — в архив (последние FARM_IMG_KEEP картинок). Ошибка архива разбору не мешает."""
+    try:
+        os.makedirs(FARM_IMG, exist_ok=True)
+        name = f"{key}-{d}-{pid}-{i}.jpg"
+        with open(os.path.join(FARM_IMG, name), "wb") as f:
+            f.write(b)
+        log = os.path.join(FARM_IMG, "log.json")
+        try:
+            with open(log, encoding="utf8") as f:
+                rows = json.load(f)
+        except (OSError, ValueError):
+            rows = []
+        rows = [r for r in rows if r.get("f") != name] + [{"f": name, "key": key, "d": d, "post": pid, "names": res.get("names"), "err": res.get("error")}]
+        for r in rows[:-FARM_IMG_KEEP]:
+            try:
+                os.remove(os.path.join(FARM_IMG, r["f"]))
+            except OSError:
+                pass
+        with open(log + ".tmp", "w", encoding="utf8") as f:
+            json.dump(rows[-FARM_IMG_KEEP:], f, ensure_ascii=False)
+        os.replace(log + ".tmp", log)
+    except Exception as e:
+        print("архив картинок состава:", e, file=sys.stderr)
+
+
+def farm_img_list():
+    try:
+        with open(os.path.join(FARM_IMG, "log.json"), encoding="utf8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def farm_tg_job(key, d, post, alert):
+    """Разбор поста: каждую фотографию по очереди, пока одна не окажется составом. Итог — в хранилище ftg."""
+    import farm_sostav
+    others = list(((moves_data() or {}).get("names") or {}).values())
+    res, errs = None, []
+    for i, url in enumerate(post["photos"]):
+        try:
+            b = fetch_bytes(url)
+        except Exception as e:
+            errs.append(f"картинка не скачалась: {e}")
+            continue
+        r = farm_sostav.read(b, farm_names(key), others)
+        farm_img_save(key, d, post["id"], i + 1, b, r)
+        if not r.get("error"):
+            res = r
+            break
+        errs.append(r["error"])
+    res = res or {"error": (errs or ["в посте нет фотографий"])[0] + (f" (и ещё {len(errs) - 1} фото)" if len(errs) > 1 else "")}
+    k = f"{key}|{d}"
+    with LOCK:
+        c = ftg().setdefault(k, {})
+        c["post"], c["err"] = post["id"], res.get("error")
+        if res.get("names"):
+            c["names"] = res["names"]
+        save("ftg")
+    with _ftg_lock:
+        _ftg.setdefault(k, {"t": 0})["job"] = False
+    if res.get("error"):
+        print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", res["error"], file=sys.stderr)
+        o = owner_id()
+        if alert and TOKEN and o:  # как с составом «Салавата»: владелец узнаёт, что картинка не прочиталась (нет tesseract, другая вёрстка)
+            tg("sendMessage", chat_id=int(o), text=f"⚠️ Заявка {TEAMS[key]['gen']} с картинки канала (пост {post['id']}) не распознана: {res['error']}.")
+
+
+def farm_tg_lineup(key, d, now, ko=None):
     """Заявка фарм-клуба с картинки «Состав на матч» в канале клуба (farm_sostav.py) — пока онлайн-трансляция лиги её не
-    выложила. Канал смотрим не чаще раза в 2 минуты, каждую картинку разбираем один раз. Полные имена или None."""
-    c = _ftg.setdefault(f"{key}|{d}", {"t": 0})
+    выложила. Канал смотрим не чаще раза в 2 минуты, каждый пост разбираем один раз (все его фото) и в фоне (ftg_run).
+    Сначала посты с подписью «состав на матч» / «сочетания»; если такого нет, а ko известно, — посты с фото за 2 часа до
+    начала (подпись бывает другой; не состав — молча пропускаем, без сообщения владельцу). Полные имена или None."""
+    k = f"{key}|{d}"
+    st = ftg()
+    with LOCK:
+        for x in [x for x in st if x.split("|")[-1] < (datetime.strptime(d, "%Y-%m-%d") - timedelta(days=3)).strftime("%Y-%m-%d")]:
+            st.pop(x)  # старые дни — не копим
+    c = st.get(k) or {}
     if c.get("names"):
         return c["names"]
-    if now - c["t"] < 120:
-        return None
-    c["t"] = now
+    with _ftg_lock:
+        m = _ftg.setdefault(k, {"t": 0})
+        if m.get("job") or now - m["t"] < 120:
+            return None
+        m["t"] = now
     day0 = datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=UFA).timestamp()
     posts = [p for p in tg_posts(page_cached(f"https://t.me/s/{TEAMS[key]['tg']}", 40))
-             if day0 <= p["ts"] < day0 + 86400 and p["photos"] and FARM_LINEUP_POST.search(p["text"])]
-    post = max(posts, key=lambda p: p["id"]) if posts else None
-    if not post or post["id"] == c.get("post"):
+             if day0 <= p["ts"] < day0 + 86400 and p["photos"] and p["id"] not in (c.get("posts") or [])]
+    cap = [p for p in posts if FARM_LINEUP_POST.search(p["text"])]
+    near = [p for p in posts if ko and ko - 7200 <= p["ts"] <= ko + 600] if not cap else []
+    post = max(cap or near, key=lambda p: p["id"]) if cap or near else None
+    if not post:
         return None
-    c["post"] = post["id"]
-    import farm_sostav
-    r = farm_sostav.read(fetch_bytes(post["photos"][0]), farm_names(key), list(((moves_data() or {}).get("names") or {}).values()))
-    c["err"] = r.get("error")
-    if r.get("error"):
-        print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", r["error"], file=sys.stderr)
-        o = owner_id()
-        if TOKEN and o:  # как с составом «Салавата»: владелец узнаёт, что картинка не прочиталась (нет tesseract, другая вёрстка)
-            tg("sendMessage", chat_id=int(o), text=f"⚠️ Заявка {TEAMS[key]['gen']} с картинки канала (пост {post['id']}) не распознана: {r['error']}.")
-        return None
-    c["names"] = r["names"]
-    return c["names"]
+    with LOCK:
+        c = st.setdefault(k, {})
+        c["posts"] = (c.get("posts") or []) + [post["id"]]
+        save("ftg")
+    with _ftg_lock:
+        m["job"] = True
+    ftg_run(lambda: farm_tg_job(key, d, post, alert=bool(cap)))
+    return (ftg().get(k) or {}).get("names")  # в фоне разбор ещё идёт — None
 
 
 def farm_lineup(key, d, rec, names, now, src="on"):
@@ -3396,11 +3586,33 @@ def farm_lineup(key, d, rec, names, now, src="on"):
             fm[k], ch = {"name": name, "k": key, "d": d, "o": rec["o"], "src": src}, True
         if not new:
             continue
+        hist_add(st, k, key, d, src)
         push(f"⬇️ Игрок «Салавата» в составе {T['gen']}\n{name} — в составе на матч с «{rec['o']}» ({int(d[8:])} {list(MONTHS)[int(d[5:7]) - 1]}); "
-             f"за «Салават» в КХЛ в этом сезоне — {pl_ru(D['sal'][k], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+             f"за «Салават» в КХЛ в этом сезоне — {pl_ru(D['sal'][k], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move", about=[name])
     if ch:
         with LOCK:
             save("moves")
+
+
+def hist_add(st, k, team, d, src):
+    """Путь игрока за сезон (moves.hist): [[команда, день, откуда узнали]] — новая строка, только когда команда сменилась.
+    src: on/tg — заявка фарм-клуба (трансляция лиги / картинка канала), stat — утренняя статистика ВХЛ/МХЛ,
+    lineup — картинка состава «Салавата», protocol — протокол матча «Салавата»."""
+    h = st.setdefault("hist", {}).setdefault(k, [])
+    if not h or h[-1][0] != team:
+        h.append([team, d, src])
+        return True
+    return False
+
+
+def paths_public():
+    """Для приложения: путь за сезон у тех, кто хоть раз уходил в фарм-клуб или приходил из него, — {полное имя: [[команда, день, src]]}."""
+    st = load("moves")
+    try:
+        names = fav_names()
+    except OSError:  # index.html не прочитался — имена как есть (ключи nk)
+        names = {}
+    return {names.get(k, k): h for k, h in (st.get("hist") or {}).items() if any(x[0] != "sal" for x in h)}
 
 
 def farm_sal(key):
@@ -3472,37 +3684,87 @@ def moves_tick(now):
         ann[d] = [n for n, _ in new]
         for n in names:
             last[nk(n)] = "sal"
+            if nk(n) in st.get("hist", {}):
+                hist_add(st, nk(n), "sal", d, "lineup")
         ch = True
         for n, k in new:
+            st.setdefault("hist", {}).setdefault(nk(n), []) or hist_add(st, nk(n), k, "", "stat")
+            hist_add(st, nk(n), "sal", d, "lineup")
             push(f"🔁 Вызов из {TEAMS[k]['gen']}\nВ составе «Салавата» на матч с «{ln.get('opp', '')}» — {n}: {farm_line(D, k, n)}.\n"
-                 "Выключить такие сообщения — /settings.", groups=False, kind="move")
+                 "Выключить такие сообщения — /settings.", groups=False, kind="move", about=[n])
     # 2) сыгранные матчи «Салавата» (протокол в приложении)
     for g in [g for g in D["played"] if g["d"] > st["sal"]]:
         new = called(sorted(g["ps"]), g["d"])
         for n in g["ps"]:
             last[nk(n)] = "sal"
+            if nk(n) in st.get("hist", {}):
+                hist_add(st, nk(n), "sal", g["d"], "protocol")
         for n, k in new:
+            st.setdefault("hist", {}).setdefault(nk(n), []) or hist_add(st, nk(n), k, "", "stat")
+            hist_add(st, nk(n), "sal", g["d"], "protocol")
             push(f"🔁 Вызов из {TEAMS[k]['gen']}\n{n} сыграл за «Салават» с «{g['o']}» ({int(g['d'][8:])} {list(MONTHS)[int(g['d'][5:7]) - 1]}): "
-                 f"{farm_line(D, k, n)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+                 f"{farm_line(D, k, n)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move", about=[n])
         ann.setdefault(g["d"], []).extend(n for n, _ in new)
         st["sal"], ch = g["d"], True
     # 3) игроки «Салавата», сыгравшие за фарм-клуб: матчей в ВХЛ или МХЛ стало больше
     cur = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
+    curp = {k: {n: r["pts"] for n, r in D["farm"][k].items()} for k in D["farm"]}
     if cur != st.get("snap"):
+        day = []  # для утренней сводки: (клуб, ключ игрока, +матчей, +очков или None)
         for k in cur:
             for n, gp in cur[k].items():
-                if gp > (st.get("snap") or {}).get(k, {}).get(n, 0) and D["sal"].get(n, 0) > 0:
+                was = (st.get("snap") or {}).get(k, {}).get(n, 0)
+                if gp > was and D["sal"].get(n, 0) > 0:
                     if last.get(n) == "sal":
                         r = D["farm"][k][n]
                         push(f"⬇️ Игрок «Салавата» сыграл за {TEAMS[k]['title']}\n{r['name']}: {farm_line(D, k, r['name'])}; "
-                             f"за «Салават» в КХЛ — {pl_ru(D['sal'][n], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move")
+                             f"за «Салават» в КХЛ — {pl_ru(D['sal'][n], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move",
+                             about=[r["name"]])
+                    else:
+                        pp = (st.get("snapp") or {}).get(k, {}).get(n)
+                        day.append((k, n, gp - was, curp[k][n] - pp if curp[k][n] is not None and pp is not None else None))
+                    if last.get(n) != k:
+                        hist_add(st, n, k, d, "stat")
                     last[n] = k
+        if day and "snapp" in st:
+            farm_day(D, day)
         st["snap"], ch = cur, True
+    if st.get("snapp") != curp:
+        st["snapp"], ch = curp, True
     for k in [k for k in ann if k < d][:-10]:  # старое не храним
         ann.pop(k)
     if ch:
         with LOCK:
             save("moves")
+
+
+def farm_day(D, day):
+    """Утренняя сводка (kind="farmday", переключатель «📋 Сводка» в /settings): игроки «Салавата», которые сыграли за «Торос»
+    и «Толпар» в матчах, попавших в утреннюю статистику, — очки за эти матчи и в сезоне. О ком только что было «⬇️ сыграл
+    за…», в сводку не попадает. Только цифры из данных приложения (TOROS_*, TOLPAR*)."""
+    def text(only=None):
+        lines = []
+        for k in TEAMS:
+            rows = sorted([x for x in day if x[0] == k and (only is None or D["farm"][k][x[1]]["name"] in only)],
+                          key=lambda x: (-(x[3] or 0), D["farm"][k][x[1]]["name"]))
+            if not rows:
+                continue
+            lines.append(f"\n{TEAMS[k]['title']}:")
+            for _, n, dg, dp in rows:
+                r = D["farm"][k][n]
+                now = (pl_ru(dp, PTS_RU) if dp else "без очков") + (f" за {pl_ru(dg, GP_RU)}" if dg > 1 else "") if dp is not None else \
+                    (f"{pl_ru(dg, GP_RU)}" if dg > 1 else "сыграл")
+                lines.append(f"• {r['name']} — {now} (в сезоне: {farm_line(D, k, r['name']).replace('в ' + TEAMS[k]['league'] + ' в этом сезоне ', '')})")
+        return "📋 Игроки «Салавата» в фарм-клубах — последние матчи\n" + "\n".join(lines) + "\n\nВыключить сводку — /settings." if lines else ""
+    t = text()
+    if t:
+        push(t, silent=True, groups=False, kind="farmday")
+    for uid, sb in list(load("subs").items()):  # сводка выключена, но игрок — в «Моих игроках»: только про них
+        if sb.get("on") and not sb.get("fd", True) and sb.get("fav"):
+            t = text({f for f in sb["fav"]})
+            if t:
+                tg("sendMessage", chat_id=int(uid), text=t.replace("Выключить сводку — /settings.", "⭐ Это ваши игроки — «Мои игроки» в приложении."),
+                   disable_notification=True)
 
 
 NT_MODES = (("all", "все голы"), ("fin", "только итог"), ("off", "выкл"))
@@ -3549,6 +3811,12 @@ def notify_menu(uid):
     lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
     rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
                  {"text": ("" if mv else "✅ ") + "выкл", "callback_data": "nt|mv|off"}])
+    fd = sb.get("fd", True)
+    lines.append(f"Утренняя сводка «наши в фарм-клубах»: {'присылаю' if fd else 'выключена'}")
+    rows.append([{"text": ("✅ " if fd else "") + "📋 Сводка фарм-клубов", "callback_data": "nt|fd|on"},
+                 {"text": ("" if fd else "✅ ") + "выкл", "callback_data": "nt|fd|off"}])
+    if sb.get("fav"):
+        lines.append(f"⭐ Мои игроки: {', '.join(sb['fav'])} — о них пишу всегда; убрать — в карточке игрока в приложении")
     text = "🔔 Что присылать во время матчей\n\n" + "\n".join(lines) + "\n\n«Только итог» — одно сообщение после матча."
     if not sb.get("on", True) or uid not in load("subs"):
         text += "\nСейчас все сообщения бота выключены — включатся, как только выберешь что-нибудь здесь (или /remind)."
@@ -3572,10 +3840,10 @@ def notify_callback(q):
                 sb.setdefault("m_" + t, team_mode(sb, t))
             save("subs")
         set_goals(uid, v == "on")
-    elif k == "mv" and v in ("on", "off"):
+    elif k in ("mv", "fd") and v in ("on", "off"):
         with LOCK:
             sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
-            sb["mv"] = v == "on"
+            sb[k] = v == "on"
             if v == "on":
                 sb["on"] = True
             save("subs")
@@ -4593,10 +4861,33 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, dict(NATL))
         if p[:3] == ["api", "public", "teams"]:
             return self.send(200, teams_public())
+        if p[:3] == ["api", "public", "paths"]:
+            return self.send(200, paths_public())
         if p[:3] == ["api", "public", "lineup"]:
             return self.send(200, public_lineup())
         if p[:3] == ["api", "public", "status"]:
             return self.send(200, bot_status())
+        if p[:3] == ["api", "public", "farmimg"] and len(p) == 4 and re.fullmatch(r"[a-z]+-\d{4}-\d\d-\d\d-\d+-\d+\.jpg", p[3]):
+            try:  # картинка состава фарм-клуба из архива (их публикует сам клуб) — чтобы добавить новый случай в тесты
+                with open(os.path.join(FARM_IMG, p[3]), "rb") as f:
+                    b = f.read()
+            except OSError:
+                return self.send(404, {"error": "нет такой картинки"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
+        if p[:3] == ["api", "public", "calendar.ics"]:
+            b = ics_text().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Content-Disposition", 'inline; filename="salavat.ics"')
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if p[:3] == ["api", "public", "chat"]:
             q = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
             d = q.get("d") if CHAT_ROOM.fullmatch(q.get("d") or "") else None
@@ -4621,7 +4912,7 @@ class H(BaseHTTPRequestHandler):
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
         if p[:2] == ["api", "me"]:
-            return self.send(200, dict({"id": u["id"], "name": u["name"], "sub": bool(load("subs").get(u["id"], {}).get("on")), "goals": bool(load("subs").get(u["id"], {}).get("goals", True))}, **pro_info(u["id"])))
+            return self.send(200, dict({"id": u["id"], "name": u["name"], "sub": bool(load("subs").get(u["id"], {}).get("on")), "goals": bool(load("subs").get(u["id"], {}).get("goals", True)), "fav": load("subs").get(u["id"], {}).get("fav") or []}, **pro_info(u["id"])))
         if p[:2] == ["api", "leagues"]:
             return self.send(200, {"leagues": my_leagues(u["id"]), "bot": bot_name()})
         if len(p) == 3 and p[1] == "c":
@@ -4740,6 +5031,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"error": "нет подписи Телеграма"})
         if p[:2] == ["api", "pro"]:
             return self.send(200, pro_request(u))
+        if p[:2] == ["api", "fav"]:
+            try:
+                b = self.body()
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(*set_fav(u["id"], b if isinstance(b, dict) else {}))
         if p[:2] == ["api", "chat"] and len(p) == 3 and p[2] in ("send", "react", "report", "vote", "admin"):
             try:
                 b = self.body()

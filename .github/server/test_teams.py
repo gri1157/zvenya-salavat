@@ -10,6 +10,7 @@
 """
 import json
 import os
+import time
 import sys
 import tempfile
 from datetime import datetime
@@ -368,7 +369,7 @@ api._cache["subs"]["7"] = {"on": True, "goals": False}
 del msgs[:]
 r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/settings"}})
 rows = r["reply_markup"]["inline_keyboard"]
-expect("/settings: меню — «Салават», три команды и вызовы", (len(rows), [b["callback_data"] for b in rows[1]]), (5, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
+expect("/settings: меню — «Салават», три команды, вызовы и сводка", (len(rows), [b["callback_data"] for b in rows[1]]), (6, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
 expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:4]), "✅" in rows[4][0]["text"]), (True, True, True))
 q = {"id": "q1", "from": {"id": 7}, "data": "nt|toros|fin", "message": {"message_id": 5, "chat": {"id": 7}}}
 r = api.bot_update({"callback_query": q})
@@ -429,7 +430,8 @@ expect("игрок «Салавата» сыграл за «Торос» — с�
 expect("кто получил: все с включённым ботом (и без «Матча онлайн»)", sorted({c for c, _ in msgs}), [1, 2, 3])
 MV["TOROS_F"][1][2] = 12
 mv_write()
-expect("он же снова за «Торос» — не повторяем", mv_tick(NOW + 120), [])
+expect("он же снова за «Торос» — не повторяем «сыграл за», а строка в утренней сводке", mv_tick(NOW + 120),
+       ["📋 Игроки «Салавата» в фарм-клубах — последние матчи\n\n«Торос»:\n• Иван Иванов — без очков (в сезоне: 12 матчей, 6 очков)\n\nВыключить сводку — /settings."])
 expect("игрок без матчей за «Салават» играет за «Торос» — молчим", api.load("moves")["last"].get("олег седанцов"), None)
 D8 = "2026-12-08"
 api._cache["lineups"] = {D8: {"ok": True, "opp": "Химик", "g": ["Семен Вязовой", "Егор Бай"], "f": [["Олег Седанцов", "Иван Иванов", "Пётр Сидоров"]], "d": [["Александр Алексеев"]]}}
@@ -450,14 +452,61 @@ expect("протокол после матча: о вызванных до ма�
 MV["TOROS_F"][1][2] = 13
 mv_write()
 expect("вызванный снова сыграл за «Торос» — это новость", [t.split("\n")[0] for t in mv_tick(NOW + 4 * 86400)], ["⬇️ Игрок «Салавата» сыграл за «Торос»"])
+# утренняя сводка: игрок «Салавата», который и так в «Тороса», сыграл ещё — одна строка в сводке, не отдельное сообщение
+MV["TOROS_F"][1][2], MV["TOROS_F"][1][5] = 14, 8
+MV["TOLPAR"][0][3] += 1
+mv_write()
+got = mv_tick(NOW + 4 * 86400 + 600)
+expect("сводка «наши в фарм-клубах»: кто уже там — в сводке с очками за матч; кто только что ушёл — отдельным сообщением",
+       got, ["⬇️ Игрок «Салавата» сыграл за «Толпар»\nАлександр Ранерт: в МХЛ в этом сезоне 22 матча, 25 очков; за «Салават» в КХЛ — 1 матч.\n"
+             "Выключить такие сообщения — /settings.",
+             "📋 Игроки «Салавата» в фарм-клубах — последние матчи\n\n«Торос»:\n• Иван Иванов — 2 очка (в сезоне: 14 матчей, 8 очков)\n\n"
+             "Выключить сводку — /settings."])
+expect("сводка — без звука", [c[3] for c in calls if (c[2] or "").startswith("📋")][-1], True)
+MV["TOROS_F"][1][2] = 16
+mv_write()
+expect("сводка: два матча без очков", mv_tick(NOW + 4 * 86400 + 900)[-1].split("\n")[3], "• Иван Иванов — без очков за 2 матча (в сезоне: 16 матчей, 8 очков)")
 r = api.bot_update({"message": {"chat": {"id": 2, "type": "private"}, "text": "/settings"}})
-expect("/settings: строка «Вызовы»", [b["callback_data"] for b in r["reply_markup"]["inline_keyboard"][-1]], ["nt|mv|on", "nt|mv|off"])
+expect("/settings: строки «Вызовы» и «Сводка»", [[b["callback_data"] for b in row] for row in r["reply_markup"]["inline_keyboard"][-2:]],
+       [["nt|mv|on", "nt|mv|off"], ["nt|fd|on", "nt|fd|off"]])
+api.bot_update({"callback_query": {"id": "q8", "from": {"id": 3}, "data": "nt|fd|off", "message": {"message_id": 3, "chat": {"id": 3}}}})
+MV["TOROS_F"][1][2] = 17
+mv_write()
+mv_tick(NOW + 4 * 86400 + 1200)
+expect("выключил сводку (3) — не получает, остальные получают", sorted({c for c, t in msgs if t.startswith("📋")}), [1, 2])
 api.bot_update({"callback_query": {"id": "q9", "from": {"id": 2}, "data": "nt|mv|off", "message": {"message_id": 3, "chat": {"id": 2}}}})
-MV["TOROS_F"][1][2] = 14
+MV["TOROS_F"][1][2] = 18
 api.load("moves")["last"]["иван иванов"] = "sal"
 mv_write()
 mv_tick(NOW + 5 * 86400)
 expect("выключил вызовы — не получает", sorted({c for c, _ in msgs}), [1, 3])
+# «Мои игроки»: игрок в избранном — сообщения о нём приходят, даже если вызовы или сводка выключены
+expect("«Мои игроки»: чужое имя не добавить", api.set_fav("2", {"name": "Пётр Неизвестный", "on": True}), (400, {"error": "нет такого игрока"}))
+expect("«Мои игроки»: добавить игрока «Салавата»", api.set_fav("2", {"name": "иван иванов", "on": True}), (200, {"fav": ["Иван Иванов"]}))
+api.set_fav("3", {"name": "Иван Иванов", "on": True})
+api.set_fav("3", {"name": "Олег Седанцов", "on": True})
+api.load("moves")["last"]["иван иванов"] = "sal"
+MV["TOROS_F"][1][2] = 19
+mv_write()
+mv_tick(NOW + 5 * 86400 + 60)
+expect("«Мои игроки»: вызовы выключены (2), но игрок в избранном — «сыграл за» приходит", sorted({c for c, t in msgs if t.startswith("⬇️")}), [1, 2, 3])
+MV["TOROS_F"][1][2], MV["TOROS_F"][1][5] = 20, 9
+mv_write()
+mv_tick(NOW + 5 * 86400 + 120)
+expect("«Мои игроки»: сводка выключена (3) — своя сводка только про его игроков, без звука",
+       ([t for c, t in msgs if c == 3], [c[3] for c in calls if c[1] == 3][-1]),
+       (["📋 Игроки «Салавата» в фарм-клубах — последние матчи\n\n«Торос»:\n• Иван Иванов — 1 очко (в сезоне: 20 матчей, 9 очков)\n\n"
+         "⭐ Это ваши игроки — «Мои игроки» в приложении."], True))
+expect("«Мои игроки»: автор гола на сайте — фамилия или «И. Фамилия»",
+       [api.fav_hit({"on": True, "fav": ["Иван Иванов"]}, [w]) for w in ("Иванов", "И. Иванов", "Иван Иванов", "Пётр Иванов", "Петров")],
+       [True, True, True, False, False])
+expect("«Мои игроки»: бот выключен — не шлём", api.fav_hit({"on": False, "fav": ["Иван Иванов"]}, ["Иван Иванов"]), False)
+expect("«Мои игроки»: список — в /settings", [x for x in api.notify_menu("3")[0].split("\n") if x.startswith("⭐")],
+       ["⭐ Мои игроки: Иван Иванов, Олег Седанцов — о них пишу всегда; убрать — в карточке игрока в приложении"])
+expect("«Мои игроки»: убрать", api.set_fav("3", {"name": "Олег Седанцов", "on": False}), (200, {"fav": ["Иван Иванов"]}))
+api.set_fav("2", {"name": "Иван Иванов", "on": False})
+expect("путь за сезон: «Салават» → «Торос» по статистике ВХЛ, вызов — снова «Салават»",
+       [x[0] for x in api.paths_public().get("Иван Иванов", [])][:3], ["toros", "sal", "toros"])
 # состав «Тороса» на матч (онлайн-трансляция ВХЛ): игрок «Салавата» в нём — сразу сообщение и отметка «в Торосе» для приложения
 MV["INJ"] = {"Иван Иванов": ["в Торосе", "отправлен в Торос 22.11"]}
 mv_write()
@@ -486,9 +535,11 @@ expect("сыграл снова за «Салават» — из «в Торос
 import farm_sostav  # noqa: E402
 real_read, real_bytes, keep_chan = farm_sostav.read, api.fetch_bytes, S["chan"]["toros_hockeyclub"]
 api._ftg.clear()
+api.ftg().clear()
+real_run, api.ftg_run = api.ftg_run, lambda f: f()  # разбор в тесте — сразу, без потока (поток проверен ниже)
 got = []
 farm_sostav.read = lambda b, club, others: (got.append((b, len(club) > 0)), {"names": ["Пётр Сидоров", "Олег Седанцов", "Егор Бай"]} if b == b"IMG" else {"error": "не состав"})[1]
-api.fetch_bytes = lambda u: {"https://cdn.test/sostav.jpg": b"IMG", "https://cdn.test/trip.jpg": b"TRIP"}[u]
+api.fetch_bytes = lambda u: {"https://cdn.test/sostav.jpg": b"IMG", "https://cdn.test/trip.jpg": b"TRIP", "https://cdn.test/fans.jpg": b"FANS"}[u]
 cl = lambda: [api._t_page.pop(u) for u in list(api._t_page) if u.startswith("https://t.me/")]
 S["chan"]["toros_hockeyclub"] = [(-300, "Наш состав на выездное турне 📝", "https://cdn.test/trip.jpg"), (-50, "Сегодня играем в Санкт-Петербурге 🔥")]
 cl()
@@ -501,6 +552,7 @@ expect("картинка состава: пост «В таких сочетан
 cl()
 expect("картинка состава: разобрана один раз", (api.farm_tg_lineup("toros", D, NOW + 400), len(got)), (["Пётр Сидоров", "Олег Седанцов", "Егор Бай"], 1))
 api._ftg.clear()
+api.ftg().clear()
 api.load("owner")["id"] = 777
 S["chan"]["toros_hockeyclub"][-1] = (-60, "В таких сочетаниях выйдем", "https://cdn.test/trip.jpg")
 cl()
@@ -527,8 +579,67 @@ del msgs[:]
 api.farm_lineup("toros", D, {"o": "СКА-ВМФ", "home": False}, ["Пётр Сидоров"], NOW + 7 * 86400 + 120, src="tg")
 expect("заявка с картинки: сообщение и источник для приложения", ([t.split("\n")[0] for c, t in msgs if c == 1], [x["src"] for x in api.farm_sal("toros") if x["name"] == "Пётр Сидоров"]),
        (["⬇️ Игрок «Салавата» в составе «Тороса»"], ["tg"]))
-farm_sostav.read, api.fetch_bytes, S["chan"]["toros_hockeyclub"] = real_read, real_bytes, keep_chan
+api.load("owner")["id"] = 777
+# после перезапуска сервера (память пуста) тот же пост не разбираем и владельцу второй раз не пишем
 api._ftg.clear()
+del msgs[:]
+cl()
+expect("перезапуск: разобранный пост помним (хранилище ftg) — не читаем и не пишем владельцу снова",
+       (api.farm_tg_lineup("toros", D, NOW + 1000), len(got), [t for c, t in msgs if c == 777]), (None, 2, []))
+# в посте несколько фото: состав — на втором
+api.ftg().clear()
+api._ftg.clear()
+del got[:]
+S["chan"]["toros_hockeyclub"][-1] = (-60, "В таких сочетаниях выйдем", "https://cdn.test/fans.jpg", "https://cdn.test/sostav.jpg")
+cl()
+expect("в посте два фото — читаем оба, состав со второго; обе картинки — в архиве",
+       (api.farm_tg_lineup("toros", D, NOW), api.farm_tg_lineup("toros", D, NOW + 1), [b for b, _ in got],
+        [(x["f"], x["err"]) for x in api.farm_img_list()][-2:]),
+       (["Пётр Сидоров", "Олег Седанцов", "Егор Бай"],) * 2 + ([b"FANS", b"IMG"],
+        [(f"toros-{D}-102-1.jpg", "не состав"), (f"toros-{D}-102-2.jpg", None)],))
+expect("картинка из архива лежит на диске (её можно забрать в тесты)", open(os.path.join(api.FARM_IMG, f"toros-{D}-102-2.jpg"), "rb").read(), b"IMG")
+# подпись другая: пост с фото за 2 часа до начала — тоже читаем; не состав — владельцу не пишем
+api.ftg().clear()
+api._ftg.clear()
+del got[:], msgs[:]
+S["chan"]["toros_hockeyclub"][-1] = (-200, "Утренняя раскатка 📸", "https://cdn.test/trip.jpg")
+S["chan"]["toros_hockeyclub"].append((-70, "Сегодня в бой! 🔥", "https://cdn.test/fans.jpg"))
+cl()
+expect("без подписи «состав»: фото за 2 часа до начала читаем, раскатку утром — нет; не состав — молча",
+       (api.farm_tg_lineup("toros", D, NOW, ko=KT), got, [t for c, t in msgs if c == 777]), (None, [(b"FANS", True)], []))
+S["chan"]["toros_hockeyclub"].append((-65, "Сегодня в бой! Вот так выходим", "https://cdn.test/sostav.jpg"))
+cl()
+expect("без подписи «состав»: следующий пост с фото — состав", (api.farm_tg_lineup("toros", D, NOW + 130, ko=KT), api.farm_tg_lineup("toros", D, NOW + 131, ko=KT)),
+       (["Пётр Сидоров", "Олег Седанцов", "Егор Бай"],) * 2)
+api.ftg().clear()
+api._ftg.clear()
+cl()
+expect("без ko (время начала неизвестно) посты без подписи не трогаем", api.farm_tg_lineup("toros", D, NOW), None)
+# в фоне: пока картинка читается, трансляции не ждут, второй разбор не запускается
+import threading  # noqa: E402
+api.ftg().clear()
+api._ftg.clear()
+api.ftg_run = real_run
+go, slow = threading.Event(), farm_sostav.read
+farm_sostav.read = lambda b, club, others: (go.wait(5), slow(b, club, others))[1]
+S["chan"]["toros_hockeyclub"][-1] = (-65, "В таких сочетаниях выйдем", "https://cdn.test/sostav.jpg")
+cl()
+t0 = time.time()
+first = api.farm_tg_lineup("toros", D, NOW)
+expect("разбор в фоне: ответ сразу, пока читается картинка — новый разбор не начинаем",
+       (first, time.time() - t0 < 1, api.farm_tg_lineup("toros", D, NOW + 500)), (None, True, None))
+go.set()
+for _ in range(50):
+    if api.ftg().get(f"toros|{D}", {}).get("names"):
+        break
+    time.sleep(0.1)
+expect("разбор в фоне: потом заявка готова", api.farm_tg_lineup("toros", D, NOW + 600), ["Пётр Сидоров", "Олег Седанцов", "Егор Бай"])
+farm_sostav.read = slow
+api.load("owner").pop("id", None)
+farm_sostav.read, api.fetch_bytes, S["chan"]["toros_hockeyclub"] = real_read, real_bytes, keep_chan
+api.ftg_run = real_run
+api._ftg.clear()
+api.ftg().clear()
 api._cache["moves"]["last"][api.nk("Пётр Сидоров")] = "sal"
 api._cache["moves"]["farm"].pop(api.nk("Пётр Сидоров"), None)
 # заявка «Толпара» (текстовая трансляция МХЛ) — так же: сообщение и «в Толпаре» для приложения
@@ -606,17 +717,11 @@ import shutil  # noqa: E402
 if shutil.which("tesseract"):
     import farm_sostav  # noqa: E402
     IMG = lambda n: open(os.path.join(HERE, "fixtures", n), "rb").read()
-    card = ["Егор Бай", "Илья Елин", "Николай Хворов", "Василий Филяев", "Дмитрий Сидляров", "Ефим Гуркин", "Ильдан Газимов", "Алан Шайхлисламов",
-            "Тимур Валеев", "Денис Орлович-Грудков", "Дмитрий Пыхтин", "Виталий Будницкий", "Александр Чёрный", "Олег Седанцов", "Артём Набиев",
-            "Никита Димитров", "Егор Гунькин", "Артур Фаизов", "Павел Волокитин", "Булат Ахсянов", "Фёдор Елсуков", "Сергей Колесников"]
-    r = farm_sostav.read(IMG("tg-toros-sostav-2026-12-09.jpg"), card + ["Григорий Орлов", "Никита Богданов", "Прохор Корбит", "Никита Скоропад"],
-                         ["Шелдон Ремпал", "Семен Вязовой", "Александр Алексеев", "Иван Орлов"])
-    expect("картинка «Тороса» 9.12: все 22 из заявки, ни одного лишнего (Орлов ≠ Орлович-Грудков)", sorted(r.get("names", [])), sorted(card))
-    card = ["Ярослав Ахметов", "Амир Хабибуллин", "Артём Макаркин", "Даниил Заец", "Эмиль Шайбаков", "Александр Ранерт", "Артемий Ласкавый",
-            "Александр Шермаков", "Матвей Карасёв", "Максим Белевцев", "Михаил Дегтярёв", "Валерий Буздыганов", "Михаил Шебякин", "Михаил Музычко",
-            "Никита Макаров", "Артур Жук", "Амир Хафизов", "Михаил Поваров", "Иван Васильев"]
-    r = farm_sostav.read(IMG("tg-tolpar-sostav-2026-12-06.jpg"), card + ["Егор Плотников", "Дмитрий Плотников", "Кирилл Ткачёв"], ["Шелдон Ремпал"])
-    expect("картинка «Толпара» 6.12: 19 игроков, однофамильцы Плотниковы — не угадываем", sorted(r.get("names", [])), sorted(card))
+    with open(os.path.join(HERE, "fixtures", "farm-sostav.json"), encoding="utf8") as f:
+        FS = json.load(f)["cases"]
+    for cs in FS:  # набор настоящих картинок: каждая — кто на ней, без лишних
+        r = farm_sostav.read(IMG(cs["img"]), cs["want"] + cs["club_extra"], cs["others"])
+        expect("картинка " + cs["note"], sorted(r.get("names", [])) if cs["want"] else "error" in r, sorted(cs["want"]) if cs["want"] else True)
     expect("картинка не состава (другая команда в списке) — ошибка, а не заявка", "error" in farm_sostav.read(IMG("tg-tolpar-sostav-2026-12-06.jpg"), ["Егор Бай", "Илья Елин"]), True)
 else:
     print("(tesseract не установлен — картинки состава «Тороса» и «Толпара» не проверены)")
@@ -647,6 +752,28 @@ g = real.nat_calendar()
 fn = real.farm_names("tolpar"), real.farm_names("toros")
 expect("составы «Толпара» и «Тороса» читаются из index.html", (len(fn[0]) > 20, "Александр Ранерт" in fn[0], len(fn[1]) > 20, "Дмитрий Сидляров" in fn[1]), (True,) * 4)
 expect("расписание сборной читается из index.html", bool(g) and all(len(d) == 10 and v["o"] and v["kickoff"] for d, v in g.items()), True)
+# ---------- календарь матчей для телефона (/calendar, /api/public/calendar.ics)
+pg = ('const CAL=[["2026-12-14","19:30","Ак Барс",1],["2026-12-20","","Торпедо",0]];\n'
+      'const GAMES=[{"d":"2026-12-14","o":"Ак Барс","h":1,"gf":2,"ga":3,"r":"OTL","x":"ОТ"}];\n')
+ics = real.ics_text(pg)
+ev = ics.split("BEGIN:VEVENT")[1:]
+expect("календарь .ics: сыгранный — со счётом (хозяева первыми), время по Москве → UTC",
+       [x for x in ev[0].split("\r\n") if x.startswith(("SUMMARY", "DTSTART", "DTEND", "UID"))],
+       ["UID:2026-12-14-salavat@zvenya", "SUMMARY:Салават Юлаев — Ак Барс 2:3 ОТ", "DTSTART:20261214T163000Z", "DTEND:20261214T190000Z"])
+expect("календарь .ics: время неизвестно — на весь день; в гостях — соперник первым",
+       [x for x in ev[1].split("\r\n") if x.startswith(("SUMMARY", "DTSTART"))], ["SUMMARY:Торпедо — Салават Юлаев", "DTSTART;VALUE=DATE:20261220"])
+expect("календарь .ics: строки не длиннее 75 байт, конец строк CRLF, обёртка VCALENDAR",
+       (max(len(x.encode()) for x in ics.split("\r\n")) <= 75, ics.startswith("BEGIN:VCALENDAR\r\n"), ics.endswith("END:VCALENDAR\r\n")), (True, True, True))
+expect("календарь .ics из настоящего index.html — все матчи CAL", real.ics_text().count("BEGIN:VEVENT") == len(real.calendar()) > 0, True)
+real.APP = "https://zv.test"
+r = real.bot_update({"message": {"chat": {"id": 5, "type": "private"}, "from": {"id": 5, "first_name": "Т"}, "text": "/calendar"}})
+expect("/calendar: ссылка на файл календаря", r["reply_markup"]["inline_keyboard"][0][0]["url"], "https://zv.test/api/public/calendar.ics")
+cmds = []
+real.tg = lambda m, **kw: (cmds.append(kw.get("commands")) if m == "setMyCommands" else None, {"ok": True})[1]
+real.TOKEN = "t"
+real.bot_setup()
+expect("меню бота: без дублей /settings (/goals, /toros, /tolpar, /nat), есть /calendar", [c["command"] for c in cmds[0]],
+       ["start", "settings", "table", "calendar", "remind"])
 
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)
