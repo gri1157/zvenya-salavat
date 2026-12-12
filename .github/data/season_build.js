@@ -1,0 +1,244 @@
+// Календари сезона 2026/27 с официальных сайтов лиг → .github/server/season.json:
+// весь регулярный чемпионат КХЛ (khl.ru), ВХЛ (vhlru.ru) и МХЛ (mhl.khl.ru) — дата, начало по Москве (все три сайта дают время МСК),
+// хозяева, гости, город матча и его часовой пояс. Сервер берёт отсюда время матчей «Тороса» и «Толпара» заранее,
+// приложение — местное время матча и разницу с Уфой. Сайты лиг переносы матчей показывают сразу — сборщик идёт каждый день.
+// Ещё сверяет время матчей «Салавата» в CAL (index.html) с khl.ru: другое время того же матча — поправляет CAL,
+// другая дата или другой набор матчей — ничего не пишет в CAL и пишет, что не сошлось (код 1).
+// Запуск (на GitHub, где сайты открываются в браузере): node .github/data/season_build.js [index.html] [--dry]
+// Защита: лига собралась хуже прошлого раза (меньше матчей, у клуба пропали матчи, нет города) — остаётся её прошлый календарь, код 1.
+const fs = require('fs');
+const path = require('path');
+
+const OUT = path.join(__dirname, '..', 'server', 'season.json');
+const Y0 = 2026; // сезон 2026/27: июль–декабрь — 2026 год, январь–июнь — 2027
+const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36';
+const SRC = {
+  khl: 'https://www.khl.ru/calendar/1436/00/',
+  vhl: 'https://www.vhlru.ru/calendar/1430/0/',
+  mhl: 'https://mhl.khl.ru/calendar/1440/', // + месяц/0/ — по месяцам, у каждого «Показать ещё»
+};
+const LEAGUE = { khl: 'КХЛ', vhl: 'ВХЛ', mhl: 'МХЛ' };
+const MIN = { khl: 700, vhl: 700, mhl: 550 }; // меньше — страница собралась не вся
+// Город матча (как его пишут сайты лиг) → часов от UTC. Россия без перехода на летнее время с 2014 г.,
+// Казахстан — единый UTC+5 с 1 марта 2024 г. Нового города нет в списке — календарь лиги не обновляется, пока его не добавят.
+const TZ = {
+  'Калининград': 2,
+  'Москва': 3, 'Санкт-Петербург': 3, 'Ярославль': 3, 'Череповец': 3, 'Нижний Новгород': 3, 'Казань': 3, 'Нижнекамск': 3, 'Альметьевск': 3,
+  'Минск': 3, 'Бобруйск': 3, 'Сочи': 3, 'ФТ Сириус': 3, 'Сириус': 3, 'Мытищи': 3, 'Балашиха': 3, 'Химки': 3, 'Подольск': 3, 'Дмитров': 3,
+  'Воскресенск': 3, 'Клин': 3, 'Чехов': 3, 'Серпухов': 3, 'Одинцово': 3, 'Красногорск': 3, 'Коломна': 3, 'Видное': 3, 'Солнечногорск': 3,
+  'Тула': 3, 'Новомосковск': 3, 'Калуга': 3, 'Рязань': 3, 'Тамбов': 3, 'Пенза': 3, 'Воронеж': 3, 'Липецк': 3, 'Тверь': 3, 'Кирово-Чепецк': 3,
+  'Киров': 3, 'Владимир': 3, 'Иваново': 3, 'Кострома': 3, 'Вологда': 3, 'Сыктывкар': 3, 'Белгород': 3, 'Курск': 3, 'Орёл': 3, 'Брянск': 3,
+  'Смоленск': 3, 'Великий Новгород': 3, 'Псков': 3, 'Петрозаводск': 3, 'Архангельск': 3, 'Мурманск': 3, 'Чебоксары': 3, 'Йошкар-Ола': 3,
+  'Саранск': 3, 'Волгоград': 3, 'Краснодар': 3, 'Ростов-на-Дону': 3, 'Ставрополь': 3, 'Набережные Челны': 3, 'Зеленодольск': 3,
+  'Тольятти': 4, 'Самара': 4, 'Саратов': 4, 'Ижевск': 4, 'Ульяновск': 4, 'Астрахань': 4,
+  'Уфа': 5, 'Нефтекамск': 5, 'Салават': 5, 'Стерлитамак': 5, 'Екатеринбург': 5, 'Верхняя Пышма': 5, 'Нижний Тагил': 5, 'Каменск-Уральский': 5,
+  'Челябинск': 5, 'Магнитогорск': 5, 'Пермь': 5, 'Березники': 5, 'Курган': 5, 'Тюмень': 5, 'Тобольск': 5, 'Сургут': 5, 'Ханты-Мансийск': 5,
+  'Нефтеюганск': 5, 'Нижневартовск': 5, 'Когалым': 5, 'Оренбург': 5, 'Орск': 5,
+  'Астана': 5, 'Алматы': 5, 'Усть-Каменогорск': 5, 'Павлодар': 5, 'Караганда': 5, 'Темиртау': 5, 'Костанай': 5, 'Актобе': 5,
+  'Омск': 6,
+  'Новосибирск': 7, 'Барнаул': 7, 'Новокузнецк': 7, 'Кемерово': 7, 'Томск': 7, 'Красноярск': 7, 'Норильск': 7,
+  'Иркутск': 8, 'Шанхай': 8, 'Пекин': 8, 'Харбин': 8,
+  'Якутск': 9,
+  'Владивосток': 10, 'Хабаровск': 10, 'Уссурийск': 10, 'Артём': 10, 'Находка': 10, 'Приморский край': 10,
+  'Южно-Сахалинск': 11, 'Магадан': 11,
+};
+const RU_MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const sp = s => String(s || '').replace(/\s+/g, ' ').trim();
+const ymd = (m, d) => `${m >= 7 ? Y0 : Y0 + 1}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const hm = s => { const m = sp(s).match(/^(\d{1,2}):(\d{2})/); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '' };
+
+// ---------- разбор (без сети, проверяется тестом test_season.js) ----------
+// КХЛ: строки календаря {dd: "12-15", cards: [{t: " 12:30мск ", pl: "Владивосток", nm: ["Адмирал", "Амур"], href: "/game/1436/902349/preview/"}]}
+function khlRows(raw) {
+  const out = [];
+  for (const r of raw) {
+    const m = String(r.dd || '').match(/^(\d{2})-(\d{2})$/);
+    if (!m) throw new Error(`КХЛ: день без даты «${r.dd}»`);
+    for (const c of r.cards) {
+      const id = (String(c.href || '').match(/\/game\/\d+\/(\d+)/) || [])[1];
+      const nm = (c.nm || []).map(sp);
+      if (nm.length !== 2) throw new Error(`КХЛ ${r.dd}: не две команды (${nm.join(' / ')})`);
+      out.push([ymd(+m[1], +m[2]), hm(c.t), nm[0], nm[1], sp(c.pl), id ? +id : 0]);
+    }
+  }
+  return out;
+}
+// ВХЛ: дни {dt: "12 Декабря", ms: [{num: "№464", h, a, city, t: " 09:00 ", href: "https://online.vhlru.ru/online/904459.html"}]}
+function vhlRows(raw) {
+  const out = [];
+  for (const day of raw) {
+    const m = sp(day.dt).toLowerCase().match(/^(\d{1,2}) ([а-яё]+)/);
+    const mon = m ? RU_MON.indexOf(m[2]) + 1 : 0;
+    if (!mon) throw new Error(`ВХЛ: день без даты «${day.dt}»`);
+    for (const x of day.ms) {
+      const num = +(sp(x.num).match(/\d+/) || [0])[0];
+      if (!num || !sp(x.h) || !sp(x.a)) throw new Error(`ВХЛ ${sp(day.dt)}: не разобран матч ${JSON.stringify(x).slice(0, 200)}`);
+      out.push([ymd(mon, +m[1]), hm(x.t), sp(x.h), sp(x.a), sp(x.city), num]);
+    }
+  }
+  return out;
+}
+// МХЛ: {num: "#470", t: "11:00", d: "Вс, 13.12.2026", names: ["МХК Молот", "Толпар"], city: "Пермь"}
+function mhlRows(raw) {
+  return raw.map(x => {
+    const d = sp(x.d).match(/(\d{2})\.(\d{2})\.(\d{4})/), num = +(sp(x.num).match(/\d+/) || [0])[0];
+    const nm = (x.names || []).map(sp);
+    if (!d || !num || nm.length !== 2) throw new Error(`МХЛ: не разобран матч ${JSON.stringify(x).slice(0, 200)}`);
+    return [`${d[3]}-${d[2]}-${d[1]}`, hm(x.t), nm[0], nm[1], sp(x.city), num];
+  });
+}
+// одинаковые матчи (страница показала дважды — «будущие» и «прошедшие», соседние страницы) — один раз; по дате и времени
+function uniq(rows) {
+  const by = new Map();
+  for (const r of rows) { const k = r[5] || `${r[0]}|${r[2]}|${r[3]}`, o = by.get(k); if (!o || (!o[1] && r[1])) by.set(k, r) }
+  return [...by.values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[5] - b[5]);
+}
+// Проверка лиги: что не так (пустой список — всё хорошо). today — «ГГГГ-ММ-ДД» по Уфе.
+function check(lg, rows, old, today) {
+  const bad = [];
+  if (rows.length < MIN[lg]) bad.push(`${LEAGUE[lg]}: всего ${rows.length} матчей (ждём не меньше ${MIN[lg]})`);
+  const cnt = rows2teams(rows), oc = old ? rows2teams(old) : {};
+  for (const [t, n] of Object.entries(oc)) if ((cnt[t] || 0) < n) bad.push(`${LEAGUE[lg]}: у «${t}» было ${n} матчей, стало ${cnt[t] || 0}`);
+  if (old && rows.length < old.length) bad.push(`${LEAGUE[lg]}: матчей было ${old.length}, стало ${rows.length}`);
+  const noCity = [...new Set(rows.filter(r => !(r[4] in TZ)).map(r => r[4] || '(пусто)'))];
+  if (noCity.length) bad.push(`${LEAGUE[lg]}: нет часового пояса для: ${noCity.join(', ')} — добавить в TZ`);
+  const noTime = rows.filter(r => r[0] >= today && !r[1]);
+  if (noTime.length > rows.length / 20) bad.push(`${LEAGUE[lg]}: у ${noTime.length} будущих матчей нет времени`);
+  for (const r of rows) if (r[2] === r[3]) bad.push(`${LEAGUE[lg]}: ${r[0]} «${r[2]}» играет сам с собой`);
+  return bad;
+}
+function rows2teams(rows) { const c = {}; for (const r of rows) for (const t of [r[2], r[3]]) c[t] = (c[t] || 0) + 1; return c }
+
+// CAL «Салавата» в index.html против khl.ru. CAL: [["2026-12-15","17:00","Ак Барс",1],…] (время МСК, 1 — дома).
+const KHL_NAMES = { 'Торпедо': 'Торпедо НН', 'Драконы': 'Шанхай Дрэгонс', 'ХК Сочи': 'Сочи' };
+const SAL = 'Салават Юлаев';
+function calSync(cal, khl, today) {
+  const nm = s => KHL_NAMES[s] || s;
+  const ours = khl.filter(r => r[2] === SAL || r[3] === SAL).map(r => ({ d: r[0], t: r[1], o: nm(r[2] === SAL ? r[3] : r[2]), h: r[2] === SAL ? 1 : 0 }));
+  const fut = ours.filter(g => g.d >= today), calFut = cal.filter(c => c[0] >= today);
+  const key = g => `${g.d}|${g.o}|${g.h}`;
+  const have = new Set(calFut.map(c => key({ d: c[0], o: c[2], h: c[3] ? 1 : 0 }))), want = new Set(fut.map(key));
+  const diff = [...[...want].filter(k => !have.has(k)).map(k => 'на khl.ru есть, в CAL нет: ' + k), ...[...have].filter(k => !want.has(k)).map(k => 'в CAL есть, на khl.ru нет: ' + k)];
+  if (diff.length) return { cal, changed: [], diff };
+  const changed = [];
+  const out = cal.map(c => {
+    const g = c[0] >= today && fut.find(x => x.d === c[0]);
+    if (g && g.t && g.t !== c[1]) { changed.push(`${c[0]} ${c[2]}: ${c[1] || '—'} → ${g.t} мск`); const n = c.slice(); n[1] = g.t; return n }
+    return c;
+  });
+  return { cal: out, changed, diff };
+}
+
+// ---------- сбор в браузере ----------
+async function open(p, url, sel) {
+  let err;
+  for (let t = 0; t < 3; t++) {
+    try {
+      const r = await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      if (r && r.status() >= 400) throw new Error(`HTTP ${r.status()}`);
+      await p.waitForSelector(sel, { state: 'attached', timeout: 45000 });
+      await p.waitForTimeout(1500);
+      return;
+    } catch (e) { err = e; await p.waitForTimeout(3000) }
+  }
+  throw new Error(`${url}: ${String(err).slice(0, 200)}`);
+}
+async function getKhl(p) {
+  await open(p, SRC.khl, 'li.match-card');
+  return khlRows(await p.evaluate(() => [...document.querySelectorAll('li.calendar__row')].map(row => {
+    const d = row.querySelector('.calendar__date'), q = (c, s) => (c.querySelector(s) || {}).textContent || '';
+    return { dd: d && d.getAttribute('data-date'), cards: [...row.querySelectorAll('li.match-card')].map(c => ({ t: q(c, '.match-card__time'), pl: q(c, '.match-card__place'),
+      nm: [...c.querySelectorAll('.match-card__name')].map(x => x.textContent), href: (c.querySelector('a[href*="/game/"]') || { getAttribute: () => '' }).getAttribute('href') })) };
+  })));
+}
+async function getVhl(p) {
+  await open(p, SRC.vhl, '.calendar-page__match');
+  return vhlRows(await p.evaluate(() => [...document.querySelectorAll('.calendar-page__day')].map(day => {
+    const q = (c, s) => (c.querySelector(s) || {}).textContent || '';
+    return { dt: q(day, '.calendar-page__day-date'), ms: [...day.querySelectorAll('.calendar-page__match')].map(m => ({ num: q(m, '.calendar-page__match-num'),
+      h: q(m, '.calendar-page__match-team--home .calendar-page__match-team-name'), a: q(m, '.calendar-page__match-team--guest .calendar-page__match-team-name'),
+      city: q(m, '.calendar-page__match-city'), t: q(m, '.calendar-page__match-date-time') })) };
+  })));
+}
+async function mhlPage(p, url) {
+  await open(p, url, '.b_calendar_item');
+  return p.evaluate(() => ({
+    items: [...document.querySelectorAll('.b_calendar_item')].map(it => {
+      const q = s => (it.querySelector(s) || {}).textContent || '', c = it.querySelector('.b_calendar_item_col-center');
+      return { num: q('.b_calendar_item_game_num'), t: q('.b_calendar_item_game_time'), d: q('.b_calendar_item_game_date'),
+        names: [...it.querySelectorAll('.b_calendar_item_team_name')].map(x => x.textContent),
+        city: c ? [...c.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ') : '' };
+    }),
+    more: [...document.querySelectorAll('a[href*="PAGEN_"]')].map(a => a.href),
+  }));
+}
+async function getMhl(p, log) {
+  const all = [];
+  for (const m of [9, 10, 11, 12, 1, 2, 3]) {
+    const seen = new Set(), todo = [`${SRC.mhl}${m}/0/`];
+    let n = 0;
+    while (todo.length && seen.size < 25) {
+      const u = todo.shift();
+      if (seen.has(u)) continue;
+      seen.add(u);
+      const r = await mhlPage(p, u);
+      n += r.items.length;
+      all.push(...mhlRows(r.items));
+      for (const x of r.more) if (!seen.has(x)) todo.push(x);
+    }
+    log(`МХЛ, месяц ${m}: страниц ${seen.size}, карточек ${n}`);
+  }
+  return all;
+}
+
+async function main() {
+  const args = process.argv.slice(2), dry = args.includes('--dry'), file = args.find(a => !a.startsWith('--'));
+  const old = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const { chromium } = require('playwright');
+  const b = await chromium.launch();
+  const p = await b.newPage({ locale: 'ru-RU', userAgent: UA, viewport: { width: 1400, height: 900 } });
+  const got = {}, errs = [];
+  for (const [lg, get] of [['khl', getKhl], ['vhl', getVhl], ['mhl', getMhl]]) {
+    try { got[lg] = uniq(await get(p, console.log)) } catch (e) { errs.push(`${LEAGUE[lg]}: сайт не собрался — ${String(e).slice(0, 300)}`) }
+  }
+  await b.close();
+  const out = { v: 1, at: Object.assign({}, old.at), src: SRC, tz: TZ };
+  for (const lg of ['khl', 'vhl', 'mhl']) {
+    const rows = got[lg], bad = rows ? check(lg, rows, old[lg], today) : [];
+    if (rows) {
+      const teams = rows2teams(rows), cities = [...new Set(rows.map(r => r[4]))];
+      console.log(`${LEAGUE[lg]}: ${rows.length} матчей, ${Object.keys(teams).length} клубов, ${rows[0][0]} — ${rows[rows.length - 1][0]}; без времени впереди: ${rows.filter(r => r[0] >= today && !r[1]).length}`);
+      console.log(`  города: ${cities.map(c => `${c}${c in TZ ? '' : ' (?)'}`).join(', ')}`);
+      console.log(`  матчей у клубов: ${Object.entries(teams).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${n}`).join(', ')}`);
+    }
+    if (rows && !bad.length) { out[lg] = rows; out.at[lg] = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') }
+    else { errs.push(...bad); if (old[lg]) out[lg] = old[lg] }
+  }
+  // «Торос» и «Толпар» — главное: их матчи сверяем отдельно, чтобы видеть в логе
+  for (const [lg, t] of [['vhl', 'Торос'], ['mhl', 'Толпар'], ['khl', SAL]]) {
+    const g = (out[lg] || []).filter(r => r[2] === t || r[3] === t), fut = g.filter(r => r[0] >= today);
+    console.log(`${t}: ${g.length} матчей в календаре, впереди ${fut.length}, ближайшие: ${fut.slice(0, 4).map(r => `${r[0]} ${r[1] || '—'} мск ${r[2]} — ${r[3]} (${r[4]})`).join('; ')}`);
+  }
+  let html = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  if (html && got.khl && out.khl === got.khl) {
+    const m = html.match(/^const CAL=(\[.*?\]);?\s*$/m);
+    const r = calSync(JSON.parse(m[1]), got.khl, today);
+    if (r.diff.length) errs.push('CAL «Салавата» не сходится с khl.ru (CAL не тронут):\n  ' + r.diff.join('\n  '));
+    if (r.changed.length) {
+      console.log('CAL: время поменялось на khl.ru:\n  ' + r.changed.join('\n  '));
+      html = html.replace(/^const CAL=\[.*?\];?\s*$/m, () => `const CAL=${JSON.stringify(r.cal)};`);
+      if (!dry) fs.writeFileSync(file, html);
+    } else if (!r.diff.length) console.log('CAL «Салавата» совпадает с khl.ru');
+  }
+  const same = ['khl', 'vhl', 'mhl'].every(lg => JSON.stringify(out[lg]) === JSON.stringify(old[lg]));
+  if (!dry && !same) {
+    fs.writeFileSync(OUT, '{"v":1,"at":' + JSON.stringify(out.at) + ',\n"src":' + JSON.stringify(out.src) + ',\n"tz":' + JSON.stringify(out.tz) + ',\n'
+      + ['khl', 'vhl', 'mhl'].filter(lg => out[lg]).map(lg => `"${lg}":[\n` + out[lg].map(r => JSON.stringify(r)).join(',\n') + '\n]').join(',\n') + '\n}\n');
+    console.log('season.json записан');
+  } else console.log(same ? 'календари не изменились' : 'проверка, запись пропущена (--dry)');
+  if (errs.length) { console.log('НЕ СОШЛОСЬ:\n ' + errs.join('\n ')); process.exit(1) }
+}
+
+module.exports = { khlRows, vhlRows, mhlRows, uniq, check, calSync, TZ };
+if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
