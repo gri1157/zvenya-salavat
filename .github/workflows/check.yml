@@ -11,7 +11,8 @@ on:
   # проверка встаёт на вершину main, и автообновление сервера (update-safe.sh) выкладывает страницу только после неё
   workflow_run:
     workflows: ['Сборщик матча', 'Протоколы КХЛ', 'MyScore', 'Торос и Толпар', 'Статистика клубов КХЛ', 'Таблица КХЛ',
-                'Журнал прогнозов', 'Привратник данных', 'Очки Телеграм-игры', 'Серия буллитов', 'Разбор матча для Telegram', 'Сверка игроков']
+                'Журнал прогнозов', 'Привратник данных', 'Очки Телеграм-игры', 'Серия буллитов', 'Разбор матча для Telegram', 'Сверка игроков',
+                'Календарь сезона']
     types: [completed]
 
 jobs:
@@ -42,6 +43,8 @@ jobs:
         run: node .github/khl/test_todo.js
       - name: Сборщик матча (без сети)
         run: python3 .github/data/test_add_game.py index.html
+      - name: Календарь сезона (без сети)
+        run: node .github/data/test_season.js
       - name: Браузер
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: Проверка

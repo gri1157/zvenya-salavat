@@ -1350,7 +1350,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.172";
+const APP_VERSION="1.115.173";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1492,7 +1492,7 @@ const NAT_ROSTER=[["Пётр Андреянов","Сочи","G"],["Семён В
  ["Дмитрий Силантьев","Металлург Мг","F"],["Максим Соркин","ЦСКА","F"],["Егор Сурин","Локомотив","F"]];
 const NAT=[["2026-12-12","15:30","Беларусь","Кубок Первого канала"],["2026-12-13","15:30","Казахстан","Кубок Первого канала"]];
 // города: [город, широта, долгота, часовой пояс UTC+]
-const CITY={"Салават Юлаев":["Уфа",54.735,55.958,5],"Автомобилист":["Екатеринбург",56.838,60.605,5],"Нефтехимик":["Нижнекамск",55.636,51.821,3],"Ак Барс":["Казань",55.796,49.106,3],"Адмирал":["Владивосток",43.115,131.886,10],"Барыс":["Астана",51.169,71.449,5],"Динамо Мн":["Минск",53.904,27.562,3],"СКА":["Санкт-Петербург",59.939,30.316,3],"Амур":["Хабаровск",48.48,135.072,10],"Северсталь":["Череповец",59.127,37.903,3],"Металлург Мг":["Магнитогорск",53.407,58.98,5],"Трактор":["Челябинск",55.16,61.403,5],"Авангард":["Омск",54.989,73.369,6],"Локомотив":["Ярославль",57.626,39.894,3],"Спартак":["Москва",55.756,37.617,3],"ЦСКА":["Москва",55.756,37.617,3],"Динамо М":["Москва",55.756,37.617,3],"Шанхай Дрэгонс":["Шанхай",31.23,121.474,8],"Лада":["Тольятти",53.508,49.419,4],"Торпедо НН":["Нижний Новгород",56.327,44.006,3],"Сочи":["Сочи",43.585,39.723,3],"Сибирь":["Новосибирск",55.03,82.92,7]};
+const CITY={"Салават Юлаев":["Уфа",54.735,55.958,5],"Автомобилист":["Екатеринбург",56.838,60.605,5],"Нефтехимик":["Нижнекамск",55.636,51.821,3],"Ак Барс":["Казань",55.796,49.106,3],"Адмирал":["Владивосток",43.115,131.886,10],"Барыс":["Астана",51.169,71.449,5],"Динамо Мн":["Минск",53.904,27.562,3],"СКА":["Санкт-Петербург",59.939,30.316,3],"Амур":["Хабаровск",48.48,135.072,10],"Северсталь":["Череповец",59.127,37.903,3],"Металлург Мг":["Магнитогорск",53.407,58.98,5],"Трактор":["Челябинск",55.16,61.403,5],"Авангард":["Омск",54.989,73.369,6],"Локомотив":["Ярославль",57.626,39.894,3],"Спартак":["Москва",55.756,37.617,3],"ЦСКА":["Москва",55.756,37.617,3],"Динамо М":["Москва",55.756,37.617,3],"Шанхай Дрэгонс":["Санкт-Петербург",59.939,30.316,3],"Лада":["Тольятти",53.508,49.419,4],"Торпедо НН":["Нижний Новгород",56.327,44.006,3],"Сочи":["Сочи",43.585,39.723,3],"Сибирь":["Новосибирск",55.03,82.92,7]};
 // ориентир возвращения: с какой даты игрок может играть (null, если срок не назван)
 const RET={"Шелдон Ремпал":["2026-12-12","около 3 недель с 21.11, ориентир"],"Александр Алексеев":["2026-11-30","Козлов 27.10: восстановление до конца ноября"],"Дин Стюарт":["2026-11-30","Козлов 27.10: восстановление до конца ноября"],"Григорий Панин":["2026-12-04","около месяца после травмы 4.11"],"Никита Щербаков":[null,"срок не назван"],"Никита Богданов":[null,"9.11 отправлен в Торос, срок возвращения в Салават не назван"]};
 // броски команд КХЛ (Allhockey, страницы статистики команд на 11.11; Торпедо и Сибирь без матча 9.11; Нефтехимик досчитан по протоколу 10.11): [матчей, броски в створ, пропущенные броски]
@@ -1556,6 +1556,10 @@ const MON=["января","февраля","марта","апреля","мая",
 const dLong=d=>`${+d.slice(8,10)} ${MON[+d.slice(5,7)-1]}`;
 const wday=d=>WD[new Date(dayN(d)*864e5).getUTCDay()];
 const ufaT=t=>{if(!t)return"";const[h,m]=t.split(":").map(Number);return `${String((h+2)%24).padStart(2,"0")}:${String(m).padStart(2,"0")}`};
+// местное время в городе матча и разница с Уфой: hm — время по Уфе, tz — пояс города (часов от UTC, у Уфы 5); в поясе Уфы — пусто
+const locT=(hm,tz)=>{if(!hm||tz==null||tz===5)return"";const[h,m]=hm.split(":").map(Number),dz=tz-5,en=LANG==="en";
+  return `${en?"local":"местное"} ${String((h+dz+24)%24).padStart(2,"0")}:${String(m).padStart(2,"0")} (${dz>0?"+":"−"}${Math.abs(dz)} ${en?"h":"ч"})`};
+const tlLoc=x=>x&&x.t&&x.loc?locT(ufaT(x.t),x.loc[3]):"";
 const DAYS=["день","дня","дней"];
 // сыгранность по протоколам
 const CH={};const ck=(a,b)=>a<b?a+"|"+b:b+"|"+a;
@@ -2405,7 +2409,7 @@ function nextCard(){
   const place=R?R.place:(r.h?"Уфа-Арена, Уфа":(x.loc?x.loc[0]:""));
   return `<div class="hero"><div><div class="eyebrow"><span>${when}</span> · <span>${dLong(r.d)}, ${wday(r.d)}</span></div>
    <div class="hero-t">${r.h?`Салават Юлаев – ${esc(r.o)}`:`${esc(r.o)} – Салават Юлаев`}</div>
-   <div class="note">${[x.t?`Начало в ${ufaT(x.t)} по Уфе`:"",r.h?"дома":"в гостях",place?esc(place):""].filter(Boolean).map(t=>`<span>${t}</span>`).join(" · ")}</div></div>
+   <div class="note">${[x.t?`Начало в ${ufaT(x.t)} по Уфе`:"",tlLoc(x),r.h?"дома":"в гостях",place?esc(place):""].filter(Boolean).map(t=>`<span>${t}</span>`).join(" · ")}</div></div>
    ${live}
    ${facts.length?`<div class="panel fcf"><h3>Перед матчем</h3>${facts.map(([v,t])=>`<p class="note" style="margin:3px 0">${factArrow(v)} ${esc(t)}</p>`).join("")}<p class="legend">Официальные цифры КХЛ: ▲ — у нас лучше, ▼ — у соперника лучше. Кто победит, решаешь ты в «Моей игре».</p></div>`:""}
    <div class="grid3">
@@ -2421,7 +2425,7 @@ function renderGames(){const el=document.getElementById("gamesBody");if(!el)retu
   const W=GAMES.filter(g=>g.r==="W"),Ls=GAMES.filter(g=>g.r!=="W");const gf=GAMES.reduce((s,g)=>s+g.gf,0),ga=GAMES.reduce((s,g)=>s+g.ga,0);
   const wx=W.filter(g=>g.x).length,lx=Ls.filter(g=>g.x).length;
   const up=upcoming().slice(0,8);
-  const upRows=up.map(x=>`<div class="lf cal"><span class="n">${dShort(x.d)}</span><span class="t">${esc(x.o)} <span>· ${x.h?"дома":"в гостях"}</span></span><b>${x.t?ufaT(x.t):""}</b><small>${wday(x.d)}${x.t?", время уфимское":""}</small></div>`).join("");
+  const upRows=up.map(x=>`<div class="lf cal"><span class="n">${dShort(x.d)}</span><span class="t">${esc(x.o)} <span>· ${x.h?"дома":"в гостях"}</span></span><b>${x.t?ufaT(x.t):""}</b><small>${wday(x.d)}${x.t?", время уфимское":""}${tlLoc(x)?" · "+tlLoc(x):""}</small></div>`).join("");
   const res=GAMES.slice(-10).reverse().map(g=>`<div class="lf gmw"><span class="t">${esc(g.o)} <span>· ${g.h?"дома":"в гостях"}</span></span><b>${g.gf}:${g.ga}${g.x?" "+g.x:""}</b><span class="res ${g.r==="W"?"W":"L"}" data-tr="wl">${g.r==="W"?"В":"П"}</span><small>${dLong(g.d)}, ${wday(g.d)}</small></div>`).join("");
   const post=(()=>{try{if(location.hash==="#razbor")return true;if(TL.some(x=>x.d===todayISO&&!x.played))return false;const last=GAMES.map(g=>g.d).filter(d=>d<=todayISO).sort().pop();return !!last&&dayDiff(last,todayISO)<=1}catch(e){return false}})();
   el.innerHTML=`${post?razborHTML()+nextCard():nextCard()+razborHTML()}<div class="grid3">
@@ -2729,7 +2733,7 @@ function renderPlan(){
   body.innerHTML=`
   ${mineOff?`<div class="panel no-print plan-warn"><b>${planSrc==="model"?"План считается по модели, а не по твоему составу":`План считается по составу «${esc(curLabel())}», а не по твоему`}</b><p class="note">На вкладке «Состав» есть «Мой вариант». Сам план на него не переключается.</p><div class="actions"><button class="btn pri" data-planmine="1">Использовать мой состав</button></div></div>`:""}
   <div class="panel plan-head">
-   <span class="eyebrow">${dLong(x.d)}, ${wday(x.d)}${x.t?` · ${ufaT(x.t)} по Уфе`:""}</span>
+   <span class="eyebrow">${dLong(x.d)}, ${wday(x.d)}${x.t?` · ${ufaT(x.t)} по Уфе`:""}${tlLoc(x)?" · "+tlLoc(x):""}</span>
    <b>${x.h?`Салават Юлаев – ${esc(x.o)}`:`${esc(x.o)} – Салават Юлаев`}</b>
    <span class="note">Источник состава: <span>${esc(D.srcS)}</span></span>
    <span class="note">${esc(tripText(x))}${opp?` · сила соперника ${O.rating}, у нас ${S.rating}`:""}</span>
@@ -3837,7 +3841,8 @@ const natSy=l=>[...new Set((l&&l.goals||[]).filter(g=>g.sy).map(g=>g.who))];
 const NAT_EN={"Кубок Первого канала":"Channel One Cup"};
 const tmDay=d=>d===todayISO?(LANG==="en"?"Today":"Сегодня"):new Date(d+"T12:00:00+05:00").toLocaleDateString(LANG==="en"?"en-GB":"ru-RU",{day:"numeric",month:"long",timeZone:"Asia/Yekaterinburg"});
 function natWhen(n){const en=LANG==="en",k=n.key||"nat",t=k==="nat"?n.t:"";
-  const tm=n.kick?`${natDay(n.kick)}, ${natTime(n.kick)} ${en?"Ufa time":"по Уфе"}`:n.d?`${tmDay(n.d)}, ${en?"time TBA":"время уточняется"}`:"";
+  const lt=n.kick?locT(natTime(n.kick),n.tz):"";
+  const tm=n.kick?`${natDay(n.kick)}, ${natTime(n.kick)} ${en?"Ufa time":"по Уфе"}${lt?" · "+lt:""}`:n.d?`${tmDay(n.d)}, ${en?"time TBA":"время уточняется"}`:"";
   const ha=k==="nat"||n.home==null?"":n.home?(en?" · home":" · дома"):(en?" · away":" · в гостях");
   return `${tm}${ha}${t?" · "+esc(en?NAT_EN[t]||trLat(t):t):""}`}
 const NATFREE=(k="nat")=>k==="nat"?(LANG==="en"?"This is a national team game: no predictions, no points in My game.":"Это матч сборной: прогнозы не принимаются, очки в «Моей игре» не начисляются.")
@@ -3890,14 +3895,19 @@ function tmNow(k,wide){
     const x=NAT.map(x=>({key:k,d:x[0],o:x[2],t:x[3]||"",kick:natKick(x),l:null})).filter(x=>x.kick>t).sort((a,b)=>a.kick-b.kick)[0];if(x)return x;
     const nx=TMS&&TMS.nat&&TMS.nat.next;return nx?{key:k,d:nx.d,o:nx.o,t:nx.t||"",kick:nx.kickoff||0,l:null}:null}
   const l=tmL(k);if(l)return {key:k,d:l.d,o:l.o,t:l.t,kick:l.kickoff||0,home:l.home,l};
-  const nx=TMS&&TMS[k]&&TMS[k].next;return nx?{key:k,d:nx.d,o:nx.o,t:nx.t||"",kick:nx.kickoff||0,home:nx.home,l:null}:null}
+  const nx=TMS&&TMS[k]&&TMS[k].next;return nx?{key:k,d:nx.d,o:nx.o,t:nx.t||"",kick:nx.kickoff||0,home:nx.home,tz:nx.tz,l:null}:null}
 /* плашка над вкладками: идущий матч любой команды, иначе сборная в окне */
 function tmBar(){for(const k of ["nat","toros","tolpar"])if(tmOn(tmL(k)))return tmNow(k);return tmNow("nat")}
 /* ближайшие матчи, результаты (сервер: /api/public/teams) и турнирная таблица (LEAGUE_ST, сборщик farm.yml) */
 const tmPair=(k,g)=>{const us=TMUS[k][LANG==="en"?1:0],o=lvName(g.o);return esc(k==="nat"||g.home?`${us} — ${o}`:`${o} — ${us}`)};
 function tmListsHTML(k,skip){const en=LANG==="en",j=TMS&&TMS[k]||{},H=(a,b)=>`<h3>${en?b:a}</h3>`;let h="";
-  const up=(j.sched||[]).filter(g=>g.d!==skip).slice(0,4);
-  if(up.length)h+=H("Ближайшие матчи","Upcoming games")+`<ul class="tmlist">${up.map(g=>`<li><span class="d">${tmDay(g.d)}${g.kickoff?" · "+natTime(g.kickoff):""}</span><span class="m">${tmPair(k,g)}</span></li>`).join("")}</ul>`;
+  const all=(j.sched||[]).filter(g=>g.d!==skip),up=all.slice(0,4),more=all.slice(4);
+  // город матча и местное время с разницей с Уфой (календарь лиги на сервере); время в строке — по Уфе
+  const li=g=>{const lt=g.kickoff?locT(natTime(g.kickoff),g.tz):"",pl=[g.city?esc(lvName(g.city)):"",lt].filter(Boolean).join(" · ");
+    return `<li><span class="d">${tmDay(g.d)}${g.kickoff?" · "+natTime(g.kickoff):""}</span><span class="m">${tmPair(k,g)}${pl?`<small>${pl}</small>`:""}</span></li>`};
+  if(up.length)h+=H("Ближайшие матчи","Upcoming games")+`<ul class="tmlist">${up.map(li).join("")}</ul>`
+    +(more.length?`<details class="tmall"><summary>${en?`Season schedule · ${more.length} more`:`Весь календарь сезона · ещё ${more.length} ${pl(more.length,["матч","матча","матчей"])}`}</summary><ul class="tmlist">${more.map(li).join("")}</ul></details>`:"")
+    +(all.some(g=>g.city)?`<p class="nat-sub">${en?"Times are Ufa time; local time is in the game's city, with the difference from Ufa. Schedule — from the league website.":"Время — по Уфе; местное — в городе матча, в скобках — разница с Уфой. Календарь — с сайта лиги."}</p>`:"");
   const res=(j.res||[]).filter(g=>g.d!==skip||k==="nat");
   if(res.length){const cup=k==="nat"&&res.every(g=>g.t&&g.t===res[0].t);
     h+=H(cup?`Итоги: ${res[0].t}`:"Последние результаты",cup?`Results: ${NAT_EN[res[0].t]||trLat(res[0].t)}`:"Recent results")+`<ul class="tmlist">${res.map(g=>{
@@ -3917,7 +3927,7 @@ function tmTableHTML(k){const en=LANG==="en",t=typeof LEAGUE_ST==="object"&&LEAG
     +tab(near)+(near.length<t.rows.length?`<details><summary>${en?"Full table":"Вся таблица"}</summary>${tab(t.rows)}</details>`:"")}
 function tmGamesHTML(k){const en=LANG==="en",n=tmNow(k,true);let h;
   if(n){h=`<div class="natfeed${n.l&&n.l.fin?" fin":""}">${natFeed(n)}</div>`;const nx=TMS&&TMS[k]&&TMS[k].next;
-    if(k!=="nat"&&n.l&&n.l.fin&&nx&&nx.d!==n.d)h+=`<p class="note">${en?"Next game":"Следующий матч"}: ${esc(TMUS[k][en?1:0])} — ${esc(lvName(nx.o))}, ${natWhen({key:k,d:nx.d,kick:nx.kickoff||0,home:nx.home})}</p>`}
+    if(k!=="nat"&&n.l&&n.l.fin&&nx&&nx.d!==n.d)h+=`<p class="note">${en?"Next game":"Следующий матч"}: ${esc(TMUS[k][en?1:0])} — ${esc(lvName(nx.o))}, ${natWhen({key:k,d:nx.d,kick:nx.kickoff||0,home:nx.home,tz:nx.tz})}</p>`}
   else{const done=k==="nat"&&TMS&&TMS.nat&&(TMS.nat.res||[]).length;
     h=`<div class="natfeed">${natHead({key:k,l:null,done})}<p class="nat-sub">${done?(en?"No new national team games in the schedule yet — the results are below.":"Новых матчей сборной в расписании пока нет — итоги ниже."):TMS?(en?"The next game is not in the schedule yet.":"Ближайшего матча пока нет в расписании."):(en?"The schedule and the live feed come from the app server in Telegram.":"Расписание и трансляция приходят с сервера приложения в Telegram.")}</p>${done?"":`<p class="nat-free">${NATFREE(k)}</p>`}</div>`}
   h+=tmListsHTML(k,n?n.d:"")+tmTableHTML(k);
@@ -4158,7 +4168,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
   let qi=0;const qn=()=>++qi;const gFull=lock?filled>0:GMODE==="full";
   const form=nx?`<div class="panel">
    <div class="sec-head"><h2>Твой прогноз на матч</h2><span class="eyebrow">${lock?"принят":today?"сегодня":"в день матча"}</span></div>
-   <div class="plan-head"><b>${esc(dLong(nx.d))}${nx.t?`, ${ufaT(nx.t)} по Уфе`:""}</b><div class="note">Салават Юлаев — ${esc(nx.o)} · ${nx.h?"дома":"в гостях"}</div></div>
+   <div class="plan-head"><b>${esc(dLong(nx.d))}${nx.t?`, ${ufaT(nx.t)} по Уфе`:""}</b>${tlLoc(nx)?`<div class="note">${tlLoc(nx)}</div>`:""}<div class="note">Салават Юлаев — ${esc(nx.o)} · ${nx.h?"дома":"в гостях"}</div></div>
    ${lock?`<p class="note">${filled?"Полный режим: с твоим составом.":"Быстрый режим: без состава."}</p>`:`<div class="seg gm-mode" id="gMode"><button data-gmode="quick" aria-pressed="${GMODE==="quick"}">Быстрый</button><button data-gmode="full" aria-pressed="${GMODE==="full"}">Полный, с составом</button></div>
    <p class="legend">${GMODE==="quick"?"За 30 секунд: результат, первый гол, овертайм, броски и твой игрок. Очков тренера в быстром режиме нет — их дают за состав в полном.":"Всё то же, что в быстром, плюс твой состав из 21 игрока: за него начисляются очки тренера."}</p>`}
    ${gFull?`<h3>${qn()}. Твой состав <small class="note">${filled} из 21</small></h3>

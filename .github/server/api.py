@@ -106,10 +106,7 @@ def ics_text(page=None):
     row = re.search(r"^const CAL=(\[.*?\]);?\s*$", page, re.M)
     cal = json.loads(row.group(1)) if row else []
     res = {g["d"]: g for g in (page_const(page, "GAMES") or []) if isinstance(g, dict) and g.get("d")}
-    esc = lambda t: str(t).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//zvenya-salavat//calendar//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-           "X-WR-CALNAME:Салават Юлаев — матчи", "X-WR-TIMEZONE:Europe/Moscow", "REFRESH-INTERVAL;VALUE=DURATION:PT12H"]
+    ev = []
     for g in cal:
         d, t, opp = g[0], g[1], g[2]
         home = bool(g[3]) if len(g) > 3 else True
@@ -118,8 +115,23 @@ def ics_text(page=None):
         if r and r.get("gf") is not None and r.get("ga") is not None:
             sc = (r["gf"], r["ga"]) if home else (r["ga"], r["gf"])
             title += f" {sc[0]}:{sc[1]}" + (f" {r['x']}" if r.get("x") else "")
-        out += ["BEGIN:VEVENT", f"UID:{d}-salavat@zvenya", f"DTSTAMP:{stamp}", f"SUMMARY:{esc(title)}",
-                f"DESCRIPTION:{esc('КХЛ' + (', дома' if home else ', в гостях') + '. Прогноз и состав — в «Звеньях Салавата».')}"]
+        ev.append({"uid": f"{d}-salavat@zvenya", "title": title, "d": d, "t": t,
+                   "desc": "КХЛ" + (", дома" if home else ", в гостях") + ". Прогноз и состав — в «Звеньях Салавата»."})
+    return ics_doc("Салават Юлаев — матчи", ev)
+
+
+def ics_doc(name, events):
+    """iCalendar из событий {"uid", "title", "desc", "d" (ГГГГ-ММ-ДД), "t" (ЧЧ:ММ по Москве или ""), "loc"?}.
+    Время — в UTC: календарь телефона сам покажет его по часам владельца. Без времени — событие на весь день."""
+    esc = lambda t: str(t).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//zvenya-salavat//calendar//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+           f"X-WR-CALNAME:{esc(name)}", "X-WR-TIMEZONE:Europe/Moscow", "REFRESH-INTERVAL;VALUE=DURATION:PT12H"]
+    for e in events:
+        d, t = e["d"], e.get("t")
+        out += ["BEGIN:VEVENT", f"UID:{e['uid']}", f"DTSTAMP:{stamp}", f"SUMMARY:{esc(e['title'])}", f"DESCRIPTION:{esc(e['desc'])}"]
+        if e.get("loc"):
+            out.append(f"LOCATION:{esc(e['loc'])}")
         if t:
             k = datetime.fromisoformat(f"{d}T{t}:00").replace(tzinfo=MSK).astimezone(timezone.utc)
             out += [f"DTSTART:{k.strftime('%Y%m%dT%H%M%SZ')}", f"DTEND:{(k + timedelta(hours=2, minutes=30)).strftime('%Y%m%dT%H%M%SZ')}"]
@@ -719,10 +731,11 @@ def bot_update(u):
     if cmd in ("/calendar", "/ics"):
         url = APP + "/api/public/calendar.ics"
         return {"method": "sendMessage", "chat_id": chat["id"],
-                "text": "📅 Все матчи «Салавата» сезона — файлом для календаря телефона: откройте ссылку и нажмите «Добавить» (iPhone) "
-                        "или откройте файл календарём (Android).\nВремя — по Москве, календарь сам переведёт в ваше. "
+                "text": "📅 Все матчи сезона — файлом для календаря телефона: откройте ссылку и нажмите «Добавить» (iPhone) "
+                        "или откройте файл календарём (Android).\nВремя календарь покажет ваше местное. "
                         "Перенесли матч — откройте ссылку ещё раз.",
-                "reply_markup": {"inline_keyboard": [[{"text": "📅 Добавить в календарь", "url": url}]]}}
+                "reply_markup": {"inline_keyboard": [[{"text": "📅 «Салават» — в календарь", "url": url}],
+                                                     [{"text": "📅 «Торос»", "url": url + "?t=toros"}, {"text": "📅 «Толпар»", "url": url + "?t=tolpar"}]]}}
     if cmd in ("/settings", "/notify"):
         text, mk = notify_menu(uid)
         return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
@@ -1123,6 +1136,7 @@ def bot_status(now=None):
     out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in ftg().items() if v.get("post")}
     out["farm_img"] = farm_img_list()[-20:]
     out["farm_ko"] = {"found": load("fko"), "file": ko_file()}
+    out["season"] = season_info()
     out["ocr"] = ocr_status()
     sent = load("sent")
     checks = []
@@ -2498,10 +2512,10 @@ def live_loop():
 TEAMS = {
     "nat": {"name": "Россия", "title": "Сборная России", "gen": "сборной России", "cmd": "/nat", "first": True},
     "toros": {"name": "Торос", "title": "«Торос»", "gen": "«Тороса»", "cmd": "/toros", "tag": "/tag/toros-1591/schedule/",
-              "league": "ВХЛ", "vhl": "https://www.vhlru.ru/teams/15531/", "abbr": "ТРС", "tg": "toros_hockeyclub",
+              "league": "ВХЛ", "cal": "vhl", "vhl": "https://www.vhlru.ru/teams/15531/", "abbr": "ТРС", "tg": "toros_hockeyclub",
               "roster": ("TOROS_F", "TOROS_D", "TOROS_G", "TOROS_ZERO")},
     "tolpar": {"name": "Толпар", "title": "«Толпар»", "gen": "«Толпара»", "cmd": "/tolpar", "tag": "/tag/tolpar-3191/schedule/",
-               "league": "МХЛ", "tg": "hctolpar", "roster": ("TOLPAR", "TOLPAR_G")},
+               "league": "МХЛ", "cal": "mhl", "tg": "hctolpar", "roster": ("TOLPAR", "TOLPAR_G")},
 }
 TL = {k: {"on": False} for k in TEAMS}
 NATL = TL["nat"]  # /api/public/nat — для приложения версии 1.115.148
@@ -3278,6 +3292,96 @@ def ko_at(d, hm, tz=None):
     return int(datetime(int(d[:4]), int(d[5:7]), int(d[8:10]), int(hh), int(mm), tzinfo=tz or MSK).timestamp())
 
 
+# Календари сезона с официальных сайтов лиг — .github/server/season.json (сборщик .github/data/season_build.js, задача
+# «Календарь сезона» каждый день, переносы приходят сами): весь регулярный чемпионат КХЛ, ВХЛ и МХЛ строками
+# [дата, начало по Москве, хозяева, гости, город, номер матча] и часовой пояс каждого города ("tz": город → часов от UTC).
+SEASON_F = os.environ.get("ZV_SEASON", os.path.join(os.path.dirname(os.path.abspath(__file__)), "season.json"))
+SAL = "Салават Юлаев"
+_season = {"key": None, "d": {}, "team": {}}
+
+
+def season():
+    """season.json, перечитывается, когда файл поменялся. Нет файла или он битый — {} (или прежний, если был)."""
+    try:
+        key = (SEASON_F, os.path.getmtime(SEASON_F))
+    except OSError:
+        return {}
+    if key != _season["key"]:
+        try:
+            with open(SEASON_F, encoding="utf8") as f:
+                d = json.load(f)
+            _season.update(key=key, d=d if isinstance(d, dict) else {}, team={})
+        except (OSError, ValueError) as e:
+            print("календарь сезона не прочитан:", e, file=sys.stderr)
+            return _season["d"] if _season["key"] and _season["key"][0] == SEASON_F else {}
+    return _season["d"]
+
+
+def season_team(key):
+    """Матчи команды по календарю её лиги: дата → {"d", "msk" (ЧЧ:ММ или ""), "home", "o", "city", "tz" (часов от UTC или None)}.
+    «sal» — «Салават» в КХЛ, «toros» — ВХЛ, «tolpar» — МХЛ; у сборной календаря лиги нет — {}."""
+    s = season()
+    if not s:
+        return {}
+    if key in _season["team"]:
+        return _season["team"][key]
+    lg = "khl" if key == "sal" else (TEAMS.get(key) or {}).get("cal")
+    us = (lambda n: n == SAL) if key == "sal" else (lambda n: team_is(key, n))
+    tz, out = s.get("tz") or {}, {}
+    for r in (s.get(lg) or []) if lg else []:
+        if not isinstance(r, list) or len(r) < 5 or not all(isinstance(x, str) for x in r[:5]):
+            continue
+        d, t, h, a, city = r[:5]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) or us(h) == us(a):
+            continue
+        z = tz.get(city)
+        out[d] = {"d": d, "msk": t if re.fullmatch(r"\d{1,2}:\d{2}", t) else "", "home": us(h), "o": a if us(h) else h,
+                  "city": city, "tz": z if isinstance(z, (int, float)) and not isinstance(z, bool) else None}
+    _season["team"][key] = out
+    return out
+
+
+def ko_local(msk, tz):
+    """Начало по Москве «ЧЧ:ММ» и пояс города (часов от UTC) → («по Уфе», «местное», разница с Уфой в часах)."""
+    h, m = map(int, msk.split(":"))
+    f = lambda dh: f"{(h + dh) % 24:02d}:{m:02d}"
+    return f(2), (f(int(tz) - 3) if tz is not None else ""), (int(tz) - 5 if tz is not None else None)
+
+
+def ko_line(msk, tz, city=""):
+    """«19:00 по Уфе · местное 17:00 (Санкт-Петербург, −2 ч)»; город в поясе Уфы или пояс неизвестен — только «по Уфе»."""
+    ufa, loc, dz = ko_local(msk, tz)
+    if not dz:
+        return f"{ufa} по Уфе"
+    return f"{ufa} по Уфе · местное {loc} ({city + ', ' if city else ''}{'+' if dz > 0 else '−'}{abs(dz)} ч)"
+
+
+def ics_team(key):
+    """Все матчи «Тороса» или «Толпара» сезона (iCalendar) — из календаря лиги; сыгранные — со счётом (итоги сервера и «Спорт-Экспресса»)."""
+    t = TEAMS[key]
+    res = {r["d"]: r for r in (_t_games.get(key) or ([], []))[1]}
+    for fk, f in list(load("tfin").items()):
+        dd = fk.split("|")
+        if len(dd) == 2 and dd[0] == key and isinstance(f, dict) and f.get("us") is not None and f.get("them") is not None:
+            res[dd[1]] = {"us": f["us"], "them": f["them"], "x": f.get("x", "")}
+    ev = []
+    for d, g in sorted(season_team(key).items()):
+        title = f"{t['name']} — {g['o']}" if g["home"] else f"{g['o']} — {t['name']}"
+        r = res.get(d)
+        if r and r.get("us") is not None:
+            sc = (r["us"], r["them"]) if g["home"] else (r["them"], r["us"])
+            title += f" {sc[0]}:{sc[1]}" + (f" {r['x']}" if r.get("x") else "")
+        desc = t["league"] + (", дома" if g["home"] else ", в гостях") + (f". Начало {ko_line(g['msk'], g['tz'], g['city'])}" if g["msk"] else "")
+        ev.append({"uid": f"{d}-{key}@zvenya", "title": title, "d": d, "t": g["msk"], "loc": g["city"], "desc": desc + ". Звенья Салавата."})
+    return ics_doc(f"{t['name']} — матчи", ev)
+
+
+def season_info():
+    """Для /api/public/status: когда собраны календари и сколько в них матчей."""
+    s = season()
+    return {"at": s.get("at") or {}, **{lg: len(s.get(lg) or []) for lg in ("khl", "vhl", "mhl")}} if s else {}
+
+
 def mhl_list_ko(key, d, page):
     """Список текстовых трансляций МХЛ (text.mhl.khl.ru) за день d: «Авто | - | Кузнецкие Медведи | - | 11:00 мск | Верхняя Пышма»
     → начало матча команды. Другой день в заголовке («… матчей Декабрь 12, 2026») или команды нет — None."""
@@ -3305,7 +3409,8 @@ def club_ko(d, posts):
 
 def farm_ko(key, d, now):
     """Начало матча «Тороса» или «Толпара» в день d, если «Спорт-Экспресс» его не знает: (время, откуда) или (0, "").
-    В день матча раз в 30 минут смотрит список трансляций МХЛ и канал клуба; иначе — что нашли раньше или farm_ko.json."""
+    В день матча раз в 30 минут смотрит список трансляций МХЛ и канал клуба; иначе — что нашли раньше, farm_ko.json
+    или календарь лиги (season.json, "cal")."""
     k = f"{key}|{d}"
     st = load("fko")
     if d == datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d") and now - _ko_try.get(k, 0) > 1800:
@@ -3331,6 +3436,9 @@ def farm_ko(key, d, now):
     f = ko_file().get(k) or {}
     if re.fullmatch(r"\d{1,2}:\d{2}", f.get("msk", "")):
         return ko_at(d, f["msk"]), "file"
+    g = season_team(key).get(d) or {}
+    if g.get("msk"):
+        return ko_at(d, g["msk"]), "cal"
     return 0, ""
 
 
@@ -3365,9 +3473,27 @@ def team_next(key, now):
             continue
         best = {"d": d, "o": se_name(a if team_is(key, h) else h), "home": team_is(key, h), "kickoff": int(ko) if known else 0,
                 "t": TEAMS[key].get("league", ""), "_ko": ko}
+    if not best:  # на «Спорт-Экспрессе» ближайшего нет — по календарю лиги
+        day = datetime.fromtimestamp(now - 4 * 3600, UFA).strftime("%Y-%m-%d")
+        for d, g in sorted(season_team(key).items()):
+            ko = farm_ko(key, d, now)[0] if d >= day else 0
+            if d >= day and (ko or ko_at(d, "23:59")) > now - 4 * 3600:
+                best = {"d": d, "o": g["o"], "home": g["home"], "kickoff": int(ko), "t": TEAMS[key].get("league", ""), "_ko": 0}
+                break
     if best:
         best.pop("_ko")
+        cal_place(key, best)
     return best
+
+
+def cal_place(key, g):
+    """Город матча и его часовой пояс из календаря лиги — приложение показывает местное время и разницу с Уфой."""
+    c = season_team(key).get(g.get("d")) or {}
+    if c.get("city"):
+        g["city"] = c["city"]
+        if c.get("tz") is not None:
+            g["tz"] = c["tz"]
+    return g
 
 
 def se_name(n):
@@ -3376,7 +3502,7 @@ def se_name(n):
 
 
 def team_games(key, now):
-    """Расписание и результаты для приложения: (ближайшие до 5, последние до 5).
+    """Расписание и результаты для приложения: (все матчи впереди, последние до 5).
     «Торос», «Толпар» — таблица «Расписание/результаты» на теге «Спорт-Экспресса» (время — из таблицы ближайших матчей),
     плюс итоги, сохранённые сервером (tfin), если «Спорт-Экспресс» ещё не обновил таблицу. Сборная — календарь и tfin с голами."""
     fins = {k.split("|", 1)[1]: f for k, f in load("tfin").items() if k.startswith(key + "|")}
@@ -3414,10 +3540,16 @@ def team_games(key, now):
             hs, as_ = int(L[i + 5]), int(L[i + 7])
             x = L[i + 8] if i + 8 < len(L) and L[i + 8] in ("ОТ", "Б") else ""
             res[d] = {"d": d, "o": o, "home": home, "us": hs if home else as_, "them": as_ if home else hs, "x": x}
+    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    if not any(d >= day and d not in res for d in up):  # на «Спорт-Экспрессе» впереди пусто — матчи из календаря лиги
+        for d, g in season_team(key).items():
+            if d not in res:
+                up.setdefault(d, {"d": d, "o": g["o"], "home": g["home"], "kickoff": 0, "t": TEAMS[key].get("league", "")})
     for d, g in up.items():
         g["kickoff"] = times.get(d, 0) or farm_ko(key, d, now)[0]
-    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
-    nxt = [up[d] for d in sorted(up) if d >= day and d not in res][:5]
+        cal_place(key, g)
+    # все матчи впереди: приложение показывает ближайшие и весь календарь сезона, чаты — окна матчей
+    nxt = [up[d] for d in sorted(up) if d >= day and d not in res]
     return nxt, [res[d] for d in sorted(res, reverse=True)[:5]]
 
 
@@ -4972,10 +5104,13 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(b)
             return
         if p[:3] == ["api", "public", "calendar.ics"]:
-            b = ics_text().encode()
+            # ?t=toros / ?t=tolpar — матчи фарм-клуба из календаря лиги; без t — «Салават»
+            t = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else "")).get("t")
+            t = t if t in TEAMS and TEAMS[t].get("cal") else "salavat"
+            b = (ics_text() if t == "salavat" else ics_team(t)).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/calendar; charset=utf-8")
-            self.send_header("Content-Disposition", 'inline; filename="salavat.ics"')
+            self.send_header("Content-Disposition", f'inline; filename="{t}.ics"')
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
