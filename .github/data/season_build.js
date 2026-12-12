@@ -87,6 +87,14 @@ function mhlRows(raw) {
     return [`${d[3]}-${d[2]}-${d[1]}`, hm(x.t), nm[0], nm[1], sp(x.city), num];
   });
 }
+// город не указан (у КХЛ так бывает в карточке) — самый частый город домашних матчей тех же хозяев; сколько заполнено — в лог
+function fillCity(rows) {
+  const by = {};
+  for (const r of rows) if (r[4]) { const c = by[r[2]] = by[r[2]] || {}; c[r[4]] = (c[r[4]] || 0) + 1 }
+  const who = [];
+  const out = rows.map(r => { if (r[4] || !by[r[2]]) return r; const c = Object.entries(by[r[2]]).sort((a, b) => b[1] - a[1])[0][0]; who.push(`${r[0]} ${r[2]} — ${r[3]} → ${c}`); return [...r.slice(0, 4), c, r[5]] });
+  return { rows: out, who };
+}
 // одинаковые матчи (страница показала дважды — «будущие» и «прошедшие», соседние страницы) — один раз; по дате и времени
 function uniq(rows) {
   const by = new Map();
@@ -200,7 +208,11 @@ async function main() {
   const p = await b.newPage({ locale: 'ru-RU', userAgent: UA, viewport: { width: 1400, height: 900 } });
   const got = {}, errs = [];
   for (const [lg, get] of [['khl', getKhl], ['vhl', getVhl], ['mhl', getMhl]]) {
-    try { got[lg] = uniq(await get(p, console.log)) } catch (e) { errs.push(`${LEAGUE[lg]}: сайт не собрался — ${String(e).slice(0, 300)}`) }
+    try {
+      const f = fillCity(uniq(await get(p, console.log)));
+      got[lg] = f.rows;
+      if (f.who.length) console.log(`${LEAGUE[lg]}: город не указан у ${f.who.length} матчей — взят домашний город хозяев: ${f.who.slice(0, 12).join('; ')}${f.who.length > 12 ? '…' : ''}`);
+    } catch (e) { errs.push(`${LEAGUE[lg]}: сайт не собрался — ${String(e).slice(0, 300)}`) }
   }
   await b.close();
   const out = { v: 1, at: Object.assign({}, old.at), src: SRC, tz: TZ };
@@ -240,5 +252,5 @@ async function main() {
   if (errs.length) { console.log('НЕ СОШЛОСЬ:\n ' + errs.join('\n ')); process.exit(1) }
 }
 
-module.exports = { khlRows, vhlRows, mhlRows, uniq, check, calSync, TZ };
+module.exports = { khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
