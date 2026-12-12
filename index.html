@@ -2425,7 +2425,7 @@ function renderGames(){const el=document.getElementById("gamesBody");if(!el)retu
   const W=GAMES.filter(g=>g.r==="W"),Ls=GAMES.filter(g=>g.r!=="W");const gf=GAMES.reduce((s,g)=>s+g.gf,0),ga=GAMES.reduce((s,g)=>s+g.ga,0);
   const wx=W.filter(g=>g.x).length,lx=Ls.filter(g=>g.x).length;
   const up=upcoming().slice(0,8);
-  const upRows=up.map(x=>`<div class="lf cal"><span class="n">${dShort(x.d)}</span><span class="t">${esc(x.o)} <span>· ${x.h?"дома":"в гостях"}</span></span><b>${x.t?ufaT(x.t):""}</b><small>${wday(x.d)}${x.t?", время уфимское":""}${tlLoc(x)?" · "+tlLoc(x):""}</small></div>`).join("");
+  const upRows=up.map(x=>`<div class="lf cal"><span class="n">${dShort(x.d)}</span><span class="t">${esc(x.o)} <span>· ${x.h?"дома":"в гостях"}</span></span><b>${x.t?ufaT(x.t):""}</b><small>${wday(x.d)}${x.t?", время уфимское":""}${tlLoc(x)?`<span> · ${tlLoc(x)}</span>`:""}</small></div>`).join("");
   const res=GAMES.slice(-10).reverse().map(g=>`<div class="lf gmw"><span class="t">${esc(g.o)} <span>· ${g.h?"дома":"в гостях"}</span></span><b>${g.gf}:${g.ga}${g.x?" "+g.x:""}</b><span class="res ${g.r==="W"?"W":"L"}" data-tr="wl">${g.r==="W"?"В":"П"}</span><small>${dLong(g.d)}, ${wday(g.d)}</small></div>`).join("");
   const post=(()=>{try{if(location.hash==="#razbor")return true;if(TL.some(x=>x.d===todayISO&&!x.played))return false;const last=GAMES.map(g=>g.d).filter(d=>d<=todayISO).sort().pop();return !!last&&dayDiff(last,todayISO)<=1}catch(e){return false}})();
   el.innerHTML=`${post?razborHTML()+nextCard():nextCard()+razborHTML()}<div class="grid3">
@@ -2733,7 +2733,7 @@ function renderPlan(){
   body.innerHTML=`
   ${mineOff?`<div class="panel no-print plan-warn"><b>${planSrc==="model"?"План считается по модели, а не по твоему составу":`План считается по составу «${esc(curLabel())}», а не по твоему`}</b><p class="note">На вкладке «Состав» есть «Мой вариант». Сам план на него не переключается.</p><div class="actions"><button class="btn pri" data-planmine="1">Использовать мой состав</button></div></div>`:""}
   <div class="panel plan-head">
-   <span class="eyebrow">${dLong(x.d)}, ${wday(x.d)}${x.t?` · ${ufaT(x.t)} по Уфе`:""}${tlLoc(x)?" · "+tlLoc(x):""}</span>
+   <span class="eyebrow">${dLong(x.d)}, ${wday(x.d)}${x.t?` · ${ufaT(x.t)} по Уфе`:""}${tlLoc(x)?`<span> · ${tlLoc(x)}</span>`:""}</span>
    <b>${x.h?`Салават Юлаев – ${esc(x.o)}`:`${esc(x.o)} – Салават Юлаев`}</b>
    <span class="note">Источник состава: <span>${esc(D.srcS)}</span></span>
    <span class="note">${esc(tripText(x))}${opp?` · сила соперника ${O.rating}, у нас ${S.rating}`:""}</span>
