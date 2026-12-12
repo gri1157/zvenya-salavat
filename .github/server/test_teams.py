@@ -10,6 +10,7 @@
 """
 import json
 import os
+import re
 import time
 import sys
 import tempfile
@@ -768,6 +769,61 @@ for k in ("toros|2026-12-20", "toros|2026-12-21"):
 fins.pop("toros|2026-12-19", None)
 api.TL["toros"].clear()
 api.fetch = real_fetch
+
+# ---------- время начала матча «Толпара», которого нет на «Спорт-Экспрессе» (00:00): список МХЛ, пост клуба, farm_ko.json
+L12 = FX("mhl-text-list-2026-12-12")  # настоящий список трансляций МХЛ утром 12.12.2026 (матчи ещё не начались)
+msk = lambda d, hm: int(datetime.fromisoformat(f"{d}T{hm}:00").replace(tzinfo=api.MSK).timestamp())
+ufa = lambda d, hm: int(datetime.fromisoformat(f"{d}T{hm}:00").replace(tzinfo=api.UFA).timestamp())
+expect("список МХЛ: время матча команды по Москве; другой день или команды нет — ничего",
+       (api.mhl_list_ko("tolpar", "2026-12-12", L12.replace("Динамо-Шинник", "Толпар")), api.mhl_list_ko("tolpar", "2026-12-13", L12.replace("Динамо-Шинник", "Толпар")),
+        api.mhl_list_ko("tolpar", "2026-12-12", L12), api.mhl_list_ko("tolpar", "2026-12-09", FX("mhl-text-list"))),
+       (msk("2026-12-12", "11:00"), None, None, None))
+P6 = "Сегодня нас ждёт встреча против московского «Динамо» 🐺 🏒 Регулярный чемпионат 📍 Уфа 🆚 «Динамо М» ⏰ 13:00 по Уфе 🖥️ ВКонтакте, YouTube #МХЛ"  # @hctolpar, 06.12.2026 09:02
+posts6 = [{"id": 14256, "ts": ufa("2026-12-06", "09:02"), "text": P6, "photos": ["x"]},
+          {"id": 14267, "ts": ufa("2026-12-06", "12:59"), "text": "Самое время для традиционных кулачков 👊", "photos": []}]
+expect("пост клуба в день матча: «⏰ 13:00 по Уфе»; на другой день и без «Сегодня» — ничего",
+       (api.club_ko("2026-12-06", posts6), api.club_ko("2026-12-07", posts6), api.club_ko("2026-12-06", [dict(posts6[0], text=P6.replace("Сегодня", "Завтра"))])),
+       (ufa("2026-12-06", "13:00"), None, None))
+fk = os.path.join(os.environ["ZV_DATA"], "farm_ko.json")
+with open(fk, "w", encoding="utf8") as f:
+    json.dump({"tolpar|2026-12-19": {"msk": "14:30", "src": "тест"}, "tolpar|2026-12-20": {"msk": "?"}}, f)
+FK0, api.FARM_KO = api.FARM_KO, fk
+pages = {"https://text.mhl.khl.ru/": L12.replace("Динамо-Шинник", "Толпар"), "https://t.me/s/hctolpar": ""}
+api.fetch = lambda u: pages[u] if u in pages else (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
+N12 = ufa("2026-12-12", "08:00")
+api._ko_try.clear()
+api.load("fko").clear()
+got = [api.farm_ko("tolpar", "2026-12-12", N12), api.farm_ko("tolpar", "2026-12-19", N12), api.farm_ko("tolpar", "2026-12-20", N12)]
+pages["https://text.mhl.khl.ru/"] = L12  # позже «Толпара» в списке нет (или вместо времени счёт), а пост клуба говорит другое — берём список лиги
+pages["https://t.me/s/hctolpar"] = "chan12"
+TGP = api.tg_posts
+api.tg_posts = lambda h: [{"id": 1, "ts": N12 + 1800, "text": "Сегодня играем в Перми ⏰ 15:00 по Уфе", "photos": []}] if h == "chan12" else []
+api._ko_try.clear()
+got.append(api.farm_ko("tolpar", "2026-12-12", N12 + 3600))
+api.tg_posts = TGP
+expect("farm_ko: в день матча — список МХЛ (и помнит его; пост клуба его не перебивает), заранее — farm_ko.json, неверная запись — ничего",
+       got, [(msk("2026-12-12", "11:00"), "mhl"), (msk("2026-12-19", "14:30"), "file"), (0, ""), (msk("2026-12-12", "11:00"), "mhl")])
+api.save("fko")
+api.load("fko").clear()
+api._ko_try.clear()
+pages["https://text.mhl.khl.ru/"] = L12
+api.tg_posts = lambda h: posts6 if h == "chan" else []
+pages["https://t.me/s/hctolpar"] = "chan"
+expect("farm_ko: в списке МХЛ матча нет — утренний пост клуба", api.farm_ko("tolpar", "2026-12-06", ufa("2026-12-06", "10:00")), (ufa("2026-12-06", "13:00"), "club"))
+api.tg_posts = TGP
+api.fetch = lambda u: TAG_P.replace("12.12.2026", "19.12.2026") if u == api.SE + api.TEAMS["tolpar"]["tag"] else (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
+api._t_page.pop(api.SE + api.TEAMS["tolpar"]["tag"], None)
+expect("ближайший матч и расписание «Толпара»: время «00:00» на «Спорт-Экспрессе» → из farm_ko.json",
+       (api.team_next("tolpar", N12)["kickoff"], [g["kickoff"] for g in api.team_games("tolpar", N12)[0]]), (msk("2026-12-19", "14:30"), [msk("2026-12-19", "14:30")]))
+api._t_page.pop(api.SE + api.TEAMS["tolpar"]["tag"], None)
+api.FARM_KO = FK0
+api.load("fko").clear()
+api._ko_try.clear()
+api.fetch = real_fetch
+with open(FK0, encoding="utf8") as f:
+    fj = json.load(f)
+expect("farm_ko.json в репозитории: ключи «команда|ГГГГ-ММ-ДД», время ЧЧ:ММ по Москве, источник",
+       all(re.fullmatch(r"(toros|tolpar)\|\d{4}-\d\d-\d\d", k) and re.fullmatch(r"\d{1,2}:\d{2}", v.get("msk", "")) and v.get("src") for k, v in fj.items()), True)
 
 # ---------- расписание сборной из настоящего index.html
 import importlib  # noqa: E402
