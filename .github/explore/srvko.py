@@ -12,9 +12,9 @@ def get(p):
     return {}
 for _ in range(12):
     s = get("/api/public/status")
-    if s.get("version") == "1.115.172":
+    if s.get("version") == "1.115.172" and "farm_ko" in s:
         break
-    print("ждём выкладку, сейчас", s.get("version")); time.sleep(60)
+    print("ждём перезапуск бота, сейчас", s.get("version"), "farm_ko" in s, "started", s.get("started")); time.sleep(60)
 print("version", s.get("version"), "| commit", (s.get("commit") or "")[:60])
 print("farm_ko", json.dumps(s.get("farm_ko"), ensure_ascii=False)[:600])
 t = get("/api/public/teams").get("tolpar") or {}
