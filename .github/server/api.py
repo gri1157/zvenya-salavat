@@ -1122,6 +1122,7 @@ def bot_status(now=None):
     out["sent"] = rows[-60:]
     out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in ftg().items() if v.get("post")}
     out["farm_img"] = farm_img_list()[-20:]
+    out["farm_ko"] = {"found": load("fko"), "file": ko_file()}
     out["ocr"] = ocr_status()
     sent = load("sent")
     checks = []
@@ -3253,6 +3254,86 @@ def team_pinned(key, now):
     return False
 
 
+# Время начала матча фарм-клуба, которого нет на «Спорт-Экспрессе» (у МХЛ там «00:00», пока время не объявлено).
+# По порядку: 1) список текстовых трансляций МХЛ в день матча (сайт лиги, «МХК Молот | - | Толпар | - | 11:00 мск»);
+# 2) утренний пост клуба в день матча («Сегодня … ⏰ 13:00 по Уфе»); 3) farm_ko.json в репозитории — время, найденное
+# заранее в других местах (владелец или Claude через PR), до дня матча. Найденное в день матча сервер помнит (хранилище fko).
+FARM_KO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "farm_ko.json")
+KO_RANK = {"mhl": 2, "club": 1}
+_ko_try = {}
+CLUB_KO = re.compile(r"⏰\s*(\d{1,2})[:.](\d{2})\s*(по\s+Уф|по\s+Моск|мск|МСК)", re.I)
+
+
+def ko_file():
+    """farm_ko.json: {"tolpar|2026-12-13": {"msk": "11:00", "src": "где нашли"}}."""
+    try:
+        with open(FARM_KO, encoding="utf8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def ko_at(d, hm, tz=None):
+    hh, mm = hm.split(":")
+    return int(datetime(int(d[:4]), int(d[5:7]), int(d[8:10]), int(hh), int(mm), tzinfo=tz or MSK).timestamp())
+
+
+def mhl_list_ko(key, d, page):
+    """Список текстовых трансляций МХЛ (text.mhl.khl.ru) за день d: «Авто | - | Кузнецкие Медведи | - | 11:00 мск | Верхняя Пышма»
+    → начало матча команды. Другой день в заголовке («… матчей Декабрь 12, 2026») или команды нет — None."""
+    L = text_lines(page)
+    m = re.search(r"(" + "|".join(VHL_MON) + r") (\d{1,2}), (\d{4})", " ".join(L[:3]))
+    if not m or f"{m.group(3)}-{VHL_MON.index(m.group(1)) + 1:02d}-{int(m.group(2)):02d}" != d:
+        return None
+    for i in range(len(L) - 4):
+        if L[i + 1] == "-" and L[i + 3] == "-" and (team_is(key, L[i]) or team_is(key, L[i + 2])):
+            t = re.fullmatch(r"(\d{1,2}:\d{2}) мск", L[i + 4])
+            if t:
+                return ko_at(d, t.group(1))
+    return None
+
+
+def club_ko(d, posts):
+    """Утренний пост клуба в день матча: «Сегодня нас ждёт встреча … ⏰ 13:00 по Уфе» → начало. Нет — None."""
+    day0 = datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=UFA).timestamp()
+    for p in sorted(posts, key=lambda p: -p["id"]):
+        m = CLUB_KO.search(p["text"])
+        if m and day0 <= p["ts"] < day0 + 86400 and re.search(r"(?i)сегодня", p["text"]):
+            return ko_at(d, f"{m.group(1)}:{m.group(2)}", UFA if "уф" in m.group(3).lower() else MSK)
+    return None
+
+
+def farm_ko(key, d, now):
+    """Начало матча «Тороса» или «Толпара» в день d, если «Спорт-Экспресс» его не знает: (время, откуда) или (0, "").
+    В день матча раз в 30 минут смотрит список трансляций МХЛ и канал клуба; иначе — что нашли раньше или farm_ko.json."""
+    k = f"{key}|{d}"
+    st = load("fko")
+    if d == datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d") and now - _ko_try.get(k, 0) > 1800:
+        _ko_try[k] = now
+        ko, src = None, ""
+        if ONLINE.get(key, "").startswith("https://text.mhl.khl.ru/"):
+            try:
+                ko, src = mhl_list_ko(key, d, fetch(ONLINE[key])), "mhl"
+            except Exception as e:
+                print(f"{TEAMS[key]['title']} — время матча, список МХЛ:", e, file=sys.stderr)
+        if not ko and TEAMS[key].get("tg"):
+            try:
+                ko, src = club_ko(d, tg_posts(fetch(f"https://t.me/s/{TEAMS[key]['tg']}"))), "club"
+            except Exception as e:
+                print(f"{TEAMS[key]['title']} — время матча, канал клуба:", e, file=sys.stderr)
+        old = st.get(k) or {}
+        if ko and (old.get("ko") != ko and KO_RANK[src] >= KO_RANK.get(old.get("src"), 0)):
+            with LOCK:
+                st[k] = {"ko": int(ko), "src": src, "ts": int(now)}
+                save("fko")
+    if (st.get(k) or {}).get("ko"):
+        return st[k]["ko"], st[k]["src"]
+    f = ko_file().get(k) or {}
+    if re.fullmatch(r"\d{1,2}:\d{2}", f.get("msk", "")):
+        return ko_at(d, f["msk"]), "file"
+    return 0, ""
+
+
 def team_next(key, now):
     """Ближайший матч команды по расписанию (для приложения): {"d", "o", "home", "kickoff"} или None. Не чаще раза в 3 часа."""
     if key == "nat":
@@ -3276,9 +3357,13 @@ def team_next(key, now):
         d = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
         hh, mm = L[i + 2].split(":")
         ko = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(hh), int(mm), tzinfo=MSK).timestamp()
+        known = L[i + 2] != "00:00"
+        if not known:  # время не объявлено: ищем в других местах; не нашли — матч дня до его конца ещё «ближайший»
+            f = farm_ko(key, d, now)[0]
+            ko, known = (f, True) if f else (ko + 86400 - 60, False)
         if ko < now - 4 * 3600 or (best and best["_ko"] <= ko):
             continue
-        best = {"d": d, "o": se_name(a if team_is(key, h) else h), "home": team_is(key, h), "kickoff": int(ko) if L[i + 2] != "00:00" else 0,
+        best = {"d": d, "o": se_name(a if team_is(key, h) else h), "home": team_is(key, h), "kickoff": int(ko) if known else 0,
                 "t": TEAMS[key].get("league", ""), "_ko": ko}
     if best:
         best.pop("_ko")
@@ -3330,7 +3415,7 @@ def team_games(key, now):
             x = L[i + 8] if i + 8 < len(L) and L[i + 8] in ("ОТ", "Б") else ""
             res[d] = {"d": d, "o": o, "home": home, "us": hs if home else as_, "them": as_ if home else hs, "x": x}
     for d, g in up.items():
-        g["kickoff"] = times.get(d, 0)
+        g["kickoff"] = times.get(d, 0) or farm_ko(key, d, now)[0]
     day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
     nxt = [up[d] for d in sorted(up) if d >= day and d not in res][:5]
     return nxt, [res[d] for d in sorted(res, reverse=True)[:5]]
