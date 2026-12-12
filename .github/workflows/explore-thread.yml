@@ -3,6 +3,8 @@ on:
   push:
     branches: [claude/project-thread-7lb1fg]
     paths: ['.github/explore/**', '.github/data/season_build.js']
+permissions:
+  contents: write
 jobs:
   x:
     runs-on: ubuntu-latest

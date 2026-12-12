@@ -1,0 +1,49 @@
+name: Календарь сезона
+# Официальные календари регулярного чемпионата КХЛ (khl.ru), ВХЛ (vhlru.ru) и МХЛ (mhl.khl.ru) → .github/server/season.json:
+# сервер знает время всех матчей «Тороса» и «Толпара» заранее, приложение показывает местное время и разницу с Уфой.
+# Переносы матчей сайты лиг показывают сразу — поэтому два раза в день. Время «Салавата» в CAL сверяется с khl.ru.
+on:
+  schedule:
+    - cron: '30 3 * * *'   # 08:30 по Уфе
+    - cron: '30 11 * * *'  # 16:30 по Уфе — перенос в день матча
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: league, cancel-in-progress: false }
+
+jobs:
+  season:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Браузер
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Календари КХЛ, ВХЛ, МХЛ
+        run: |
+          cp index.html /tmp/old.html
+          node .github/data/season_build.js index.html || echo "SEASON_FAIL=1" >> "$GITHUB_ENV"
+          git status --porcelain index.html .github/server/season.json | grep -q . || { echo "без изменений"; echo "SKIP=1" >> "$GITHUB_ENV"; }
+      - name: Защита качества
+        if: env.SKIP != '1'
+        run: python3 .github/data/diff-report.py /tmp/old.html index.html
+      - name: Автопроверка
+        if: env.SKIP != '1'
+        run: node .github/qa/check.js index.html qa-shots
+      - name: Сохранить
+        if: env.SKIP != '1'
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add index.html .github/server/season.json
+          git commit -m "Календарь сезона КХЛ, ВХЛ, МХЛ (khl.ru, vhlru.ru, mhl.khl.ru) на $(TZ=Asia/Yekaterinburg date '+%F %H:%M')"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
+      - name: Календарь не сошёлся
+        if: env.SEASON_FAIL == '1'
+        run: echo "Календарь какой-то лиги не собрался или не прошёл проверку (см. шаг «Календари») — у неё остался прошлый календарь" && exit 1
