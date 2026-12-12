@@ -1,0 +1,13 @@
+name: explore-thread
+on:
+  push:
+    branches: [claude/project-thread-7lb1fg]
+    paths: ['.github/explore/**']
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - run: node .github/explore/x.js
