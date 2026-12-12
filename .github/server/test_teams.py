@@ -18,6 +18,7 @@ from datetime import datetime
 
 os.environ["ZV_DATA"] = tempfile.mkdtemp()
 os.environ["BOT_TOKEN"] = "test"
+os.environ["ZV_SEASON"] = os.path.join(os.environ["ZV_DATA"], "season.json")  # календари лиг — свои в тестах ниже, без настоящего файла
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import api  # noqa: E402
@@ -825,6 +826,72 @@ with open(FK0, encoding="utf8") as f:
 expect("farm_ko.json в репозитории: ключи «команда|ГГГГ-ММ-ДД», время ЧЧ:ММ по Москве, источник",
        all(re.fullmatch(r"(toros|tolpar)\|\d{4}-\d\d-\d\d", k) and re.fullmatch(r"\d{1,2}:\d{2}", v.get("msk", "")) and v.get("src") for k, v in fj.items()), True)
 
+# ---------- календари сезона лиг (season.json): время всех матчей заранее, город, пояс, местное время
+SJ = {"v": 1, "at": {"vhl": "2026-12-12 09:40", "mhl": "2026-12-12 09:40"}, "tz": {"Нефтекамск": 5, "Санкт-Петербург": 3, "Уфа": 5, "Новокузнецк": 7, "Пермь": 5},
+      "vhl": [["2026-12-11", "", "Динамо СПб", "Торос", "Санкт-Петербург", 455], ["2026-12-13", "17:00", "СКА-ВМФ", "Торос", "Санкт-Петербург", 470],
+              ["2026-12-20", "15:00", "Торос", "ЦСК ВВС", "Нефтекамск", 500], ["2026-12-22", "17:00", "Металлург Нк", "Торос", "Новокузнецк", 510],
+              ["2026-12-23", "17:00", "Югра", "Химик", "Ханты-Мансийск", 511], ["bad"], ["2026-12-24", 17, "Торос", "Барс", "Нефтекамск", 520]],
+      "mhl": [["2026-12-13", "11:00", "МХК Молот", "Толпар", "Пермь", 470], ["2026-12-23", "16:30", "Толпар", "Белые Медведи", "Уфа", 480],
+              ["2026-12-25", "", "Толпар", "Динамо-Шинник", "Уфа", 490]],
+      "khl": [["2026-12-15", "17:00", "Салават Юлаев", "Ак Барс", "Уфа", 902349]]}
+with open(os.environ["ZV_SEASON"], "w", encoding="utf8") as f:
+    json.dump(SJ, f, ensure_ascii=False)
+st = api.season_team("toros")
+expect("календарь ВХЛ: матчи «Тороса» по датам — время МСК, дома/в гостях, соперник, город, пояс; битые строки и чужие матчи — мимо",
+       [(d, g["msk"], g["home"], g["o"], g["city"], g["tz"]) for d, g in sorted(st.items())],
+       [("2026-12-11", "", False, "Динамо СПб", "Санкт-Петербург", 3), ("2026-12-13", "17:00", False, "СКА-ВМФ", "Санкт-Петербург", 3),
+        ("2026-12-20", "15:00", True, "ЦСК ВВС", "Нефтекамск", 5), ("2026-12-22", "17:00", False, "Металлург Нк", "Новокузнецк", 7)])
+expect("календарь КХЛ — «Салават», у сборной календаря лиги нет", (list(api.season_team("sal")), api.season_team("nat")), (["2026-12-15"], {}))
+api.load("fko").clear()
+api._ko_try.clear()
+api.fetch = lambda u: (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
+N11 = ufa("2026-12-11", "08:00")
+expect("farm_ko: время из календаря лиги заранее (\"cal\"); в календаре времени нет — ничего",
+       (api.farm_ko("tolpar", "2026-12-23", N11), api.farm_ko("toros", "2026-12-20", N11), api.farm_ko("tolpar", "2026-12-25", N11)),
+       ((msk("2026-12-23", "16:30"), "cal"), (msk("2026-12-20", "15:00"), "cal"), (0, "")))
+with open(fk, "w", encoding="utf8") as f:
+    json.dump({"tolpar|2026-12-23": {"msk": "15:00", "src": "тест"}}, f)
+api.FARM_KO = fk
+expect("farm_ko: запись в farm_ko.json важнее календаря лиги", api.farm_ko("tolpar", "2026-12-23", N11), (msk("2026-12-23", "15:00"), "file"))
+api.FARM_KO = FK0
+SE_T = TAG_P.replace("12.12.2026", "20.12.2026")
+api.fetch = lambda u: SE_T if u == api.SE + api.TEAMS["toros"]["tag"] else (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
+api._t_page.pop(api.SE + api.TEAMS["toros"]["tag"], None)
+up, res = api.team_games("toros", N11)
+g20 = [g for g in up if g["d"] == "2026-12-20"]
+expect("расписание «Тороса»: время, город и пояс — из календаря лиги",
+       [(g["kickoff"], g.get("city"), g.get("tz")) for g in g20], [(msk("2026-12-20", "15:00"), "Нефтекамск", 5)])
+api.fetch = lambda u: "<html></html>" if u == api.SE + api.TEAMS["toros"]["tag"] else (_ for _ in ()).throw(AssertionError("лишняя страница: " + u))
+api._t_page.pop(api.SE + api.TEAMS["toros"]["tag"], None)
+up, res = api.team_games("toros", N11)
+nx = api.team_next("toros", N11)
+expect("«Спорт-Экспресс» пуст — весь календарь сезона впереди и ближайший матч из календаря лиги",
+       ([(g["d"], g["o"], g["home"], g["kickoff"], g.get("tz")) for g in up], (nx["d"], nx["o"], nx["kickoff"], nx.get("city"))),
+       ([("2026-12-11", "Динамо СПб", False, 0, 3), ("2026-12-13", "СКА-ВМФ", False, msk("2026-12-13", "17:00"), 3),
+         ("2026-12-20", "ЦСК ВВС", True, msk("2026-12-20", "15:00"), 5), ("2026-12-22", "Металлург Нк", False, msk("2026-12-22", "17:00"), 7)],
+        ("2026-12-11", "Динамо СПб", 0, "Санкт-Петербург")))
+api._t_page.pop(api.SE + api.TEAMS["toros"]["tag"], None)
+expect("время матча: по Уфе и местное с разницей; в поясе Уфы — только по Уфе",
+       (api.ko_line("17:00", 3, "Санкт-Петербург"), api.ko_line("17:00", 7, "Новокузнецк"), api.ko_line("15:00", 5, "Нефтекамск"), api.ko_line("23:30", None), api.ko_line("23:30", 7)),
+       ("19:00 по Уфе · местное 17:00 (Санкт-Петербург, −2 ч)", "19:00 по Уфе · местное 21:00 (Новокузнецк, +2 ч)", "17:00 по Уфе", "01:30 по Уфе", "01:30 по Уфе · местное 03:30 (+2 ч)"))
+api._t_games["toros"] = ([], [{"d": "2026-12-11", "o": "Динамо СПб", "home": False, "us": 3, "them": 1, "x": "ОТ"}])
+ics = api.ics_team("toros")
+ev = ics.split("BEGIN:VEVENT")[1:]
+expect("календарь .ics «Тороса»: весь сезон из календаря лиги, сыгранный — со счётом (хозяева первыми), время по Москве → UTC, город",
+       (len(ev), [x for x in ev[0].split("\r\n") if x.startswith(("SUMMARY", "DTSTART"))],
+        [x for x in ev[1].split("\r\n") if x.startswith(("SUMMARY", "DTSTART", "LOCATION", "UID"))]),
+       (4, ["SUMMARY:Динамо СПб — Торос 1:3 ОТ", "DTSTART;VALUE=DATE:20261211"],
+        ["UID:2026-12-13-toros@zvenya", "SUMMARY:СКА-ВМФ — Торос", "LOCATION:Санкт-Петербург", "DTSTART:20261213T140000Z"]))
+expect("календарь .ics «Тороса»: в описании — время по Уфе и местное",
+       "19:00 по Уфе · местное 17:00 (Санкт-Петербург\\, −2 ч)" in ics.replace("\r\n ", ""), True)
+api._t_games.pop("toros", None)
+expect("/api/public/status: когда собраны календари и сколько матчей", api.season_info(), {"at": SJ["at"], "khl": 1, "vhl": 7, "mhl": 3})
+os.remove(os.environ["ZV_SEASON"])
+expect("нет season.json — календаря нет, ничего не падает", (api.season_team("toros"), api.farm_ko("toros", "2026-12-20", N11), api.season_info()), ({}, (0, ""), {}))
+api.load("fko").clear()
+api._ko_try.clear()
+api.fetch = real_fetch
+
 # ---------- расписание сборной из настоящего index.html
 import importlib  # noqa: E402
 real = importlib.reload(api)
@@ -848,7 +915,8 @@ expect("календарь .ics: строки не длиннее 75 байт, �
 expect("календарь .ics из настоящего index.html — все матчи CAL", real.ics_text().count("BEGIN:VEVENT") == len(real.calendar()) > 0, True)
 real.APP = "https://zv.test"
 r = real.bot_update({"message": {"chat": {"id": 5, "type": "private"}, "from": {"id": 5, "first_name": "Т"}, "text": "/calendar"}})
-expect("/calendar: ссылка на файл календаря", r["reply_markup"]["inline_keyboard"][0][0]["url"], "https://zv.test/api/public/calendar.ics")
+expect("/calendar: ссылки на файлы календаря «Салавата», «Тороса» и «Толпара»", [b["url"] for row in r["reply_markup"]["inline_keyboard"] for b in row],
+       ["https://zv.test/api/public/calendar.ics", "https://zv.test/api/public/calendar.ics?t=toros", "https://zv.test/api/public/calendar.ics?t=tolpar"])
 cmds = []
 real.tg = lambda m, **kw: (cmds.append(kw.get("commands")) if m == "setMyCommands" else None, {"ok": True})[1]
 real.TOKEN = "t"
