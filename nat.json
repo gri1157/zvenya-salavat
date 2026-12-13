@@ -71,7 +71,7 @@
  ],
  "period": 2,
  "fin": false,
- "intermission": false,
+ "intermission": true,
  "fhr": "905770",
  "events": [
   {
@@ -135,6 +135,6 @@
    "mine": false
   }
  ],
- "ts": 1797170333,
+ "ts": 1797170459,
  "x": ""
 }
