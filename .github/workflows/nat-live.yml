@@ -1,0 +1,42 @@
+name: Резерв трансляции сборной
+# Разовый запуск при установке во время матча. В дальнейшем — вручную при необходимости.
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/nat-live.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency: nat-live
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: nat-live
+          path: scoreboard
+      - name: Обновлять только данные ФХР до финала
+        shell: bash
+        run: |
+          git -C scoreboard config user.name "github-actions[bot]"
+          git -C scoreboard config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          end=$((SECONDS+7200))
+          while (( SECONDS < end )); do
+            if python3 .github/server/nat_snapshot.py scoreboard/nat.json | tee /tmp/nat-status; then
+              if ! git -C scoreboard diff --quiet -- nat.json; then
+                git -C scoreboard commit -m "Сборная России · события ФХР" -- nat.json
+                git -C scoreboard push origin HEAD:nat-live
+              fi
+              if grep -qx DONE /tmp/nat-status; then exit 0; fi
+            else
+              echo "::warning::ФХР недоступна, повтор через минуту"
+            fi
+            sleep 60
+          done

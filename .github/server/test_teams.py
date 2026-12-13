@@ -146,6 +146,8 @@ def vhl_report():
 
 
 def fake_fetch(url):
+    if url == api.FHR:
+        return ""  # Проверка резервной ленты СЭ. ФХР проверяется в test_delivery.py.
     if any(k in url for k in S["down"]):
         raise OSError("недоступен")
     if url.startswith("https://t.me/s/"):

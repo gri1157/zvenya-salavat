@@ -1241,7 +1241,7 @@ def bot_status(now=None):
     if game and 600 <= now - game["kickoff"] <= 4 * 3600:
         n = dict(NATL)
         ready = n.get("d") == day and (n.get("fin") or (n.get("period") and now - n.get("ts", 0) < 300))
-        chk("Сборная России: трансляция", ready, "нет периода или данные старше 5 минут")
+        chk("Сборная России: трансляция", ready, "" if ready else "нет периода или данные старше 5 минут")
     out["checks"] = checks
     out["ok"] = all(c["ok"] for c in checks)
     try:  # объявления из news.json: какие запланированы и ушли ли
@@ -3049,6 +3049,137 @@ def push_team(key, text, silent=False, kind=None, **extra):
     return push(text, silent=silent, groups=key == "nat", team=key, kind=kind, **extra)  # в чаты болельщиков — только сборная
 
 
+FHR = "https://online.fhr.ru/ru/"
+
+
+def fhr_parse(page, day, opponent, gid):
+    """ФХР: сверяем обе команды и дату, читаем игровые часы, а не время на арене."""
+    if online_day(page)[0] != day:
+        return None
+    clubs = [_otext(x).upper() for x in re.findall(r'<h3 class="e-club_name">(.*?)</h3>', page, re.S)]
+    if len(clubs) != 2 or opponent.upper() not in clubs:
+        return None
+    home = clubs[1] == opponent.upper()
+    if clubs[0 if home else 1] not in ("РОССИЯ", "РОССИЯ 25"):
+        return None
+    score = re.search(r'class="b-total_score".*?<h3>(.*?)</h3>', page, re.S)
+    state = re.search(r'class="b-period_score">(.*?)</dd>', page, re.S)
+    if not score or not state:
+        return None
+    pair = re.fullmatch(r"(\d+)\s*[–—:-]\s*(\d+)", _otext(score[1]))
+    if not pair:
+        return None
+    h, a = map(int, pair.groups())
+    status = _otext(state[1]).lower().replace("ё", "е")
+    part = re.search(r"([123])(?:-й)?\s*(период|перерыв)", status)
+    if "завершен" in status or "окончен" in status:
+        period, code = 3, "finished"
+    elif "овертайм" in status:
+        period, code = 4, "overtime"
+    elif "буллит" in status:
+        period, code = 5, "bullet_series"
+    elif part:
+        period = int(part[1])
+        code = ("break_first", "break_second", "break_third")[period-1] if part[2] == "перерыв" else ("1st-period", "2st-period", "3st-period")[period-1]
+    elif "перерыв" in status:
+        ends = re.findall(r"Окончание ([123]) периода", page)
+        if not ends:
+            return None
+        period = max(map(int, ends))
+        code = ("break_first", "break_second", "break_third")[period-1]
+    else:
+        return None
+
+    goals, pens, events = {}, {}, []
+    player = r"\d{1,3}\.\s*([А-ЯЁA-Zа-яёa-z-]+\s+[А-ЯЁA-Zа-яёa-z-]+)"
+    for item in _O_EVENT.split(page)[1:]:
+        block = item.split(">", 1)[-1].split("</li>", 1)[0]
+        if "e-event_time" not in block or "glyphicon-time" in block:
+            continue
+        text = _otext(block).replace("счёта", "счета")
+        clock = re.match(r"(\d{1,3}):([0-5]\d)\s+(.+)", text)
+        if not clock:
+            continue
+        t = int(clock[1]) * 60 + int(clock[2])
+        body = clock[3]
+        if "Изменение счета:" in body:
+            sc = re.match(r"(\d+)\s*[–—:-]\s*(\d+)", body)
+            side, _, names = body.split("Изменение счета:", 1)[1].strip().partition(".")
+            if not sc or side.upper() not in clubs:
+                continue
+            x, y = map(int, sc.groups())
+            scorer, _, passes = names.partition("ассистенты:")
+            who = re.search(player, scorer)
+            strength = next((k for k in ("БОЛ", "МЕН", "РАВ") if k in body[:25]), "")
+            goals[x, y] = dict(t=t, p=min(5, max(1, (t-1)//1200+1)), home=side.upper() == clubs[0],
+                               h=x, a=y, who=online_name(who[1]) if who else "",
+                               ast=[online_name(n) for n in re.findall(player, passes)[:2]],
+                               strength=strength, empty="пустые ворота" in body.lower())
+        elif body.startswith("Удаление."):
+            side, _, detail = body[len("Удаление."):].strip().partition(".")
+            if side.upper() not in clubs:
+                continue
+            name = re.search(player, detail)
+            who = online_name(name[1]) if name else ""
+            mins = re.search(r"(\d+)\s*мин\.?\s*([^.]*)", detail)
+            duration, why = (int(mins[1]), mins[2].strip().lower()) if mins else (0, "")
+            bench = "командный штраф" in detail.lower()
+            pens[t, side, who, duration, why] = dict(t=t, home=side.upper() == clubs[0], who="" if bench else who,
+                                                     min=duration, why=why, served=who if bench else "")
+        else:
+            for marker, kind in (("в полном составе", "full"), ("Проброс", "icing"), ("вне игры", "offside"),
+                                 ("Замена вратаря на экстра", "pull"), ("Вратарь в воротах", "return"),
+                                 ("Тайм-аут", "timeout"), ("Видеопросмотр", "review")):
+                if marker in body:
+                    side = next((c for c in clubs if c in body.upper()), None)
+                    events.append(dict(t=t, kind=kind, mine=(side == clubs[0]) == home if side else None))
+                    break
+
+    ordered = sorted(goals.values(), key=lambda g: g["h"] + g["a"])
+    # Не принимаем чужие/неполные фрагменты или отменённые шайбы за действующую цепочку счёта.
+    x = y = 0
+    for goal in ordered:
+        x += int(goal["home"])
+        y += int(not goal["home"])
+        if (x, y) != (goal["h"], goal["a"]):
+            return None
+    if (x, y) != (h, a):
+        return None
+    if code == "finished" and ordered:
+        period = max(period, ordered[-1]["p"])
+    return dict(code=code, period=period, h=h, a=a, goals=ordered, pens=sorted(pens.values(), key=lambda p: p["t"]),
+                x="ОТ" if period == 4 else "Б" if period == 5 else "", ko=None, events=events[:60],
+                fhr=gid, home=home)
+
+
+def fhr_feed(day, opponent, now):
+    """Номер матча из списка ФХР. Учитываем только подтверждённую пару команд."""
+    key = f"nat|{day}|fhr"
+    ids = load("tids")
+    gid = ids.get(key)
+    try:
+        if gid:
+            return fhr_parse(page_cached(FHR + gid + ".html", 15), day, opponent, gid)
+        if now - _t_try.get(key, 0) < 90:
+            return None
+        _t_try[key] = now
+        listing = fetch(FHR)
+        for card in listing.split('class="b-feed_matches_item')[1:]:
+            m = re.search(r'href="(?:/ru/)?(\d{5,})\.html"', card)
+            if not m or "РОССИЯ" not in card.upper() or opponent.upper() not in card.upper():
+                continue
+            gid = m[1]
+            feed = fhr_parse(page_cached(FHR + gid + ".html", 15), day, opponent, gid)
+            if feed:
+                with LOCK:
+                    ids[key] = gid
+                    save("tids")
+                return feed
+    except Exception as e:
+        print("Лента ФХР:", e, file=sys.stderr)
+    return None
+
+
 def nat_scoreboard(page, mid):
     """Дневное табло СЭ. У карточки даже в перерыве бывает CSS-класс not-started."""
     row = re.search(r'<a\b[^>]*href=["\'][^"\']*/matchcenter/' + re.escape(str(mid)) + r'/?["\'][^>]*>(.*?)</a>', page, re.S)
@@ -3110,14 +3241,19 @@ def team_tick(key, now):
     hour = datetime.fromtimestamp(now, UFA).hour
     if key != "nat" and hour < 8:
         return team_pinned(key, now)
-    rec = None
-    try:
-        rec = team_match(key, d, now)
-    except Exception as e:
-        print(f"{T['title']} — поиск матча:", e, file=sys.stderr)
-    ko = (nat or {}).get("kickoff") or (rec or {}).get("kickoff")
-    if key == "nat" and not (ko - 3600 <= now <= ko + 5 * 3600):
+    if nat and not nat["kickoff"] - 3600 <= now <= nat["kickoff"] + 5 * 3600:
         return team_pinned(key, now)
+    # Не зависим от того, успел ли СЭ открыть карточку матча.
+    official = fhr_feed(d, nat["o"], now) if nat and now >= nat["kickoff"] else None
+    rec = None
+    if official:
+        rec = {"home": official["home"], "o": nat["o"], "kickoff": nat["kickoff"]}
+    else:
+        try:
+            rec = team_match(key, d, now)
+        except Exception as e:
+            print(f"{T['title']} — поиск матча:", e, file=sys.stderr)
+    ko = (nat or {}).get("kickoff") or (rec or {}).get("kickoff")
     if key != "nat" and (not rec or (ko and not (ko - 3600 <= now <= ko + 5 * 3600))):
         return team_pinned(key, now)
     sent = load("sent")
@@ -3137,14 +3273,20 @@ def team_tick(key, now):
             push(text, groups=False, team=key, kind="start", reply_markup=kb("Смотреть трансляцию", "#games"))
             gk = kb_url("🏒 Смотреть трансляцию", "games")  # в группах кнопка-приложение запрещена — ссылка на бота
             group_push(text, **({"reply_markup": gk} if gk else {}))
-    se = None
-    if rec:
+    se = official
+    if rec and not official:
         try:
             se = se_feed(fetch(f"{SE}/hockey/L/matchcenter/{rec['id']}/"), rec["id"])
         except Exception as e:
             print(f"{T['title']} онлайн:", e, file=sys.stderr)
     if key == "nat" and rec and now >= ko:
-        se = nat_source(d, rec, se)
+        if not official:
+            se = nat_source(d, rec, se)
+        # Не откатываемся на предыдущий период или на кэш до финала.
+        prev = NATL if NATL.get("d") == d else {}
+        if se and se["code"] != "finished" and (prev.get("fin") or prev.get("period", 0) > se["period"]
+                or (prev.get("intermission") and prev["period"] == se["period"] and se["code"] not in SE_BREAK_P)):
+            se = None
         # После сбоя не рассылаем запоздалый старт и старые голы.
         late = late or (not st["kick"] and now - ko > 900)
     if se and se["ko"] and not ko:
@@ -3198,7 +3340,8 @@ def team_tick(key, now):
             push_team(key, f"🏁 {T['title']}: {res}!\n{team_line(key, rec, h, a)}"
                       + (f"\n💚 Голы игроков «Салавата»: {', '.join(sy)}" if sy else "")
                       + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""), kind="final")
-    team_set(key, d, rec, nat, now, {"score_only": bool(se.get("score_only")), "intermission": se["code"] in SE_BREAK_P,
+    team_set(key, d, rec, nat, now, {"fhr": se.get("fhr"), "events": se.get("events", []),
+                                     "score_only": bool(se.get("score_only")), "intermission": se["code"] in SE_BREAK_P,
                                      "us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed[-40:], "pens": pens[-40:],
                                      "fin": se["code"] == "finished" or bool(ko and now > ko + 4 * 3600)}, ko)
     with LOCK:
@@ -3208,13 +3351,14 @@ def team_tick(key, now):
 
 
 def nat_events(key, rec, se, st, now, late):
-    """Сборная: голы с авторами и удаления — со страницы «Спорт-Экспресса» (у матчей сборной он пишет авторов). Шлёт новые голы."""
+    """Сборная: ФХР или СЭ. В ленту все эпизоды, в рассылку только новые голы."""
     T, ours = TEAMS[key], our_surnames()
     feed = []
     for g in se["goals"]:
         mine = g["home"] == rec["home"]
         us, them = (g["h"], g["a"]) if rec["home"] else (g["a"], g["h"])
         feed.append({"t": g["t"], "p": g["p"], "min": 0, "who": g["who"], "a": g["ast"], "mine": mine, "ru": mine, "us": us, "them": them,
+                     "strength": g.get("strength", ""), "empty": g.get("empty", False),
                      "sy": bool(mine and g["who"] and is_ours(g["who"], ours))})
     for g, f in zip(se["goals"], feed):
         gk = f"{g['h']}:{g['a']}"
@@ -3229,8 +3373,9 @@ def nat_events(key, rec, se, st, now, late):
         when = goal_time(f["t"]) if f["t"] else (PERIOD_NAME.get(f["p"]) or "")
         push_team(key, f"{head}\n{team_line(key, rec, g['h'], g['a'])}" + (f"\n🏒 {who}{mark}" if who else "") + (f"\n⏱ {when}" if when else ""),
                   silent=not f["mine"], kind="goal")
-    pens = [{"t": p["t"], "who": p["who"], "why": p["why"], "mine": None if p["home"] is None else p["home"] == rec["home"],
-             "sy": bool(p["who"] and is_ours(p["who"], ours))} for p in se["pens"]]
+    pens = [{"t": p["t"], "who": p["who"], "why": p["why"], "min": p.get("min", 0), "served": p.get("served", ""),
+             "mine": None if p["home"] is None else p["home"] == rec["home"],
+             "sy": bool(p["home"] == rec["home"] and p["who"] and is_ours(p["who"], ours))} for p in se["pens"]]
     us, them = (se["h"], se["a"]) if rec["home"] else (se["a"], se["h"])
     return feed, pens, us, them
 
@@ -3357,8 +3502,16 @@ def team_set(key, d, rec, nat, now, live, ko, wait=False):
              kickoff=int(ko or 0), ts=int(now), us=0, them=0, period=0, x="", goals=[], pens=[], fin=False)
     if live:
         t.update(live)
+        if key == "nat" and prev.get("d") == d and prev.get("fhr") and not t.get("fhr"):
+            # Резервное табло может знать новый счёт, но не содержит фамилий.
+            if t["us"] >= prev["us"] and t["them"] >= prev["them"]:
+                if t.get("score_only"):
+                    t["goals"] = prev["goals"]
+                if not t["pens"]:
+                    t["pens"] = prev["pens"]
+                t.update(events=prev.get("events", []), fhr=prev["fhr"])
     elif prev.get("d") == d and prev.get("period"):  # источник пропал посреди матча: показываем последнее, что видели
-        t.update({k: prev[k] for k in ("us", "them", "period", "x", "goals", "pens", "fin", "ts", "score_only", "intermission") if k in prev})
+        t.update({k: prev[k] for k in ("us", "them", "period", "x", "goals", "pens", "fin", "ts", "score_only", "intermission", "events", "fhr") if k in prev})
         wait = True
     if wait:
         t["wait"] = True

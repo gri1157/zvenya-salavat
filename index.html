@@ -351,6 +351,11 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .nat-free{margin:10px 0 0;padding:10px 12px;border-radius:14px;border:1px dashed var(--nat);background:var(--nat-soft);font-size:13px;line-height:1.45;color:var(--ink)}
 .nat-sy{margin:10px 0 0;padding:10px 12px;border-radius:14px;background:var(--sy-soft);font-size:13px;color:var(--ink)}
 .nat-sy b{color:var(--accent)}
+.natfeed .lf-body .lf-player{font-size:15px;font-weight:650;color:var(--ink);margin:2px 0}
+.natfeed .lf-ev.detail{padding:6px 0;font-size:13px;color:var(--muted)}
+.natfeed .lf-ev.detail b{font-weight:500}
+.natfeed .lf-body{min-width:0;overflow-wrap:anywhere}
+.natfeed .lf-note a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .lf-ev .sy{color:var(--accent);font-weight:800}
 .natbar .lv-more{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:var(--nat);text-decoration:none}
 @media (prefers-reduced-motion:reduce){.nat-top .lv-dot{animation:none}}
@@ -1350,7 +1355,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.174";
+const APP_VERSION="1.115.175";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3876,17 +3881,27 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
   gl.forEach((g,i)=>{const so=g.t>=3900,sc=`${g.us}:${g.them}`,m=tmMine(g),at=g.t>0?g.t:Math.max(last+.01,(g.min||0)*60-30);last=at;
     const head=m?(nat?(en?"Russia goal":"Гол России"):(en?TMN[k][1]+" goal":"Гол "+TMGEN[k])):m===false?(en?"Goal — ":"Гол — ")+lvName(n.o):(en?"Goal":"Гол");
     const a=(g.a||[]).map(lvName).join(", ");
-    ev.push({t:so?3901+i*.01:at,clk:g.t>0&&!so,mn:g.t>0?0:g.min||0,ic:so?"🎯":"🏒",b:so?head:`${head} ${sc}`,s:g.who?lvName(g.who)+(a?` (${a})`:""):"",sy:g.sy,ours:m})});
+    const strength=({БОЛ:en?"Power play":"В большинстве",МЕН:en?"Shorthanded":"В меньшинстве",РАВ:en?"Even strength":"В равных составах"})[g.strength];
+    const how=[strength,g.empty?(en?"Empty net":"В пустые ворота"):""].filter(Boolean).join(" · ");
+    ev.push({t:so?3901+i*.01:at,clk:g.t>0&&!so,mn:g.t>0?0:g.min||0,ic:so?"🎯":"🏒",b:so?head:`${head} ${sc}`,
+      player:g.who?lvName(g.who):"",s:a?(en?"Assists: ":"Передачи: ")+a:"",how,sy:g.sy,ours:m})});
   for(const p of l.pens||[]){const tm=p.mine?(nat?(en?"Russia":"Россия"):TMN[k][en?1:0]):p.mine===false?lvName(n.o):"";
     const who=p.who?lvName(p.who):p.served?(en?`Bench minor (served by ${lvName(p.served)})`:`Командный штраф (отбывал ${p.served})`):"";
-    ev.push({t:p.t>0?p.t:last+.005,clk:p.t>0,ic:"⛔",b:(en?"Penalty":"Удаление")+(tm?" · "+tm:""),s:who+(p.why&&!en?" — "+p.why:"")+(p.min?`, ${p.min} ${en?"min":"мин"}`:""),sy:p.sy})}
+    const reason=en?({"подножка":"Tripping","задержка соперника клюшкой":"Hooking","задержка соперника":"Holding","грубость":"Roughing","игра высоко поднятой клюшкой":"High-sticking","толчок клюшкой":"Cross-checking","дисциплинарный штраф":"Misconduct","блокировка":"Interference","удар клюшкой":"Slashing","задержка игры":"Delay of game"})[p.why]||p.why:p.why;
+    ev.push({t:p.t>0?p.t:last+.005,clk:p.t>0,ic:"⛔",b:(en?"Penalty":"Удаление")+(tm?" · "+tm:""),player:who,
+      s:[p.min?`${p.min} ${en?"min":"мин"}`:"",reason].filter(Boolean).join(" · "),sy:p.sy})}
+  const labels={offside:["Вне игры","Offside"],icing:["Проброс","Icing"],full:["В полном составе","Full strength"],pull:["Вратарь заменён полевым игроком","Goalie pulled"],return:["Вратарь вернулся в ворота","Goalie back"],timeout:["Тайм-аут","Timeout"],review:["Видеопросмотр","Video review"]};
+  for(const e of l.events||[]){
+    if(!Array.isArray(labels[e.kind]))continue;
+    const team=e.mine==null?"":e.mine?TMUS[k][en?1:0]:lvName(n.o);
+    ev.push({t:e.t,clk:true,detail:true,ic:"•",b:[labels[e.kind][en?1:0],team].filter(Boolean).join(" · ")})}
   if(timed)for(let p=1;p<=Math.min(l.period||0,5);p++)ev.push({t:p===5?3899.5:(p-1)*1200-.5,per:1,ic:"▶️",b:p===5?(en?"Shootout":"Серия буллитов"):p===4?(en?"Overtime":"Овертайм"):p===1?(en?"Game on":"Матч начался"):(en?"Period "+p:p+"-й период")});
   ev.sort((a,b)=>b.t-a.t);
-  const rows=ev.map(e=>`<li class="lf-ev${e.per?" per":""}"><span class="lf-t">${e.clk?lvClock(Math.max(0,Math.round(e.t))):e.mn?e.mn+"’":""}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span${e.sy?' class="sy"':""}>${esc(e.s)}${e.sy?(en?" (Salavat)":" (СЮ)"):""}</span>`:""}</div></li>`).join("");
+  const rows=ev.map(e=>`<li class="lf-ev${e.per?" per":e.detail?" detail":e.ours?" ours":""}"><span class="lf-t">${e.clk?lvClock(Math.max(0,Math.round(e.t))):e.mn?e.mn+"’":""}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.player?`<span class="lf-player${e.sy?" sy":""}">${esc(e.player)}${e.sy?(en?" (Salavat)":" (СЮ)"):""}</span>`:""}${e.s?`<span>${esc(e.s)}</span>`:""}${e.how?`<span>${esc(e.how)}</span>`:""}</div></li>`).join("");
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${esc(natPer(l,k))}</b></div></li>`:"";
   const per=[1,2,3].map(p=>{const gs=gl.filter(g=>g.t>(p-1)*1200&&g.t<=p*1200);return [gs.filter(g=>tmMine(g)).length,gs.filter(g=>tmMine(g)===false).length]});
   const ot=gl.filter(g=>g.t>3600&&g.t<3900),ab=(en?TMUS[k][1].slice(0,3).toUpperCase():TMUS[k][0].slice(0,3));
-  const ptab=l.period>0&&timed&&!l.score_only?`<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th>${ot.length?`<th scope="col">${en?"OT":"ОТ"}</th>`:""}<th scope="col">${en?"Total":"Итог"}</th></tr></thead><tbody>`
+  const ptab=l.period>0&&timed&&!l.score_only&&gl.length===tmUs(l)+l.them?`<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th>${ot.length?`<th scope="col">${en?"OT":"ОТ"}</th>`:""}<th scope="col">${en?"Total":"Итог"}</th></tr></thead><tbody>`
     +`<tr><td>${esc(ab)}</td>${per.map(x=>`<td>${x[0]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>tmMine(g)).length}</td>`:""}<td>${tmUs(l)}</td></tr>`
     +`<tr><td>${esc(en?lvName(n.o).slice(0,3).toUpperCase():n.o.slice(0,3))}</td>${per.map(x=>`<td>${x[1]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>tmMine(g)===false).length}</td>`:""}<td>${+l.them||0}</td></tr></tbody></table></div>`:"";
   const sy=nat?natSy(l):[],src=nat?"":tmSrc(k,l);
@@ -3894,8 +3909,10 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
   return natHead(n)+natScore(n,l)+`<p class="nat-sub">${natWhen(n)}</p>`+ptab
     +(sy.length?`<p class="nat-sy">${en?"Salavat players scored":"Голы игроков «Салавата»"}: <b>${esc(sy.map(lvName).join(", "))}</b></p>`:"")
     +(l.wait?`<p class="lf-note">${en?"Updates delayed. Last known score shown.":"Обновление задерживается. Показан последний известный счёт."}</p>`:"")
-    +(l.score_only?`<p class="lf-note">${en?"Scoreboard only. Event details unavailable.":"Счёт с табло. Подробности событий пока недоступны."}</p>`:ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
+    +(l.score_only?`<p class="lf-note">${en?"Waiting for event details.":"Ждём уточнения событий по протоколу."}</p>`:"")
+    +(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
     +(src?`<p class="lf-note">${src}</p>`:"")
+    +(nat&&/^\d{5,}$/.test(l.fhr)?`<p class="lf-note"><a href="https://online.fhr.ru/ru/${l.fhr}.html" target="_blank" rel="noopener noreferrer">${en?"Official FHR play-by-play":"Протокол ФХР"}</a>${l.detailTs?" · "+(en?"Events as of ":"События на ")+natTime(l.detailTs)+(en?" Ufa time":" по Уфе"):""}</p>`:"")
     +`<p class="nat-free">${NATFREE(k)}</p>`
     +`<p class="lf-note">${l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
 /* матч команды для показа: сборная — в окне вокруг матча (wide — ещё и ближайший по расписанию), фарм — трансляция или ближайший */
@@ -4001,9 +4018,40 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-team]");if
   ZTEAM=b.dataset.team;try{localStorage.setItem("zv-team",ZTEAM)}catch(x){}setTimeout(renderNat,0)});
 addEventListener("hashchange",()=>setTimeout(renderNat,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset],[data-lang]"))setTimeout(renderNat,0)});
+/* Во время игры бот обновляется только после сирены. Для старого API запрашиваем
+   резерв ФХР без данных Telegram, с проверкой даты, соперника и времени начала. */
+let natCopy=null,natPending=false,natRetry=0;
+function mergeNatCopy(l){
+  const c=natCopy;
+  if(!c||!l||!l.on||l.fhr||l.d!==c.d||l.o!==c.o||l.kickoff!==c.kickoff||!l.score_only)return;
+  const ahead=c.us>=l.us&&c.them>=l.them&&c.period>=l.period&&(!l.fin||c.fin);
+  if(!ahead&&(c.us>l.us||c.them>l.them))return;
+  if(ahead){
+    if(c.period>l.period||c.ts>=l.ts||c.fin)Object.assign(l,{period:c.period,intermission:c.intermission,fin:c.fin,x:c.x});
+    Object.assign(l,{us:c.us,ru:c.us,them:c.them,ts:Math.max(c.ts,l.ts),wait:l.wait&&c.ts<l.ts,score_only:false})
+  }
+  Object.assign(l,{goals:c.goals,pens:c.pens,events:c.events,fhr:c.fhr,detailTs:c.ts})
+}
+function natBackup(l){
+  if(!l.on||!l.score_only||l.fhr)return;
+  if(natPending||Date.now()<natRetry||natCopy?.fin&&natCopy.d===l.d){mergeNatCopy(l);return}
+  natPending=true;natRetry=Date.now()+55000;
+  const raw={...l},ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),8000);
+  mergeNatCopy(l);
+  fetch("https://raw.githubusercontent.com/gri1157/zvenya-salavat/nat-live/nat.json?v="+Math.floor(Date.now()/60000),
+    {credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",signal:ctrl.signal})
+    .then(r=>r.ok?r.json():null).then(c=>{
+      if(!c||c.d!==l.d||c.o!==l.o||c.kickoff!==l.kickoff||!/^\d{5,}$/.test(c.fhr)||!Array.isArray(c.goals)||!Array.isArray(c.pens)||!Array.isArray(c.events)
+        ||![c.ts,c.period,c.us,c.them].every(Number.isInteger)||c.goals.length!==c.us+c.them||c.period<1||c.period>5
+        ||c.goals.some(g=>!g||!Array.isArray(g.a)||!Number.isInteger(g.t))||[...c.pens,...c.events].some(e=>!e||!Number.isInteger(e.t))
+        ||natCopy?.d===c.d&&natCopy.ts>=c.ts)return;
+      natCopy=c;
+      if(NATL===l){mergeNatCopy(raw);NATL=TMS.nat=raw;renderNat()}
+    }).catch(()=>{}).finally(()=>{clearTimeout(timeout);natPending=false})
+}
 function natTick(){clearTimeout(NAT_T);
   if(document.hidden||!location.protocol.startsWith("http")){renderNat();NAT_T=setTimeout(natTick,600000);return}
-  let ok=false;fetch("/api/public/teams",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&j.nat){TMS=j;NATL=j.nat;ok=true;if(tmFromSal(j)){try{trRestore();render();trAll()}catch(e){}}}}).catch(()=>{})
+  let ok=false;fetch("/api/public/teams",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&j.nat){TMS=j;NATL=j.nat;ok=true;natBackup(NATL);if(tmFromSal(j)){try{trRestore();render();trAll()}catch(e){}}}}).catch(()=>{})
    .finally(()=>{renderNat();const t=Date.now()/1000,live=["nat","toros","tolpar"].some(k=>{const l=tmL(k);return l&&!l.fin&&t>(l.kickoff||0)-600});
      NAT_T=setTimeout(natTick,!ok?30000:live?20000:120000)})}
 setTimeout(natTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)natTick()});

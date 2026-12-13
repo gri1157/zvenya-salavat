@@ -75,5 +75,51 @@ class Scoreboard(unittest.TestCase):
                 send.assert_called_once()
 
 
+class Federation(unittest.TestCase):
+    day = "2026-12-13"
+    ko = 1797165000
+    page = """<title>Хоккей. Игра номер 3 13 дек 2026: РОССИЯ 25-КАЗАХСТАН (онлайн трансляция)</title>
+    <h3 class="e-club_name">РОССИЯ 25</h3>
+    <dt class="b-total_score"><h3>1&nbsp;&ndash;&nbsp;0</h3></dt>
+    <dd class="b-period_score">2-й период</dd><h3 class="e-club_name">КАЗАХСТАН</h3>
+    <li class="b-text_translation_item"><span class="e-event_time">27:11</span> Команда РОССИЯ 25 играет в полном составе</li>
+    <li class="b-text_translation_item"><span class="e-event_time">25:11</span>
+      Удаление. РОССИЯ 25. <b>7. Джиошвили Максим</b> 2 мин. Подножка</li>
+    <li class="b-text_translation_item b-big_round_inside"><span class="e-event_time">11:45</span>
+      <h3><b>1</b>—0</h3><span>БОЛ</span><p>Изменение счета: РОССИЯ 25. <b>70. Сурин Егор</b>
+      ассистенты: 44. Шарипзянов Дамир, 97. Гусев Никита</p><p>В большинстве.</p></li>
+    <li class="b-text_translation_item"><span class="e-event_time">09:46</span>
+      Удаление. КАЗАХСТАН. <b>29. Алибек Абзал</b> 2 мин. Задержка соперника клюшкой</li>"""
+
+    def test_details(self):
+        league = '<div class="b-feed_matches_item m-now"><img alt="РОССИЯ 25"><img alt="КАЗАХСТАН"><a href="905770.html">'
+        with patch.object(api, "fetch", side_effect=[league, self.page]), patch.object(api, "push_team") as send, \
+                patch.object(api, "nat_calendar", return_value={self.day: dict(o="Казахстан", kickoff=self.ko)}), \
+                patch.object(api, "team_match", side_effect=AssertionError("не нужен СЭ")), \
+                patch.dict(api._cache, {"tids": {}, "sent": {}}), patch.dict(api.NATL, {}, clear=True), \
+                patch.dict(api._t_try, {}, clear=True), patch.dict(api._t_page, {}, clear=True):
+            api.team_tick("nat", self.ko + 3300)
+            n = api.NATL
+            g = n["goals"][0]
+            self.assertEqual((g["t"], g["who"], g["a"], g["strength"]),
+                             (705, "Егор Сурин", ["Дамир Шарипзянов", "Никита Гусев"], "БОЛ"))
+            self.assertEqual([(p["who"], p["mine"], p["min"], p["why"]) for p in n["pens"]],
+                             [("Абзал Алибек", False, 2, "задержка соперника клюшкой"),
+                              ("Максим Джиошвили", True, 2, "подножка")])
+            self.assertEqual(n["events"], [dict(t=1631, kind="full", mine=True)])
+            self.assertEqual(n["fhr"], "905770")
+            send.assert_not_called()
+
+    def test_match_and_score(self):
+        for day, opponent, page in [("2026-12-12", "Казахстан", self.page), (self.day, "Беларусь", self.page),
+                                    (self.day, "Казахстан", self.page.replace("1&nbsp;", "2&nbsp;"))]:
+            self.assertIsNone(api.fhr_parse(page, day, opponent, "905770"))
+
+    def test_double_penalty(self):
+        extra = self.page[self.page.rindex("<li"):].replace("2 мин. Задержка соперника клюшкой", "10 мин. Дисциплинарный штраф")
+        parsed = api.fhr_parse(self.page + extra, self.day, "Казахстан", "905770")
+        self.assertEqual([p["min"] for p in parsed["pens"]], [2, 10, 2])
+
+
 if __name__ == "__main__":
     unittest.main()
