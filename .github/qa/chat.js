@@ -1,0 +1,126 @@
+// node .github/qa/chat.js [каталог демонстрации] — проверки на локальных данных без Telegram и сети.
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const out = process.argv[2];
+const html = fs.readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8');
+
+function simulate() {
+  const now = Math.floor(Date.now()/1000), day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Yekaterinburg'});
+  const tabs = {}, rooms = {}, games = {nat:{on:false,next:null,sched:[],res:[]}};
+  for (const [k, o, scorer, cheer, n] of [
+    ['sal','Нефтехимик','Александр Жаровский','Вперёд, Салават!',32],
+    ['toros','СКА-ВМФ','Павел Волокитин','Болеем за Торос!',14],
+    ['tolpar','МХК Молот','Ярослав Ахметов','Молодцы, Толпар!',8]
+  ]) {
+    const room = (k==='sal'?'':k+'-')+day, kickoff = now-1170;
+    const g = games[k] = {on:true,d:day,key:k,o,home:true,kickoff,ts:now,period:1,us:1,them:0,fin:false,x:'',
+      goals:[{t:530,p:1,us:1,them:0,at:now-350,who:scorer,a:[],mine:true}],pens:[],events:[],sched:[],res:[]};
+    tabs[k]={room,d:day,o,home:true,kickoff,open:true,fin:false,live:true,us:1,them:0,total:1,now:n};
+    rooms[room]={...tabs[k],d:room,k,from:kickoff-3600,to:kickoff+86400,lv:k==='sal'?null:g,
+      msgs:[{id:1,t:now-20,nm:'Болельщик',tx:cheer,a:'local',rx:{},myrx:[]}],last:1,ev:{},evmy:{},tabs,def:'sal'};
+  }
+  window.demoGames = games;
+  window.fetch = async (input,opts={}) => {
+    const {pathname,searchParams:q} = new URL(input,'https://chats.test');
+    const json = x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
+    if(pathname==='/api/public/chats')return json({tabs,def:'sal'});
+    if(pathname==='/api/public/live')return json(games.sal);
+    if(pathname==='/api/public/teams')return json(games);
+    if(pathname==='/api/public/chat'){
+      const id=q.get('d')||tabs[q.get('t')]?.room||day;
+      if(window.waitRoom===id)await new Promise(resolve=>window.releaseRoom=resolve);
+      return json(rooms[id]||{d:null});
+    }
+    if(pathname==='/api/chat/send'){
+      const b=JSON.parse(opts.body), room=rooms[b.d];
+      const msg={id:++room.last,tx:b.tx,t:Math.floor(Date.now()/1000),me:true,nm:'Вы',a:'me',rx:{},myrx:[]};
+      room.msgs.push(msg);
+      if(window.waitSend)await new Promise(resolve=>window.releaseSend=resolve);
+      return json({msg,ok:true});
+    }
+    return json({});
+  };
+}
+const prefix='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>';
+const demo=prefix+'<script>('+simulate.toString()+')();if(!location.hash)location.hash="games";<\/script>'+
+  html.replace(/<link[^>]*fonts.googleapis.com[^>]*>/g,'')+
+  '<script>TG={initData:"DEMO"};LIVE=demoGames.sal;TMS=demoGames;NATL=TMS.nat;renderNat();renderLive();'+
+  'document.querySelector("#v-games .teampick").insertAdjacentHTML("beforebegin",\'<p class="note" style="display:block!important;text-align:center" data-notr>Демо · Три матча одновременно · Сообщения остаются здесь</p>\');<\/script></body></html>';
+
+(async () => {
+  if(out){
+    fs.mkdirSync(out,{recursive:true});
+    fs.writeFileSync(path.join(out,'Чаты.html'),demo);
+  }
+  const browser=await chromium.launch();
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844},timezoneId:'Asia/Yekaterinburg'});
+    const errors=[];
+    page.on('pageerror',err=>errors.push(err.message));
+    page.setDefaultTimeout(5000);
+    await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({body:demo,contentType:'text/html; charset=utf-8'}):r.abort());
+    await page.goto('https://chats.test/#games');
+    const card=page.locator('#zcList a'), back=page.locator('[data-zc="close"]');
+    const pick=async k=>{
+      await page.locator('#v-games [data-team='+k+']').click();
+      await page.locator('#v-games [data-team='+k+'][aria-pressed=true]').waitFor();
+      if(k==='nat'){await card.waitFor({state:'hidden'});return}
+      await card.waitFor();
+      assert.equal(await card.count(),1);
+      const href=await card.getAttribute('href');
+      assert.match(href,new RegExp('^#chat-'+(k==='sal'?'':k+'-')+'[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+      assert((await card.innerText()).includes(({sal:'Салават',toros:'Торос',tolpar:'Толпар'})[k]));
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      return href;
+    };
+    const close=async()=>{await back.click();await page.locator('#zvChat').waitFor({state:'hidden'})};
+    const open=async k=>{
+      await card.click();await page.waitForFunction(k=>ZC.data?.k===k,k);
+      assert(!(await page.locator('#zcSw').isVisible()));
+      assert((await page.locator('#zcFeed').innerText()).includes(({sal:'Вперёд, Салават!',toros:'Болеем за Торос!',tolpar:'Молодцы, Толпар!'})[k]));
+    };
+    for(const k of ['sal','toros','tolpar']){
+      await pick(k);
+      if(k==='sal')assert(!await page.locator('#zvNatFeed').isVisible());
+      if(out)await page.screenshot({path:path.join(out,k+'.png')});
+      await open(k);
+      if(out)await page.screenshot({path:path.join(out,k+'-chat.png')});
+      if(k==='sal')await page.fill('#zcTa','Черновик Салавата');
+      else assert.equal(await page.inputValue('#zcTa'),'');
+      await close();
+    }
+    await pick('nat'); await pick('sal');await open('sal');
+    assert.equal(await page.inputValue('#zcTa'),'Черновик Салавата');
+    await page.evaluate(()=>{window.waitSend=true});
+    await page.click('#zcSend');
+    await page.waitForFunction(()=>!!window.releaseSend);await close();
+    const toros=await pick('toros');
+    await page.evaluate(id=>window.waitRoom=id,toros.slice(6));
+    await card.click();await page.waitForFunction(()=>!!window.releaseRoom);
+    await close();await pick('tolpar');await open('tolpar');
+    await page.evaluate(()=>{window.releaseRoom();window.releaseSend()});
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(()=>ZC.data.k),'tolpar');
+    assert(!/Торос|Черновик/.test(await page.locator('#zcFeed').innerText()));
+    await close();
+    for(const w of [320,390,768]){
+      await page.setViewportSize({width:w,height:844});
+      for(const k of ['sal','toros','tolpar','nat'])await pick(k);
+    }
+    await page.goto('https://chats.test/?team=sal'+toros);
+    await page.waitForFunction(()=>ZC.data?.k==='toros');
+    await close();
+    assert.equal(await card.getAttribute('href'),toros);
+    await page.evaluate(()=>{localStorage.setItem('zv-lang','en');localStorage.setItem('zv-theme','dark')});
+    await page.goto("https://chats.test/?team=toros#games");
+    await card.waitFor();
+    assert.match(await card.innerText(),/Toros match chat/);
+    assert.equal(await page.locator('html').getAttribute('data-zt'),'dark');
+    await page.evaluate(()=>{ZC.tabs.tabs.toros=null;zcEntry()});
+    assert(!(await card.isVisible()));
+    assert.deepEqual(errors,[]);
+    console.log('OK: team links, visibility, navigation, drafts, delayed reads/writes, widths, English');
+  } finally {await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1});

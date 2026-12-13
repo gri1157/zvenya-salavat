@@ -267,6 +267,102 @@ class Resilience(unittest.TestCase):
         self.assertTrue(api.wants(sb, "tolpar", "final"))
         self.assertFalse(api.wants(sb, "tolpar", "recap"))
 
+    def test_team_chat_preferences(self):
+        api.set_sub("8", True)
+        self.callback(8, "nt|toros|chatinv.0")
+        sub = api.load("subs")["8"]
+        self.assertFalse(api.wants(sub, "toros", "chatinv"))
+        self.assertTrue(api.wants(sub, "toros", "goal"))
+        self.assertTrue(api.wants(sub, "tolpar", "chatinv"))
+        self.assertTrue(api.wants(sub, "sal", "chatinv"))
+        self.assertNotIn("chatinv", str(api.event_menu("8", "nat")))
+        self.assertIn("Чат · приглашения и ответы", str(api.event_menu("8", "sal")))
+        api.set_team_mode("8", "tolpar", "fin")
+        self.assertFalse(api.wants(sub, "tolpar", "chatinv"))
+        self.assertTrue(api.wants(sub, "tolpar", "final"))
+
+    def test_parallel_chat_invites_and_replies(self):
+        day = "2026-12-13"
+        start = api.ko_at(day, "17:00")
+        game = dict(kickoff=start, home=True, o="Соперник")
+        calendars = {k: {day: game} for k in api.CHAT_KEYS}
+        api.set_sub("8", True)
+        message = {"uid": "9", "nm": "Болельщик", "tx": "Вперёд!"}
+        with patch.object(api, "chat_cal", side_effect=lambda k: calendars[k]), \
+                patch.object(api, "calendar", side_effect=lambda: calendars["sal"]), \
+                patch.object(api.time, "sleep"):
+            api.chat_invite_tick(start-3000)
+            api.chat_invite_tick(start-2950)
+            self.send.assert_called_once()
+            params = self.send.call_args.kwargs
+            self.assertIn("Салавата", params["text"])
+            self.assertNotIn("Торос", str(params))
+            self.assertNotIn("Толпар", str(params))
+            self.assertEqual(params["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], api.APP + "/#chat-" + day)
+            self.send.reset_mock()
+            for k in api.CHAT_FARM:
+                self.assertFalse(api.chat_replied(api.chat_room(k, day), message, "8", start+10))
+            self.send.assert_not_called()
+            self.assertTrue(api.chat_replied(day, message, "8", start+11))
+            self.send.reset_mock()
+            calendars["sal"] = {}
+            api.load("sent").clear()
+            api.chat_invite_tick(start-3000)
+            api.chat_invite_tick(start-2900)
+            self.assertEqual(self.send.call_count, 2)
+            urls = [c.kwargs["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"] for c in self.send.call_args_list]
+            self.assertEqual(set(urls), {api.APP + "/#chat-" + k + "-" + day for k in api.CHAT_FARM})
+            for k in api.CHAT_FARM:
+                self.assertTrue(api.chat_replied(api.chat_room(k, day), message, "8", start+12))
+                self.assertFalse(api.chat_replied(api.chat_room(k, day), message, "8", start+13))
+            self.assertEqual(self.send.call_count, 4)
+
+    def test_priority_does_not_stop_feeds_or_replay_goals(self):
+        day = "2026-12-13"
+        ko = api.ko_at(day, "17:00")
+        game = dict(kickoff=ko, home=True, o="Соперник")
+        api.set_sub("8", True)
+        for k in api.CHAT_FARM:
+            api.event_setting("8", k, "period", True)
+            api.event_setting("8", k, "recap", True)
+        with patch.object(api, "calendar", return_value={day: game}), patch.object(api, "_t_next", {}), \
+                patch.object(api, "team_sources") as read, patch.object(api, "farm_lineup"), patch.object(api.time, "sleep"):
+            self.assertFalse(api.sal_priority(ko-5))
+            self.assertTrue(api.sal_priority(ko+5))  # лига не прислала первый период
+            api.LIVE.update(d=day, on=True, kickoff=ko, period=4, fin=False)
+            self.assertTrue(api.sal_priority(ko+3*3600+5))
+            for k in api.CHAT_FARM:
+                team = api.CLUBS[k]
+                board = dict(api.board_state("1-й период", 1, 0), score_only=False)
+                feed = dict(goals=[dict(t=20, team=team, h=1, a=0, who="Игрок", ast=["Ассистент"])],
+                            pens=[dict(t=30, team=team, who="Игрок", why="Подножка", min=2, served="")],
+                            comp={"A": ["Игрок"], "B": []})
+                read.return_value = (game, board, feed, {})
+                api.team_tick(k, ko+60)
+                board.update(period=2)
+                api.team_tick(k, ko+300)
+                lv = api.chat_lv(k, day)
+                self.assertEqual((lv["us"], lv["goals"][0]["a"], len(lv["pens"])), (1, ["Ассистент"], 1))
+                if k == "tolpar":
+                    board.update(code="finished", period=3)
+                    api.team_tick(k, ko+400)
+                    self.assertTrue(api.TL[k]["fin"])
+                else:
+                    toros = (game, board, feed, {})
+            self.send.assert_not_called()
+            api.LIVE["fin"] = True
+            self.assertFalse(api.sal_priority(ko+410))
+            api.team_tick("tolpar", ko+410)
+            read.return_value = toros
+            api.team_tick("toros", ko+410)
+            self.send.assert_not_called()
+            toros[1].update(h=2)
+            toros[2]["goals"].append(dict(t=1400, team="Торос", h=2, a=0, who="Второй", ast=[]))
+            api.team_tick("toros", ko+440)
+            api.team_tick("toros", ko+460)
+            self.send.assert_called_once()
+            self.assertIn("Второй", self.send.call_args.kwargs["text"])
+
     def test_backup_and_alarm(self):
         import zipfile
         api.set_sub("7", True)
