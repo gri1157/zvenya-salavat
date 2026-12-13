@@ -49,6 +49,8 @@ jobs:
         run: node .github/data/test_season.js
       - name: Браузер
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Чаты трёх клубов в браузере (без сети)
+        run: node .github/qa/chat.js
       - name: Проверка
         run: node .github/qa/check.js index.html qa-shots
       - uses: actions/upload-artifact@v4

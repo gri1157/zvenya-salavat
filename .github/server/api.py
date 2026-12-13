@@ -1782,21 +1782,25 @@ def botlog_add(text, ok, fail, err=None):
 
 # Персональные записи доступны только в личном чате. В публичный botlog попадают лишь суммы.
 EVENTS = {"lineup": "Состав", "start": "Начало матча", "goal": "Голы и отмены", "pen": "Удаления",
-          "period": "Периоды", "final": "Итог", "recap": "Подробный разбор"}
+          "period": "Периоды", "final": "Итог", "recap": "Подробный разбор", "chatinv": "Чат · приглашения и ответы"}
 CLUBS = {"sal": "Салават", "toros": "Торос", "tolpar": "Толпар", "nat": "Россия"}
+
+
+def team_events(key):
+    return {ev: name for ev, name in EVENTS.items() if ev != "chatinv" or key in CHAT_KEYS}
 
 
 def chosen_events(sb, key):
     custom = sb.get("events_" + key)
     if custom is not None:
-        return set(custom).intersection(EVENTS)
+        return set(custom).intersection(team_events(key))
     mode = team_mode(sb, key) if key != "sal" else ("all" if sb.get("goals", True) else "off")
     if mode != "all":
         return {"final"} if mode == "fin" else set()
     # Существующим подписчикам не включаем новые рассылки без их выбора.
     flags = {"start", "goal", "final"}
     if key != "nat":
-        flags.add("pen")
+        flags.update(("pen", "chatinv"))
     if key == "sal":
         flags.update(("period", "recap"))
     return flags
@@ -1805,9 +1809,9 @@ def chosen_events(sb, key):
 def event_menu(uid, key):
     selected = chosen_events(load("subs").get(uid, {}), key)
     rows = [[{"text": ("✅ " if ev in selected else "▫️ ") + title,
-              "callback_data": f"nt|{key}|{ev}.{int(ev not in selected)}"}] for ev, title in EVENTS.items()]
+              "callback_data": f"nt|{key}|{ev}.{int(ev not in selected)}"}] for ev, title in team_events(key).items()]
     rows.append([{"text": "← Все команды", "callback_data": "nt|menu|back"}])
-    return (f"🔔 {CLUBS[key]} · выбрано {len(selected)} из {len(EVENTS)}\n"
+    return (f"🔔 {CLUBS[key]} · выбрано {len(selected)} из {len(team_events(key))}\n"
             "Изменения сохраняются сразу. Состав и статистика приходят при наличии данных.",
             {"inline_keyboard": rows})
 
@@ -4015,7 +4019,9 @@ def team_tick(key, now):
     sent = load("sent")
     sk = d + "t-" + key
     st = sent.get(sk)
-    late = (not st or not st.get("kick")) and ko and now - ko > 900  # не повторяем старые события после сбоя
+    # Ленту и отметки обработанных событий ведём даже в тишине, иначе после сирены придут старые голы.
+    quiet = key in CHAT_FARM and sal_priority(now)
+    late = quiet or ((not st or not st.get("kick")) and ko and now - ko > 900)
     if st is None:
         st = {"pre": False, "kick": False, "goals": [], "fin": False, "p": 0, "wait": {}}
     st.setdefault("wait", {})
@@ -4051,7 +4057,7 @@ def team_tick(key, now):
         roster = comp or names or (se or {}).get("lineup", [])
         if roster and not st.get("lineup"):
             st["lineup"] = True
-            if ko and now < ko:
+            if ko and now < ko and not quiet:
                 optional_notice(key, "lineup", "📋 " + team_teams(key, rec) + "\n" + ", ".join(roster))
     except Exception as e:
         print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
@@ -4260,7 +4266,7 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
         gk, text = f"{g['h']}:{g['a']}", farm_goal_text(key, rec, g)
         if gk in st["goals"]:
             x = gm.get(gk)
-            if x and g["who"] and x["x"] != text:  # автор, передачи или точное время появились позже — дописываем в то же сообщение
+            if not late and x and g["who"] and x["x"] != text:  # автор, передачи или точное время появились позже — дописываем в то же сообщение
                 mk = chat_farm_mk(key, d)  # правка без reply_markup убрала бы кнопку чата
                 for cid, mid in x["m"]:
                     tg("editMessageText", chat_id=cid, message_id=mid, text=text, **mk)
@@ -4287,7 +4293,8 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
         if late or st["fin"] or p["t"] < newest - 300:
             continue
         who = p["who"] or "Командный штраф" + (f" (отбывал {p['served']})" if p["served"] else "")
-        push_team(key, f"⛔ Удаление ({T['name'] if mine else rec['o']})\n{who}{' — ' + p['why'] if p['why'] else ''}"
+        side = T["name"] if mine else f"{rec['o']} · матч {T['gen']}"
+        push_team(key, f"⛔ Удаление ({side})\n{who}{' — ' + p['why'] if p['why'] else ''}"
                   + (f", {p['min']} мин" if p["min"] else "") + f"\n⏱ {goal_time(p['t'])}", silent=not mine, kind="pen")
     us, them = (H, A) if rec["home"] else (A, H)
     return feed, pens, us, them
@@ -4945,6 +4952,8 @@ def farm_lineup(key, d, rec, names, now, src="on"):
         if not new:
             continue
         hist_add(st, k, key, d, src)
+        if sal_priority(now):
+            continue
         push(f"⬇️ Игрок «Салавата» в составе {T['gen']}\n{name} — в составе на матч с «{rec['o']}» ({int(d[8:])} {list(MONTHS)[int(d[5:7]) - 1]}); "
              f"за «Салават» в КХЛ в этом сезоне — {pl_ru(D['sal'][k], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move", about=[name])
     if ch:
@@ -5168,12 +5177,13 @@ def notify_menu(uid):
                      for i, (v, lab) in enumerate(NT_MODES)])
     for i, key in enumerate(("sal", *TEAMS)):
         if "events_" + key in sb:
-            lines[i] = f"{CLUBS[key]} · выбрано {len(chosen_events(sb, key))} из {len(EVENTS)} событий"
+            lines[i] = f"{CLUBS[key]} · выбрано {len(chosen_events(sb, key))} из {len(team_events(key))} событий"
             for button in rows[i]:
                 button["text"] = button["text"].replace("✅ ", "")
     rows += [[{"text": "⚙ " + CLUBS[key], "callback_data": "nt|" + key + "|events"} for key in pair]
              for pair in (("sal", "toros"), ("tolpar", "nat"))]
-    lines.append("⚙ — выбрать события. Быстрый режим сбросит выбор для этой команды.")
+    lines.append("⚙ — события и чат каждой команды. Быстрый режим сбросит её выбор.")
+    lines.append("Пока играет «Салават», матчи и чаты «Тороса» и «Толпара» доступны только в приложении.")
     mv = sb.get("mv", True)
     lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
     rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
@@ -5209,7 +5219,7 @@ def notify_callback(q):
         return dict(ans, text=self_test(uid))
     if k == "menu" and v == "back":
         pass
-    elif k in CLUBS and (v == "events" or (v[:-2] in EVENTS and v[-2:] in (".1", ".0"))):
+    elif k in CLUBS and (v == "events" or (v[:-2] in team_events(k) and v[-2:] in (".1", ".0"))):
         detail = True
         if v != "events":
             event_setting(uid, k, v[:-2], v.endswith("1"))
@@ -5375,7 +5385,30 @@ def chat_sig(u):
 CHAT_FARM = ("toros", "tolpar")
 CHAT_KEYS = ("sal",) + CHAT_FARM
 CHAT_ROOM = re.compile(r"(?:(toros|tolpar)-)?(\d{4}-\d{2}-\d{2})")
-CHAT_EVE = 3 * 3600  # «один вечер»: начала ближе трёх часов — в чат зовёт только «Салават»
+CHAT_EVE = 3 * 3600  # окно для приглашений, а также запасной срок при недоступном табло
+
+
+def sal_finished(day):
+    return bool((LIVE.get("d") == day and LIVE.get("fin")) or day in load("finals")
+                or load("sent").get(day + "live", {}).get("fin"))
+
+
+def sal_priority(now):
+    """Факт игры важнее расписания. После сирены сразу возвращаем новые события фарм-клубов."""
+    day = datetime.fromtimestamp(now, UFA).date()
+    games = calendar()
+    for d in (day.isoformat(), (day - timedelta(days=1)).isoformat()):
+        if sal_finished(d):
+            continue
+        live = LIVE if LIVE.get("d") == d else {}
+        ko = live.get("kickoff") or games.get(d, {}).get("kickoff")
+        if live.get("period") or live.get("goals"):
+            # Овертайм, перерыв и запоздалое окончание после полуночи. Не держим устаревший счёт сутки.
+            if (ko and -300 <= now - ko <= 6 * 3600) or (not ko and d == day.isoformat()):
+                return True
+        if ko and 0 <= now - ko < CHAT_EVE:
+            return True
+    return False
 
 
 def chat_split(room):
@@ -5720,21 +5753,20 @@ def chat_tabs(now):
 
 
 def chat_def(now):
-    """Какой чат открыть, если не сказано: «Салават», если он играет сегодня (по Уфе); иначе фарм-клуб, который
-    играет сегодня (идущий матч — первым, потом тот, что ближе к началу); иначе «Салават»."""
-    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
-    if day in chat_cal("sal"):
+    """Общая ссылка #chat. Прямые ссылки остаются в комнате явно выбранного клуба."""
+    if sal_priority(now):
         return "sal"
-    best = None
+    day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
+    games = []
     for k in CHAT_FARM:
         g = chat_cal(k).get(day)
-        if not g:
-            continue
-        lv = chat_lv(k, day) or {}
-        key = (not (lv.get("on") and not lv.get("fin")), bool(lv.get("fin")), abs(g["kickoff"] - now))
-        if not best or key < best[0]:
-            best = (key, k)
-    return best[1] if best else "sal"
+        if g:
+            lv = chat_lv(k, day) or {}
+            playing = bool(lv.get("on") and not lv.get("fin"))
+            games.append((not playing, bool(lv.get("fin")), abs(g["kickoff"] - now), k))
+    if day in chat_cal("sal") and not sal_finished(day) and not any(not x[0] for x in games):
+        return "sal"
+    return min(games)[-1] if games else "sal"
 
 
 def chat_state(d, uid=None, after=0, who=None, now=None, k="sal"):
@@ -5871,17 +5903,20 @@ def chat_replied(d, m, to, now):
     """«💬 Вам ответили в чате матча» («… в чате «Тороса»») — только тому, кому ответили, не чаще раза в минуту, если бот у него включён."""
     if not TOKEN or to == m["uid"]:
         return False
-    sb = load("subs").get(to) or {}
-    if not sb.get("on"):
+    key, _ = chat_split(d)
+    if not key or (key in CHAT_FARM and sal_priority(now)):
+        return False
+    if not wants(load("subs").get(to) or {}, key, "chatinv"):
         return False
     meta = load("chatmeta")
     with LOCK:
         rn = meta.setdefault("rnot", {})
-        if now - rn.get(to, 0) < 60:
+        slot = f"{key}|{to}"
+        if now - rn.get(slot, 0) < 60:
             return False
-        rn[to] = int(now)
+        rn[slot] = int(now)
         save("chatmeta")
-    w = chat_where(d)
+    w = "«Салавата»" if key == "sal" else chat_where(d)
     tg("sendMessage", chat_id=int(to), text=f"💬 Вам ответили в чате {w}\n{m['nm']}: «{chat_short(m['tx'], 200)}»",
        reply_markup=kb(f"Открыть чат {w}", "#chat-" + d, style="primary"))
     return True
@@ -6121,33 +6156,8 @@ def chat_sur(n):
     return (n or "").split(" ")[-1]
 
 
-def chat_eve_line(farm, now):
-    """Строка приглашения «Салавата» про фарм-клубы того же вечера и кнопки их чатов (со счётом, если матч идёт)."""
-    parts, btns = [], []
-    for k, g in farm:
-        T, lv = TEAMS[k], chat_lv(k, g["d"]) or {}
-        sc = f" · {lv.get('us', 0)}:{lv.get('them', 0)}" if g.get("home") else f" · {lv.get('them', 0)}:{lv.get('us', 0)}"
-        if lv.get("fin"):
-            parts.append(f"сегодня играл и {T['title']}")
-        elif lv.get("on") or now >= g["kickoff"] and not g.get("ko0"):
-            parts.append(f"сейчас играет и {T['title']}")
-        elif g.get("ko0"):
-            parts.append(f"сегодня играет и {T['title']}")
-            sc = ""
-        else:
-            parts.append(f"сегодня в {datetime.fromtimestamp(g['kickoff'], UFA).strftime('%H:%M')} играет и {T['title']}")
-            sc = ""
-        btns += kb(f"Чат {T['gen']}" + (sc if lv.get("on") else ""), "#chat-" + chat_room(k, g["d"]), style="")["inline_keyboard"][0]
-    line = ", ".join(parts)
-    line = line[:1].upper() + line[1:] + (" — его чат рядом" if len(parts) == 1 else " — их чаты рядом") + ", переключатель вверху чата."
-    return line, btns
-
-
 def chat_invite_tick(now):
-    """«💬 Чат матча открыт» за час до начала, одно сообщение на матч (sent: «комната|chatinv»).
-    «Салават» — всем, у кого включён «Матч онлайн»; «Торос», «Толпар» — у кого в /settings «все голы».
-    Один вечер (начала ближе трёх часов) — приоритет у «Салавата»: зовёт только он, в его сообщении — строка и кнопка
-    чата фарм-клуба, своего «чат открыт» у фарм-клуба в этот вечер нет. Время начала фарм-клуба неизвестно — не зовём."""
+    """Одно приглашение с одной ссылкой за час до игры. Во время пересечения приоритет у «Салавата»."""
     day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
     sal = calendar().get(day)
     farm = []
@@ -6165,32 +6175,23 @@ def chat_invite_tick(now):
             sent[room + "|chatinv"] = int(now)
             save("sent")
 
-    def eve(g):
-        return bool(sal) and (g.get("ko0") or abs(g["kickoff"] - sal["kickoff"]) < CHAT_EVE)
-
     if sal and due(day, sal["kickoff"]):
         mark(day)
         k5 = datetime.fromtimestamp(sal["kickoff"], UFA).strftime("%H:%M")
-        text = (f"💬 Чат матча открыт\n{match_line(sal)}, сегодня в {k5} по Уфе.\n"
+        text = (f"💬 Чат «Салавата» открыт\n{match_line(sal)}, сегодня в {k5} по Уфе.\n"
                 "Обсуждайте состав, голы и судей вместе с болельщиками «Салавата».")
-        rows = kb("Открыть чат матча", "#chat-" + day, style="primary")["inline_keyboard"]
-        same = [x for x in farm if eve(x[1])]
-        if same:
-            line, btns = chat_eve_line(same, now)
-            text += "\n" + line
-            rows = rows + [btns]
-        push(text, groups=False, reply_markup={"inline_keyboard": rows})
+        push(text, groups=False, team="sal", kind="chatinv",
+             reply_markup=kb("Открыть чат «Салавата»", "#chat-" + day, style="primary"))
     for k, g in farm:
         room = chat_room(k, day)
         if g.get("ko0") or not due(room, g["kickoff"]):
             continue
         mark(room)
-        if eve(g):  # один вечер с «Салаватом»: в чат зовёт «Салават», про этот клуб — строка в его сообщении
+        if sal_priority(now) or (sal and not sal_finished(day) and abs(g["kickoff"] - sal["kickoff"]) < CHAT_EVE):
             continue
         T = TEAMS[k]
         k5 = datetime.fromtimestamp(g["kickoff"], UFA).strftime("%H:%M")
-        push_team(k, f"💬 Чат матча {T['gen']} открыт\n{team_teams(k, g)}, сегодня в {k5} по Уфе.\n"
-                     f"Это отдельный чат {T['gen']}, чат «Салавата» остаётся своим.", kind="chatinv",
+        push_team(k, f"💬 Чат {T['gen']} открыт\n{team_teams(k, g)}, сегодня в {k5} по Уфе.", kind="chatinv",
                   reply_markup=kb(f"Открыть чат {T['gen']}", "#chat-" + room, style="primary"))
 
 

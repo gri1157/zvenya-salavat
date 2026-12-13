@@ -16,11 +16,15 @@ const PRO = ['match', 'match-post', 'team', 'plr', 'gk', 'opp', 'club', 'club-ag
   if (!/^\s*<!doctype/i.test(html)) html = '<!doctype html><html lang="ru"><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
   const tmp = path.join(path.dirname(src), '.qa-page.html');
   fs.writeFileSync(tmp, html);
-  const url = 'file://' + tmp;
+  const mock = process.env.ZV_QA_OFFLINE === '1';
+  const url = mock ? 'https://checks.test/' : 'file://' + tmp;
   const res = { file: src, errors: [], failedChecks: [], overflow: [], ok: true };
   const b = await chromium.launch();
   const pg = await b.newPage({ viewport: { width: 390, height: 844 } });
   pg.on('pageerror', e => res.errors.push(e.message));
+  // В управляемом браузере file:// бывает недоступен. Все ответы берём из проверяемого файла.
+  if (mock) await pg.route('**/*', r => r.request().isNavigationRequest()
+    ? r.fulfill({body: html, contentType: 'text/html; charset=utf-8'}) : r.abort());
   await pg.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
   await pg.goto(url + '#board');
   await pg.waitForTimeout(800);
