@@ -2,7 +2,7 @@
  "d": "2026-12-13",
  "o": "Казахстан",
  "kickoff": 1797165000.0,
- "us": 3,
+ "us": 4,
  "them": 0,
  "goals": [
   {
@@ -51,6 +51,20 @@
    "mine": true,
    "ru": true,
    "us": 3,
+   "them": 0,
+   "strength": "РАВ",
+   "empty": false,
+   "sy": false
+  },
+  {
+   "t": 2820,
+   "p": 3,
+   "min": 0,
+   "who": "",
+   "a": [],
+   "mine": true,
+   "ru": true,
+   "us": 4,
    "them": 0,
    "strength": "РАВ",
    "empty": false,
@@ -152,6 +166,6 @@
    "mine": false
   }
  ],
- "ts": 1797171522,
+ "ts": 1797172085,
  "x": ""
 }
