@@ -3828,8 +3828,8 @@ def feed_meta(live, prev, now):
         live["event_ts"] = int(now) if changed else prev.get("event_ts", int(now))
 
 
-def team_sources(key, d, now, nat):
-    scheduled = nat or season_team(key).get(d)
+def team_sources(key, d, now, nat, pinned=None):
+    scheduled = pinned or nat or season_team(key).get(d)
     ko = (scheduled or {}).get("kickoff")
     if scheduled and scheduled.get("msk"):
         ko = ko_at(d, scheduled["msk"])
@@ -3838,7 +3838,7 @@ def team_sources(key, d, now, nat):
         if not rec:
             return None, None
         kickoff = rec.get("kickoff") or ko
-        if kickoff and not kickoff - 3600 <= now <= kickoff + 18000:
+        if not pinned and kickoff and not kickoff - 3600 <= now <= kickoff + 18000:
             return rec, None
         try:
             page = fetch(f"{SE}/hockey/L/matchcenter/{rec['id']}/")
@@ -3850,12 +3850,12 @@ def team_sources(key, d, now, nat):
                 se["totals"] = parse_se_stats(page, TEAMS[key]["name"])
             except (ValueError, TypeError, KeyError):
                 pass
-        if key == "nat" and now >= ko:
+        if key == "nat" and ko and now >= ko:
             se = nat_source(d, rec, se)
         return rec, se
 
     jobs = {"СЭ": express}
-    if scheduled and (not ko or ko - 3600 <= now <= ko + 18000):
+    if scheduled and (pinned or not ko or ko - 3600 <= now <= ko + 18000):
         if nat:
             jobs["ФХР"] = lambda: fhr_feed(d, nat["o"], now)
         elif not nat:
@@ -3872,6 +3872,8 @@ def team_sources(key, d, now, nat):
     if scheduled and "o" in rec and side_match(key, CLUBS[key] if key != "sal" else SAL, rec["o"], scheduled["o"]) is None:
         # Изменённый календарь СЭ не смешиваем с прежней парой команд.
         reads, on, official = {}, None, None
+    elif ko and not rec.get("kickoff"):
+        rec = dict(rec, kickoff=ko)
     if key in ONLINE and "лига" not in jobs and (not rec.get("kickoff") or rec["kickoff"]-3600 <= now <= rec["kickoff"]+18000):
         on = online_feed(key, d, now)
     if on and on.get("teams") and side_match(key, *on["teams"], rec["o"]) != rec["home"]:
@@ -3879,8 +3881,8 @@ def team_sources(key, d, now, nat):
     primary = official if nat else (on or {}).get("board") if not (on or {}).get("old") else None
     name = "ФХР" if nat else TEAMS[key]["league"]
     candidates = [(name, primary), ("Спорт-Экспресс", se)] + [(n, reads.get(n)) for n in ("AllHockey", "LiveSport")]
-    previous = TL[key] if TL[key].get("d") == d else {}
-    state = load("sent").get(d + "t-" + key, {})
+    previous = TL[key] if not pinned and TL[key].get("d") == d else {}
+    state = {} if pinned else load("sent").get(d + "t-" + key, {})
     chosen, info = choose_board(candidates, previous, rec["home"], state, now)
     if official and official.get("lineup") and ko and now < ko:
         se = dict(se or official, lineup=official["lineup"])
@@ -4065,7 +4067,7 @@ def team_tick(key, now):
         st["wait"] = {}
         st.pop("seq", None)
         st["board_total"] = se["h"] + se["a"]
-        if not late:
+        if not late and not st["fin"]:
             push_team(key, "❌ Исправление счёта\n" + team_line(key, rec, se["h"], se["a"]), kind="goal")
     if key in ONLINE and se.get("score_only"):
         # Одно табло не даёт хронологии. Не придумываем последовательность голов.
@@ -4156,6 +4158,18 @@ def farm_goal_text(key, rec, g):
     return f"{head}\n{team_line(key, rec, g['h'], g['a'])}" + (f"\n🏒 {who}" if who else "") + (f"\n⏱ {when}" if when else "")
 
 
+def complete_protocol(goals, se):
+    """Финальный счёт и каждая ступень счёта в протоколе должны совпадать."""
+    if se.get("code") != "finished" or len(goals) != se["h"] + se["a"]:
+        return False
+    h = a = 0
+    for g in goals:
+        if not g.get("t") or (g["h"] - h, g["a"] - a) not in ((1, 0), (0, 1)):
+            return False
+        h, a = g["h"], g["a"]
+    return (h, a) == (se["h"], se["a"])
+
+
 def farm_events(key, d, rec, se, on, st, now, late, ko):
     """«Торос» и «Толпар»: голы обеих команд с авторами и передачами и удаления обеих команд. Источники: онлайн-трансляция лиги
     (всё сразу), счёт «Спорт-Экспресса» (гол виден, даже если трансляция лиги отстаёт), канал клуба (авторы наших голов),
@@ -4168,6 +4182,9 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
         goals.append({"t": x["t"], "h": x["h"], "a": x["a"], "home": home, "who": x["who"], "ast": list(x["ast"]), "min": 0})
     # счёт после каждого гола, как его видели: из трансляции лиги, дальше — по счёту «Спорт-Экспресса» (он бывает впереди)
     seq = st.setdefault("seq", [])
+    if complete_protocol(goals, se):
+        # После сирены не добавляем к полному протоколу отменённые голы с промежуточного табло.
+        seq.clear()
     if goals:
         lh, la = goals[-1]["h"], goals[-1]["a"]
         seq[:] = [[g["h"], g["a"]] for g in goals] + [x for x in seq if x[0] + x[1] > lh + la and x[0] >= lh and x[1] >= la]
@@ -4301,8 +4318,47 @@ def team_set(key, d, rec, nat, now, live, ko, wait=False):
             fins = load("tfin")
             fk = f"{key}|{d}"
             if {k: v for k, v in fins.get(fk, {}).items() if k != "ts"} != keep:
+                prior = fins.get(fk, {})
                 fins[fk] = dict(keep, ts=int(now))
                 save("tfin")
+                if any(prior.get(k) != keep.get(k) for k in ("us", "them", "x")):
+                    _t_next[key] = (0, None)
+
+
+def refresh_final(key, fk, saved, now):
+    """Досверяем неполный итог в течение срока показа. Состояние рассылок не трогаем."""
+    if not saved.get("fin") or not saved.get("kickoff") or not saved.get("o"):
+        return
+    if saved.get("sync") == "agree" and saved.get("per") and not any(not g.get("t") for g in saved.get("goals", [])):
+        return
+    d = saved.get("d")
+    tag = "refresh|" + fk
+    if fk != f"{key}|{d}" or now - _t_try.get(tag, 0) < 300 or now < saved["kickoff"] + 5 * 3600:
+        return
+    _t_try[tag] = now
+    nat = saved if key == "nat" else None
+    rec, se, on, info = team_sources(key, d, now, nat, pinned=saved)
+    source = "ФХР" if nat else TEAMS[key]["league"]
+    if not se or info.get("source") != source or rec["home"] != saved["home"]:
+        return
+    goals = (se if nat else on or {}).get("goals", [])
+    if not complete_protocol(goals, se):
+        return
+    us, them = (se["h"], se["a"]) if rec["home"] else (se["a"], se["h"])
+    changed = (us, them) != (saved["us"], saved["them"])
+    votes = {r["name"] for r in info["sources"] if r["final"] and r["score"] == f"{us}:{them}"}
+    if source not in votes or (changed and len(votes) < 2):
+        return
+    silent = {"fin": True, "goals": []}
+    if nat:
+        feed, pens, _, _ = nat_events(key, rec, se, silent, now, True)
+    else:
+        feed, pens, _, _ = farm_events(key, d, rec, se, on, silent, now, True, saved["kickoff"])
+    if not changed and sum(bool(g.get("who")) for g in feed) < sum(bool(g.get("who")) for g in saved.get("goals", [])):
+        return
+    team_set(key, d, rec, nat, now, {**info, "fhr": se.get("fhr"), "events": se.get("events", []),
+             "us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed,
+             "pens": pens or saved.get("pens", []), "fin": True, "correction": changed}, saved["kickoff"])
 
 
 def team_pinned(key, now):
@@ -4311,7 +4367,13 @@ def team_pinned(key, now):
     ks = [k for k, f in fins.items() if k.startswith(key + "|") and 0 <= now - (f.get("kickoff") or f.get("ts", 0)) < 36 * 3600]
     TL[key].clear()
     if ks:
-        TL[key].update(fins[max(ks)], on=True, fin=True, kept=True)
+        fk = max(ks)
+        TL[key].update(fins[fk], on=True, fin=True, kept=True)
+        try:
+            refresh_final(key, fk, fins[fk], now)
+        except Exception as e:
+            print("сверка итога", fk, type(e).__name__, file=sys.stderr)
+        TL[key].update(fins[fk], on=True, fin=True, kept=True)
         TL[key]["o"] = se_name(TL[key].get("o", ""))  # итоги до v1.115.171 — «Динамо СПб СПб»
     else:
         TL[key]["on"] = False

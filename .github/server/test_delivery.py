@@ -165,6 +165,48 @@ class Resilience(unittest.TestCase):
         return api.bot_update({"callback_query": {"from": {"id": uid}, "data": data,
                                "message": {"message_id": 24, "chat": {"type": "private", "id": target or uid}}}})
 
+    def test_final_excludes_provisional_goal(self):
+        d, ko = "2026-12-13", 1797148800
+        rec = {"home": False, "o": "МХК Молот", "kickoff": ko}
+        se = api.board_state("матч завершён", 0, 1)
+        on = {"goals": [{"t": 219, "team": "Толпар", "h": 0, "a": 1, "who": "Игрок", "ast": []}]}
+        st = {"fin": True, "goals": [], "seq": [[0, 1], [0, 2]]}
+        for code, total in [("3st-period", 2), ("finished", 1)]:
+            feed, _, us, them = api.farm_events("tolpar", d, rec, dict(se, code=code), on, st, ko+8000, True, ko)
+            self.assertEqual((us, them, len(feed)), (total, 0, total))
+        self.assertEqual(st["seq"], [[0, 1]])
+        self.assertFalse(api.complete_protocol([dict(on["goals"][0], t=0)], se))
+        self.assertFalse(api.complete_protocol([dict(on["goals"][0], a=2)], se))
+        self.send.assert_not_called()
+
+    def test_saved_result_requires_confirmation(self):
+        d, ko = "2026-12-13", 1797148800
+        fk = "tolpar|" + d
+        rec = {"home": False, "o": "МХК Молот", "kickoff": ko}
+        api.load("tfin")[fk] = dict(rec, d=d, fin=True, us=2, them=0, goals=[{"t": 0, "us": 2, "them": 0}])
+        se = api.board_state("матч завершён", 0, 1)
+        on = {"board": se, "goals": [{"t": 219, "team": "Толпар", "h": 0, "a": 1, "who": "Игрок", "ast": []}]}
+        sources = [{"name": "МХЛ", "score": "1:0", "final": True}]
+        info = {"source": "МХЛ", "sources": sources, "sync": "single"}
+        with patch.object(api, "team_sources", return_value=(rec, se, on, info)) as read, \
+                patch.object(api, "_t_try", {}), patch.object(api, "_t_next", {"tolpar": (ko, None)}), \
+                patch.object(api, "push_team") as send:
+            now = ko + 21600
+            api.team_pinned("tolpar", now)
+            self.assertEqual(api.TL["tolpar"]["us"], 2)
+            sources.append({"name": "AllHockey", "score": "1:0", "final": True})
+            info["sync"] = "agree"
+            api.team_pinned("tolpar", now+10)
+            self.assertEqual(read.call_count, 1)
+            api.team_pinned("tolpar", now+301)
+            saved = api.load("tfin")[fk]
+            self.assertEqual((saved["us"], saved["them"], len(saved["goals"])), (1, 0, 1))
+            self.assertEqual(api._t_next["tolpar"][0], 0)
+            self.assertTrue(api.TL["tolpar"]["kept"])
+            self.assertFalse(api.load("sent"))
+            send.assert_not_called()
+            self.send.assert_not_called()
+
     def test_delivery_is_private(self):
         api.set_sub("111222", True)
         api.set_sub("111333", True)
