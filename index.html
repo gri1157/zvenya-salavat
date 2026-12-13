@@ -918,6 +918,56 @@ html.zc-open,html.zc-open body{overflow:hidden}
 .zc-sw button[aria-pressed="true"] b{font-weight:700}
 .zc-sw button[aria-pressed="true"] small{color:#fff;font-weight:500}
 .zc-sw button[aria-pressed="true"] small.live::before{background:#fff}
+/* Исходная палитра «Салавата» остаётся у корня без data-club. */
+:root[data-club="toros"]{--ice:#70c8ff;--base:#e1eeff;--night:#07132c;--deep:#124caf;--brand:#143699;--bright:#72caff;--letters:#0b2350;--secondary:#49628b;--shirt:#143699;--stripe:#24a8ef}
+:root[data-club="tolpar"]{--ice:#58d4c2;--base:#dcefed;--night:#07172c;--deep:#007a75;--brand:#006e65;--bright:#44e8bf;--letters:#102c52;--secondary:#41626e;--shirt:#133a7e;--stripe:#00ba90}
+:root[data-club="nat"]{--ice:#accbff;--base:#ecf0fa;--night:#0b1630;--deep:#254583;--brand:#17439f;--bright:#89bbff;--letters:#0e2656;--secondary:#536588;--shirt:#fff;--stripe:#1647ac;--number:#d72138}
+html:root[data-ui="lite"][data-club]{--bg:var(--base);--ink:var(--letters);--muted:var(--secondary);--accent:var(--brand);--accent-ink:#fff;--surface:rgba(255,255,255,.74);--sunk:rgba(255,255,255,.5);--solid:#f7fbff;--sheet:rgba(247,251,255,.96);--page:radial-gradient(1050px 680px at 0 -7%,var(--ice),transparent 82%),var(--base);--frame:var(--accent);--sy:var(--accent);--sy-soft:color-mix(in srgb,var(--accent) 10%,transparent);--line:rgba(17,44,74,.14);--glass-sh:0 10px 30px rgba(11,39,75,.09)}
+html:root[data-ui="lite"][data-club][data-zt="dark"],html:root[data-ui="lite"][data-club][data-theme="dark"]:not([data-zt="light"]){--bg:var(--night);--ink:#eef5ff;--muted:#b3cae0;--accent:var(--bright);--accent-ink:#061222;--surface:rgba(15,32,55,.76);--sunk:rgba(255,255,255,.07);--solid:#10203a;--sheet:rgba(15,32,55,.96);--page:radial-gradient(1050px 680px at 0 -7%,var(--deep),transparent 82%),var(--night);--line:rgba(255,255,255,.14);--glass-sh:0 10px 30px rgba(0,0,0,.24)}
+@media(prefers-color-scheme:dark){html:root[data-ui="lite"][data-club]:not([data-zt]):not([data-theme="light"]){--bg:var(--night);--ink:#eef5ff;--muted:#b3cae0;--accent:var(--bright);--accent-ink:#061222;--surface:rgba(15,32,55,.76);--sunk:rgba(255,255,255,.07);--solid:#10203a;--sheet:rgba(15,32,55,.96);--page:radial-gradient(1050px 680px at 0 -7%,var(--deep),transparent 82%),var(--night);--line:rgba(255,255,255,.14);--glass-sh:0 10px 30px rgba(0,0,0,.24)}}
+html:root[data-ui="lite"][data-club] .tmbox .natfeed{--nat:var(--accent);--nat-soft:var(--sy-soft);border:1px solid var(--glass-b);border-radius:22px}
+:root[data-club="nat"] .tmbox .natfeed{background:linear-gradient(90deg,white 33.3%,#154dba 33.3% 66.6%,#e2233d 66.6%) top/100% 5px no-repeat,var(--surface);padding-top:19px}
+html:root[data-ui="lite"][data-club] .tmbox .lv-score{grid-template-columns:1fr auto 1fr;margin:18px 0 12px}
+html:root[data-ui="lite"][data-club] .tmbox .lv-score .lv-team{text-align:center;font-size:14px;overflow-wrap:anywhere}
+html:root[data-ui="lite"][data-club] .tmbox .lv-score .lv-num{font-size:clamp(34px,10vw,44px);letter-spacing:-.03em}
+.club-shirt{display:block;width:60px;height:55px;margin:0 auto 6px;filter:drop-shadow(0 3px 4px #07183b21)}
+.feed-verify{margin:12px 0 6px;font-size:13px;overflow-wrap:anywhere}
+.feed-verify button,.feed-nav button{background:transparent;border:none;color:var(--accent);font:inherit;font-weight:650;cursor:pointer;padding:9px 0}
+.feed-verify button{text-align:left;width:100%}
+.feed-verify .warn{color:var(--bad)}
+.feed-verify small{display:block;color:var(--muted);font-size:12px}
+.feed-nav{display:flex;gap:14px;border-bottom:1px solid var(--line);margin-top:9px}
+.feed-nav button{font-size:14px;color:var(--muted);min-height:42px}
+.feed-nav button[aria-pressed=true]{color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
+.feed-source{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}
+.feed-source strong{color:var(--accent)}
+.feed-strength{padding:9px 11px;background:var(--sy-soft);color:var(--accent);font-weight:600;border-radius:12px;margin-bottom:4px}
+.feed-section .lf-per{overflow:auto}
+.feed-nav{align-items:center;gap:clamp(7px,3vw,14px)}
+.feed-nav .feed-config{display:grid;place-items:center;margin-left:auto;min-width:34px}
+.feed-nav .feed-config[aria-expanded=true]{color:var(--accent)}
+.feed-options{margin:8px 0;padding:12px;border-radius:16px;background:var(--sunk);font-size:14px}
+.feed-options label{display:flex;align-items:center;gap:9px;min-height:40px;cursor:pointer}
+.feed-options input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.feed-done{font:inherit;font-weight:650;cursor:pointer;padding:9px 16px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink)}
+[data-feed-hidden~="stats"] .feed-nav [data-stream="1"],
+[data-feed-hidden~="sources"] .feed-section [data-stream="2"],
+[data-feed-hidden~="details"] .feed-section .lf-ev.detail,
+[data-feed-hidden~="notes"] .feed-verify small,
+[data-feed-hidden~="notes"] .natfeed .nat-free,
+[data-feed-hidden~="notes"] .natfeed .feed-section~.lf-note,
+[data-feed-hidden~="notes"] .livefeed .feed-section~.lf-note{display:none}
+@media(max-width:375px){.feed-nav{gap:7px}.feed-nav button{font-size:12px}}
+@media(max-width:365px){.feed-nav{gap:9px}.feed-nav button{font-size:12px}}
+html[data-club][data-ui="lite"] .uisw .lg-pill:not(.drag),html[data-club] .uisw button[data-uiset="lite"][aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:0 6px 18px var(--sy-soft)}
+html[data-club][data-ui="lite"] .uisw button[data-uiset="lite"][aria-pressed="true"]{color:var(--accent-ink)}
+header .lede{max-width:min(100%,36rem)}
+#clubHeading{display:none}
+html[data-club] header>.eyebrow,html[data-club] header>.lede,html[data-club] header>.fresh,html[data-club] .brand h1{display:none!important}
+html[data-club] #clubHeading{display:block;font:800 clamp(24px,6.8vw,32px)/1.12 var(--display);letter-spacing:-.03em}
+html[data-club] .emblem>path:first-child{fill:var(--brand)}
+html[data-club] .emblem>path:nth-child(2){stroke:var(--stripe)}
+html[data-club="nat"] .emblem>path:nth-child(2){stroke:#ff565c;stroke-width:3}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lg-refract" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="7" result="n"/><feGaussianBlur in="n" stdDeviation="2" result="nb"/><feDisplacementMap in="SourceGraphic" in2="nb" scale="22" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="lg-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage result="map" preserveAspectRatio="none" href="data:image/svg+xml;utf8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27100%27 height=%27100%27%3E%3ClinearGradient id=%27x%27%3E%3Cstop offset=%270%27 stop-color=%27%23f00%27/%3E%3Cstop offset=%271%27 stop-color=%27%23000%27/%3E%3C/linearGradient%3E%3ClinearGradient id=%27y%27 x2=%270%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%230f0%27/%3E%3Cstop offset=%271%27 stop-color=%27%23000%27/%3E%3C/linearGradient%3E%3Crect width=%27100%27 height=%27100%27 fill=%27url(%23x)%27/%3E%3Crect width=%27100%27 height=%27100%27 fill=%27url(%23y)%27 style=%27mix-blend-mode:screen%27/%3E%3C/svg%3E"/><feDisplacementMap in="SourceGraphic" in2="map" scale="14" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
@@ -928,7 +978,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
     <div class="uisw-row"><div class="uisw" role="group" aria-label="Версия приложения"><button data-uiset="lite" aria-pressed="true" lang="en">Lite</button><button data-uiset="pro" aria-pressed="false" lang="en">Pro<span class="beta" aria-label="бета">beta</span></button></div></div>
     <div class="rolesw-row pro-only" style="display:none"><div class="rolesw" role="group" aria-label="Раздел Pro"><button data-roleset="coach" aria-pressed="true">Тренер</button><button data-roleset="gm" aria-pressed="false">Генменеджер</button><button data-roleset="agent" aria-pressed="false">Агент</button></div></div>
     <div class="eyebrow">Салават Юлаев · FONBET КХЛ 2026/27</div>
-    <div class="brand"><svg class="emblem" viewBox="0 0 100 116" width="52" height="60" role="img" aria-label="Эмблема «Звеньев Салавата»"><path d="M50 3 L95 15 L95 58 Q95 92 50 113 Q5 92 5 58 L5 15 Z" fill="#0b6b4f" stroke="#ffffff" stroke-width="4"/><path d="M50 11 L88 21 L88 58 Q88 86 50 104 Q12 86 12 58 L12 21 Z" fill="none" stroke="#7fd1ad" stroke-width="1.5"/><text x="50" y="47" text-anchor="middle" font-family="Unbounded,Arial Black,sans-serif" font-weight="800" font-size="27" fill="#ffffff">ЗС</text><g stroke="#ffffff" stroke-width="5" stroke-linecap="round" fill="none"><path d="M30 56 L62 88 L72 88"/><path d="M70 56 L38 88 L28 88"/></g><ellipse cx="50" cy="96" rx="9" ry="3.6" fill="#111"/></svg><h1>Звенья Салавата</h1></div>
+    <div class="brand"><svg class="emblem" viewBox="0 0 100 116" width="52" height="60" role="img" aria-label="Эмблема «Звеньев Салавата»"><path d="M50 3 L95 15 L95 58 Q95 92 50 113 Q5 92 5 58 L5 15 Z" fill="#0b6b4f" stroke="#ffffff" stroke-width="4"/><path d="M50 11 L88 21 L88 58 Q88 86 50 104 Q12 86 12 58 L12 21 Z" fill="none" stroke="#7fd1ad" stroke-width="1.5"/><text x="50" y="47" text-anchor="middle" font-family="Unbounded,Arial Black,sans-serif" font-weight="800" font-size="27" fill="#ffffff">ЗС</text><g stroke="#ffffff" stroke-width="5" stroke-linecap="round" fill="none"><path d="M30 56 L62 88 L72 88"/><path d="M70 56 L38 88 L28 88"/></g><ellipse cx="50" cy="96" rx="9" ry="3.6" fill="#111"/></svg><h1>Звенья Салавата</h1><span id="clubHeading" role="heading" aria-level="1"></span></div>
     <p class="lede lite-only">Пятёрки «Салавата», игра прогнозов для болельщиков, таблица КХЛ и статистика игроков. Нажми на игрока, чтобы увидеть его цифры, или на подчёркнутое слово, чтобы узнать, что оно значит.</p>
     <p class="lede pro-only role-coach">Пятёрки, план на матч, соперник, календарь, время на льду, броски, форма, спецбригады и вратари по открытой статистике КХЛ. Нажми на игрока, чтобы увидеть его цифры или поменять его в составе.</p>
     <p class="lede pro-only role-gm">Сложность календаря и прогноз регулярки, где тонко в составе, зарплаты и отдача, возраст и легионеры, вратари лиги и кем усилить. Нажми на игрока, чтобы открыть его карточку агента.</p>
@@ -1355,7 +1405,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.176";
+const APP_VERSION="1.115.177";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3775,12 +3825,74 @@ function lvSo(l){if(!(l.fin&&l.x==="Б"&&l.so&&l.so.who))return "";const en=LANG
   return `<div class="lv-so">🎯 ${en?"Shootout winner":"Победный буллит"}: <b>${esc(lvName(l.so.who))}</b>${l.so.mine?"":` (${esc(lvName(l.o))})`}</div>`}
 /* итоги по периодам: счёт после периода и цифры за него (Салават : соперник), внизу — весь матч */
 const PERC=[["sog","Бр","Sh"],["pim","Штр","PIM"],["pp","Бол","PP"],["fo","Вбр","FO"],["hit","Сил","Hit"],["blk","Бл","Blk"]];
-function lvPers(l){const p=l.per,en=LANG==="en";if(!p)return "";const ps=p.ps||[],now=p.now||{};if(!ps.length&&!Object.keys(now).length)return "";
+const feedViews={},feedOptions={stats:["Статистика","Stats"],sources:["Сверка источников","Source comparison"],details:["Дополнительные события","Extra events"],notes:["Пояснения и время обновления","Notes and update times"]};
+let feedMenuKey="";
+function setFeedPrefs(value){
+  document.documentElement.dataset.feedHidden=Object.keys(feedOptions).filter(k=>value.includes(k)).join(" ");
+}
+try{setFeedPrefs((localStorage.getItem("zv-feed-hidden")||"").split(" "))}catch(e){setFeedPrefs([])}
+const feedHidden=k=>document.documentElement.dataset.feedHidden.split(" ").includes(k);
+function feedMenu(key,en){
+  const name=en?"Feed settings":"Вид трансляции",open=feedMenuKey===key;
+  const options=Object.entries(feedOptions).map(([k,n])=>'<label><input type="checkbox" data-feed-option="'+k+'" '+(feedHidden(k)?"":"checked")+'>'+n[en?1:0]+'</label>').join("");
+  return '<button type="button" class="feed-config" aria-label="'+name+'" title="'+name+'" aria-expanded="'+open+'"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button></div><div class="feed-options" '+(open?"":"hidden")+'><b>'+name+'</b>'+options+'<button type="button" class="feed-done">'+(en?"Done":"Готово")+'</button></div>';
+}
+document.addEventListener("change",e=>{
+  if(!e.target.matches("input[data-feed-option]"))return;
+  const panel=e.target.closest(".feed-section"),off=[...panel.querySelectorAll("input[data-feed-option]:not(:checked)")].map(el=>el.dataset.feedOption);
+  setFeedPrefs(off);
+  try{localStorage.setItem("zv-feed-hidden",off.join(" "))}catch(err){}
+  document.querySelectorAll(".feed-section").forEach(box=>{
+    box.querySelectorAll("[data-feed-option]").forEach(el=>el.checked=!feedHidden(el.dataset.feedOption));
+    const selected=box.querySelector('.feed-nav [aria-pressed="true"]');
+    if(selected&&feedHidden(["","stats","sources"][+selected.dataset.stream]))box.querySelector('[data-stream="0"]').click();
+  });
+});
+document.addEventListener("click",e=>{
+  const button=e.target.closest(".feed-config,.feed-done");
+  if(!button)return;
+  const panel=button.closest(".feed-section"),open=panel.querySelector(".feed-options").hidden;
+  feedMenuKey=open?panel.dataset.streamKey:"";
+  panel.querySelector(".feed-options").hidden=!open;
+  panel.querySelector(".feed-config").setAttribute("aria-expanded",String(open));
+  if(!open)panel.querySelector(".feed-config").focus();
+});
+function clubShirt(k,away){
+  const color=away?"#546881":"var(--shirt,#00843d)",band=away?"#b9ccdf":"var(--stripe,#1b56a6)";
+  const mark=away?"":({sal:"СЮ",toros:"Т",tolpar:"ТП",nat:"РФ"}[k]||"");
+  return '<svg aria-hidden="true" class="club-shirt" viewBox="0 0 76 70"><path fill="'+color+'" stroke="#12386424" d="M24 4 11 10 1 43 14 48 20 33 19 65H57L56 33 62 48 75 43 65 10 52 4Z"/><path stroke="'+band+'" stroke-width="8" d="M5 31 18 36M58 36 71 31M20 54H56M12 14l15-6M49 8l15 6"/><path stroke="'+(k==="nat"&&!away?"#dc253a":"white")+'" stroke-width="2" d="M3 38 16 43M60 43 73 38M20 61H56"/><path d="M29 4q9 18 18 0" fill="#152744" stroke="white" stroke-width="2"/><text x="38" y="40" font-weight="800" font-size="17" text-anchor="middle" fill="var(--number,white)">'+mark+'</text></svg>';
+}
+function feedTabs(l,key,events,stats){
+  const en=LANG==="en",source=l.sources||[],saved=feedViews[key]||0;
+  const view=(saved===2&&(!source.length||feedHidden("sources")))||(saved===1&&feedHidden("stats"))?0:saved;
+  const labels=en?["Events","Stats","Sources"]:["События","Статистика","Сверка"];
+  const fallback=l.fallback?(en?"Backup · ":"Резерв · "):"";
+  const label=l.wait?(en?"Waiting for data":"Ожидаем обновления"):l.sync==="conflict"?(en?"Checking score":"Сверяем счёт"):
+    l.sync==="agree"?(en?"Matching scores on "+source.length+" sites":"Счёт совпал на "+source.length+" сайтах"):l.source?fallback+l.source:(en?"Data sources":"Источники данных");
+  const check=source.map(s=>'<div class="feed-source"><span>'+esc(s.name)+(s.name===l.source?" ✓":"")+'</span><span>'+(s.final?(en?'Final':'Итог'):s.break?(en?'Intermission':'Перерыв'):s.period<=3?(en?"P"+s.period:s.period+"-й период"):s.period===4?(en?"OT":"ОТ"):(en?"SO":"Б"))+' &nbsp; <strong>'+esc(s.score)+'</strong></span></div>').join("");
+  const diff=(l.stat_diff||[]).map(k=>PERC.find(x=>x[0]===k)).filter(Boolean).map(x=>x[en?2:1]);
+  const statNotice=diff.length?'<p class="lf-note">'+(en?"Stats differ, showing the league report · ":"Данные расходятся, показываем протокол лиги · ")+diff.join(", ")+'</p>':"";
+  const eventTime=l.event_ts?'<small>'+(en?"Event updated at ":"Последнее изменение событий в ")+natTime(l.event_ts)+(en?" Ufa time":" по Уфе")+'</small>':"";
+  const power=l.power&&!l.wait&&!l.fin&&!l.intermission?'<div class="feed-strength">'+(l.power.ours?(en?"Power play":"Большинство"):(en?"Penalty kill":"Меньшинство"))+" · "+lvClock(l.power.left)+" "+(en?"left at ":"на отметке ")+lvClock(l.power.t)+'</div>':"";
+  const status='<div class="feed-verify">'+power+(source.length?'<button type="button" data-stream="2" class="'+(l.sync==="conflict"?"warn":"")+'">'+(l.sync==="agree"&&!l.wait?"✓ ":"")+esc(label)+' ›</button>':"")+eventTime+'</div>';
+  const nav=labels.map((v,i)=>i===2&&!source.length?"":'<button type="button" data-stream="'+i+'" aria-pressed="'+(view===i)+'">'+v+'</button>').join("");
+  const tip=en?"Scores are shown from the selected team's perspective. ✓ marks the source in use.":"Счёт указан со стороны выбранной команды. Галочкой отмечен источник табло.";
+  return '<div class="feed-section" data-stream-key="'+key+'">'+status+'<div class="feed-nav">'+nav+feedMenu(key,en)+
+    [events,stats||'<p class="lf-note">'+(en?"Waiting for stats":"Ждём статистику протокола.")+'</p>',check+statNotice+'<p class="lf-note">'+tip+'</p>'].map((v,i)=>'<div data-part="'+i+'"'+(i===view?"":" hidden")+'>'+v+'</div>').join("")+'</div>';
+}
+document.addEventListener("click",ev=>{
+  const b=ev.target.closest("[data-stream]"),p=b&&b.closest(".feed-section");
+  if(!p)return;
+  feedViews[p.dataset.streamKey]=+b.dataset.stream;
+  p.querySelectorAll("[data-part]").forEach(v=>v.hidden=v.dataset.part!==b.dataset.stream);
+  p.querySelectorAll(".feed-nav button").forEach(v=>v.setAttribute("aria-pressed",String(v.dataset.stream===b.dataset.stream)));
+});
+function lvPers(l,key="sal"){const p=l.per,en=LANG==="en",name=key==="sal"?(en?"Salavat":"«Салават»"):TMUS[key][en?1:0];if(!p)return "";const ps=p.ps||[],now=p.now||{};if(!ps.length&&!Object.keys(now).length)return "";
   const c=a=>a?`${a[0]==null?"—":a[0]}:${a[1]==null?"—":a[1]}`:"—";
   const rows=ps.map(q=>`<tr><td>${q.p===4?(en?"OT":"ОТ"):en?"P"+q.p:q.p+"-й"}</td><td>${(q.sc||[0,0]).join(":")}</td>${PERC.map(([k])=>`<td>${c((q.v||{})[k])}</td>`).join("")}</tr>`).join("");
   const tot=Object.keys(now).length?`<tr class="tot"><td>${l.fin?(en?"Total":"Матч"):(en?"Now":"Сейчас")}</td><td>${l.us}:${l.them}</td>${PERC.map(([k])=>`<td>${c(now[k])}</td>`).join("")}</tr>`:"";
-  return `<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">${en?"Score":"Счёт"}</th>${PERC.map(([,r,e])=>`<th scope="col">${en?e:r}</th>`).join("")}</tr></thead><tbody>${rows}${tot}</tbody></table>
-   <p class="lf-pnote">${en?"Salavat : opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks.":"«Салават» : соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки."}</p></div>`}
+  return `<div class="lf-per"><h3>${key==="sal"?(en?"By period":"По периодам"):(en?"Team stats":"Показатели команд")}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">${en?"Score":"Счёт"}</th>${PERC.map(([,r,e])=>`<th scope="col">${en?e:r}</th>`).join("")}</tr></thead><tbody>${rows}${tot}</tbody></table>
+   <p class="lf-pnote">${esc(name)} / ${en?"opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks.":"соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки."}</p></div>`}
 /* лента трансляции: голы с передачами, удаления, начало периодов — новые сверху */
 function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   for(const g of l.goals||[]){const sc=l.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;
@@ -3795,7 +3907,7 @@ function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"||e.so?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}</div></li>`).join("");
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${en?"Final whistle":"Матч окончен"} · ${esc(lvRes(l))}</b></div></li>`:"";
   const upd=l.ts?new Date(l.ts*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"}):"";
-  return lvHead(l)+lvPers(l)+(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
+  return lvHead(l)+(l.score_only?'<p class="lf-note">'+(en?"Waiting for event details.":"Ждём уточнения событий по протоколу.")+'</p>':"")+feedTabs(l,"sal",(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),lvPers(l))
     +`<p class="lf-note">${l.kept?(en?"Result is pinned until the match is added to the stats. ":"Итог закреплён, пока матч не внесён в статистику. "):l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
 function renderLive(){const bar=document.getElementById("zvLive"),fg=document.getElementById("zvFeedGame"),fm=document.getElementById("zvFeedGames");
   const l=LIVE,on=!!(l&&l.on)&&!(l.fin&&GAMES.some(g=>g.d===l.d)),v=curView(),inFeed=on&&UI==="lite"&&(v==="game"||v==="games");
@@ -3845,7 +3957,8 @@ function natPer(l,k="nat"){const en=LANG==="en";if(l.fin){const x=l.x==="Б"?(en
   if(l.intermission)return en?"Intermission "+l.period:l.period+"-й перерыв";
   return l.period===5?(en?"Shootout":"Буллиты"):l.period===4?(en?"Overtime":"Овертайм"):l.period>0?(en?"Period "+l.period:l.period+"-й период"):(en?"Starting":"Матч начинается")}
 function natScore(n,l){const en=LANG==="en",k=n.key||"nat",us=TMUS[k][en?1:0],o=lvName(n.o||"");
-  return `<div class="lv-score"><span class="lv-team">${esc(us)}</span><span class="lv-num">${l?`${tmUs(l)}:${+l.them||0}`:"—:—"}</span><span class="lv-team">${esc(o)}</span></div>`}
+  const shirts=UI==="lite"&&ZTEAM===k&&curView()==="games";
+  return `<div class="lv-score"><span class="lv-team">${shirts?clubShirt(k,false):""}${esc(us)}</span><span class="lv-num">${l?`${tmUs(l)}:${+l.them||0}`:"—:—"}</span><span class="lv-team">${shirts?clubShirt(k,true):""}${esc(o)}</span></div>`}
 function natHead(n){const en=LANG==="en",l=n.l,live=tmOn(l),k=n.key||"nat";
   const lab=k==="nat"?(l&&l.fin?(en?"National team · final":"Сборная · итог"):live?(en?"National team · live":"Сборная · матч идёт"):n.done?(en?"National team · results":"Сборная · итоги"):(en?"National team · KHL break":"Сборная · перерыв в КХЛ"))
     :`${TMN[k][en?1:0]} · ${TMLG[k][en?1:0]} · `+(l&&l.fin?(en?"final":"итог"):live?(en?"live":"матч идёт"):(en?"next game":"ближайший матч"));
@@ -3906,11 +4019,13 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
     +`<tr><td>${esc(en?lvName(n.o).slice(0,3).toUpperCase():n.o.slice(0,3))}</td>${per.map(x=>`<td>${x[1]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>tmMine(g)===false).length}</td>`:""}<td>${+l.them||0}</td></tr></tbody></table></div>`:"";
   const sy=nat?natSy(l):[],src=nat?"":tmSrc(k,l);
   const upd=l.ts?natTime(l.ts):"";
-  return natHead(n)+natScore(n,l)+`<p class="nat-sub">${natWhen(n)}</p>`+ptab
+  const stat=lvPers(l,k);
+  return natHead(n)+natScore(n,l)+`<p class="nat-sub">${natWhen(n)}</p>`
     +(sy.length?`<p class="nat-sy">${en?"Salavat players scored":"Голы игроков «Салавата»"}: <b>${esc(sy.map(lvName).join(", "))}</b></p>`:"")
     +(l.wait?`<p class="lf-note">${en?"Updates delayed. Last known score shown.":"Обновление задерживается. Показан последний известный счёт."}</p>`:"")
+    +(l.correction?'<p class="lf-note">'+(en?"The score has been corrected.":"Счёт скорректирован по протоколу.")+'</p>':"")
     +(l.score_only?`<p class="lf-note">${en?"Waiting for event details.":"Ждём уточнения событий по протоколу."}</p>`:"")
-    +(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
+    +feedTabs(l,k,(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),ptab+stat)
     +(src?`<p class="lf-note">${src}</p>`:"")
     +(nat&&/^\d{5,}$/.test(l.fhr)?`<p class="lf-note"><a href="https://online.fhr.ru/ru/${l.fhr}.html" target="_blank" rel="noopener noreferrer">${en?"Official FHR play-by-play":"Протокол ФХР"}</a>${l.detailTs?" · "+(en?"Events as of ":"События на ")+natTime(l.detailTs)+(en?" Ufa time":" по Уфе"):""}</p>`:"")
     +`<p class="nat-free">${NATFREE(k)}</p>`
@@ -3998,6 +4113,10 @@ function tmRosterHTML(k){const en=LANG==="en",H=(a,b)=>`<h3>${en?b:a}</h3>`;let 
       :"Состав ФХР по «Спорт-Экспрессу»: вместо травмированных Григория Дронова и Максима Моторыгина вызваны Дмитрий Юдин и Александр Самойлов, дополнительно — вратарь Дмитрий Гамзин. Главный тренер — Роман Ротенберг. Цифры — этот сезон КХЛ, игроки «Салавата» выделены зелёным.";}
   return `<div class="panel"><div class="sec-head"><h2>${title}</h2><span class="eyebrow">${meta}</span></div>${body}<p class="legend">${LEG}</p><p class="note">${src}</p></div>`}
 function renderTeams(){const lite=UI==="lite",v=curView(),en=LANG==="en",key=lite?ZTEAM:"sal";
+  if(key!=="sal"&&(v==="games"||v==="players"))document.documentElement.dataset.club=key;
+  else delete document.documentElement.dataset.club;
+  const title=document.getElementById("clubHeading"),club=document.documentElement.dataset.club;
+  if(title&&club)title.textContent=club==="nat"?(en?"Team Russia":"Сборная России"):TMUS[club][en?1:0]+" · "+TMLG[club][en?1:0];
   const salOn=!!(LIVE&&LIVE.on&&!LIVE.fin&&LIVE.period>0);
   const pick=`<div class="seg" role="group" aria-label="${en?"Team":"Команда"}">${TMK.map(k=>{const on=k==="sal"?salOn:tmOn(tmL(k));
     return `<button type="button" data-team="${k}" aria-pressed="${k===key}">${on?'<span class="lv-dot" aria-hidden="true"></span>':""}${TMN[k][en?1:0]}</button>`}).join("")}</div>`;

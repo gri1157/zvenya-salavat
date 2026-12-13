@@ -12,6 +12,7 @@ os.environ.update(ZV_DATA=data.name, BOT_TOKEN="test")
 import api
 
 
+
 def reply(value):
     return io.BytesIO(json.dumps(value).encode())
 
@@ -23,6 +24,20 @@ class Delivery(unittest.TestCase):
             result = api.tg("sendMessage", chat_id=1, text="тест")
             self.assertEqual(request.call_count, len(answers))
             return result, sleep
+
+    def test_startup_status(self):
+        for url, verified in [("https://example.org/api/tg/hook", True), ("https://example.org/old", False)]:
+            def telegram(method, **params):
+                if method == "getWebhookInfo":
+                    return {"ok": True, "result": {"url": url}}
+                return {"ok": method != "setMyCommands"}
+
+            with patch.object(api, "tg", side_effect=telegram), patch.object(api, "APP", "https://example.org"), \
+                    patch.dict(api.BOT_SETUP, {}, clear=True):
+                api.bot_setup()
+                self.assertEqual(api.BOT_SETUP["webhook"], verified)
+                self.assertFalse(api.BOT_SETUP["commands"])
+                self.assertEqual(set(api.BOT_SETUP), {"webhook", "commands", "checked"})
 
     def test_limit(self):
         def limit():
@@ -39,7 +54,14 @@ class Delivery(unittest.TestCase):
         self.assertTrue(self.send(ConnectionRefusedError(), reply({"ok": True}))[0]["ok"])
 
 
-class Scoreboard(unittest.TestCase):
+class SourceCase(unittest.TestCase):
+    def setUp(self):
+        sources = patch.object(api, "extra_sources", return_value={})
+        sources.start()
+        self.addCleanup(sources.stop)
+
+
+class Scoreboard(SourceCase):
     def test_feed(self):
         d, ko = "2026-12-13", 1797165000
         rec = {"id": "133078", "home": True, "o": "Казахстан", "kickoff": ko}
@@ -75,7 +97,7 @@ class Scoreboard(unittest.TestCase):
                 send.assert_called_once()
 
 
-class Federation(unittest.TestCase):
+class Federation(SourceCase):
     day = "2026-12-13"
     ko = 1797165000
     page = """<title>Хоккей. Игра номер 3 13 дек 2026: РОССИЯ 25-КАЗАХСТАН (онлайн трансляция)</title>
@@ -95,7 +117,7 @@ class Federation(unittest.TestCase):
         league = '<div class="b-feed_matches_item m-now"><img alt="РОССИЯ 25"><img alt="КАЗАХСТАН"><a href="905770.html">'
         with patch.object(api, "fetch", side_effect=[league, self.page]), patch.object(api, "push_team") as send, \
                 patch.object(api, "nat_calendar", return_value={self.day: dict(o="Казахстан", kickoff=self.ko)}), \
-                patch.object(api, "team_match", side_effect=AssertionError("не нужен СЭ")), \
+                patch.object(api, "team_match", return_value=None), \
                 patch.dict(api._cache, {"tids": {}, "sent": {}}), patch.dict(api.NATL, {}, clear=True), \
                 patch.dict(api._t_try, {}, clear=True), patch.dict(api._t_page, {}, clear=True):
             api.team_tick("nat", self.ko + 3300)
@@ -119,6 +141,197 @@ class Federation(unittest.TestCase):
         extra = self.page[self.page.rindex("<li"):].replace("2 мин. Задержка соперника клюшкой", "10 мин. Дисциплинарный штраф")
         parsed = api.fhr_parse(self.page + extra, self.day, "Казахстан", "905770")
         self.assertEqual([p["min"] for p in parsed["pens"]], [2, 10, 2])
+
+
+
+class Resilience(unittest.TestCase):
+    def setUp(self):
+        isolated = tempfile.TemporaryDirectory()
+        self.addCleanup(isolated.cleanup)
+        for target in (patch.object(api, "DATA", isolated.name), patch.object(api, "_cache", {}),
+                       patch.object(api, "BOTLOG", []), patch.object(api, "TL", {k: {} for k in api.TEAMS}),
+                       patch.object(api, "LIVE", {}), patch.object(api, "TOKEN", "dummy"),
+                       patch.dict(os.environ, {"ZV_OWNER_ID": "513"})):
+            target.start()
+            self.addCleanup(target.stop)
+        self.tg = patch.object(api, "tg", return_value={"ok": True, "result": {"message_id": 41}})
+        self.send = self.tg.start()
+        self.addCleanup(self.tg.stop)
+
+    def private(self, uid, text):
+        return api.bot_update({"message": {"chat": {"id": uid, "type": "private"}, "text": text}})
+
+    def callback(self, uid, data, target=None):
+        return api.bot_update({"callback_query": {"from": {"id": uid}, "data": data,
+                               "message": {"message_id": 24, "chat": {"type": "private", "id": target or uid}}}})
+
+    def test_delivery_is_private(self):
+        api.set_sub("111222", True)
+        api.set_sub("111333", True)
+        self.send.side_effect = lambda method, **kw: ({"ok": True, "result": {"message_id": 42}}
+                if kw["chat_id"] == 111222 else {"ok": False, "description": "обрыв связи"})
+        self.assertEqual(api.push("Гол", team="toros", kind="goal", groups=False), [[111222, 42]])
+        self.assertIn("Telegram принял", self.private(111222, "/check")["text"])
+        self.assertIn("обрыв связи", self.private(111333, "/check")["text"])
+        self.assertNotIn("111333", self.private(111222, "/check")["text"])
+        self.assertNotIn("111333", self.private(111222, "/delivery")["text"])
+        self.assertIn("111333", self.private(513, "/delivery")["text"])
+        self.assertNotIn("111333", json.dumps(api.load("botlog")))
+        self.assertIsNone(api.bot_update({"message": {"chat": {"id": -4, "type": "group"}, "text": "/delivery"}}))
+
+    def test_self_check(self):
+        self.callback(12, "nt|test|send", target=13)
+        self.send.assert_not_called()
+        for _ in range(2):
+            self.callback(12, "nt|test|send")
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.kwargs["chat_id"], 12)
+        self.assertFalse(api.load("subs"))
+
+    def test_events(self):
+        api.set_sub("8", True)
+        self.assertFalse(api.wants(api.load("subs")["8"], "nat", "pen"))
+        for _ in range(2):
+            self.callback(8, "nt|nat|pen.1")
+        self.callback(8, "nt|toros|goal.0")
+        self.callback(8, "nt|sal|start.0")
+        self.callback(8, "nt|tolpar|lineup.1")
+        sb = api.load("subs")["8"]
+        self.assertTrue(api.wants(sb, "nat", "pen"))
+        self.assertFalse(api.wants(sb, "toros", "goal"))
+        self.assertTrue(api.wants(sb, "tolpar", "goal"))
+        self.assertFalse(api.wants(sb, None, "start"))
+        self.assertTrue(api.wants(sb, "tolpar", "lineup"))
+        api.set_team_mode("8", "tolpar", "fin")
+        self.assertFalse(api.wants(sb, "tolpar", "lineup"))
+        self.assertTrue(api.wants(sb, "tolpar", "final"))
+        self.assertFalse(api.wants(sb, "tolpar", "recap"))
+
+    def test_backup_and_alarm(self):
+        import zipfile
+        api.set_sub("7", True)
+        api.load("game")["7"] = {"picks": {"2026-12-13": [1, 2]}}
+        api.save("game")
+        t = 1797171600
+        api.TL["toros"] = dict(on=True, kickoff=t-1200, ts=t-600, period=1)
+        api.monitor_tick(t)
+        api.monitor_tick(t+60)
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.kwargs["chat_id"], 513)
+        with zipfile.ZipFile(os.path.join(api.DATA, "snapshots", "2026-12-13.zip")) as z:
+            self.assertEqual(json.loads(z.read("game.json")), api.load("game"))
+            self.assertEqual(json.loads(z.read("subs.json")), api.load("subs"))
+        self.assertIn("Торос", api.server_panel())
+
+    def test_sources(self):
+        day = "2026-12-13"
+        page = '<noscript><a href="/stat/vhl/2027/336/match/100470-SKA_VMF_Toros/online">13.12.2026 17:00 VHL СКА-ВМФ - Торос (1:0) live! 2-й период</a></noscript>'
+        b = api.allhockey_board(page, "toros", day, "СКА-ВМФ")
+        self.assertEqual((b["home"], b["h"], b["period"]), (False, 1, 2))
+        self.assertIsNone(api.allhockey_board(page, "toros", "2026-12-12", "СКА-ВМФ"))
+        self.assertIsNone(api.allhockey_board(page, "toros", day, "Звезда"))
+        page = '<section class="m-t m-t-date"><li class="m-date">13 декабря, воскресенье</li><li class="m-ok"><a><u>Ок</u><b>Россия</b><i>5:1</i><b>Казахстан</b></a></li></section>'
+        live = api.livesport_board(page, "nat", day, "Казахстан")
+        self.assertEqual((live["code"], live["h"], live["a"]), ("finished", 5, 1))
+        self.assertIsNone(api.livesport_board(page, "nat", "2026-12-14", "Казахстан"))
+
+    def test_consensus(self):
+        st = {}
+        first = api.board_state("1-й период", 0, 0)
+        second = api.board_state("2-й период", 1, 0)
+        rows = [("ВХЛ", first), ("Спорт-Экспресс", second), ("AllHockey", second)]
+        winner, meta = api.choose_board(rows, {}, False, st, 200)
+        self.assertEqual((winner["period"], meta["sync"]), (2, "conflict"))
+        prev = dict(us=0, them=1, period=2)
+        self.assertIsNone(api.choose_board(rows[:1], prev, False, st, 210)[0])
+        dropped = [("ВХЛ", dict(second, h=0))]
+        self.assertIsNone(api.choose_board(dropped, prev, False, st, 220)[0])
+        self.assertTrue(api.choose_board(dropped, prev, False, st, 270)[1]["correction"])
+
+    def test_statistics_and_strength(self):
+        import gzip
+        for key, file, shots in [("toros", "vhl-online-904444", [37, 22]), ("tolpar", "mhl-text-903455", [49, 26])]:
+            with gzip.open(os.path.join(os.path.dirname(__file__), "fixtures", file + ".html.gz"), "rt") as f:
+                html = f.read()
+            self.assertEqual(api.league_header(html, key)["code"], "finished")
+            per = api.period_stats(api.league_stats(html), False)
+            self.assertEqual(per["now"]["sog"], shots[::-1])
+            self.assertEqual([x["p"] for x in per["ps"]], [1, 2, 3])
+        data = dict(period=2, clock=1320, pens=[dict(mine=False, t=1290, min=2)])
+        self.assertEqual(api.strength_at(data), {"ours": True, "left": 90, "t": 1320})
+        self.assertIsNone(api.strength_at(dict(data, goals=[dict(t=1310, mine=True)])))
+        self.assertIsNone(api.strength_at(dict(data, clock=1450)))
+
+    def test_no_invented_goals_when_sources_fail(self):
+        key, day = "toros", "2026-12-13"
+        ko = api.ko_at(day, "17:00")
+        game = {"o": "СКА-ВМФ", "home": False, "msk": "17:00"}
+        with patch.object(api, "team_match", side_effect=OSError), patch.object(api, "online_feed", return_value=None), \
+                patch.object(api, "season_team", return_value={day: game}), patch.object(api, "farm_tg_lineup"), \
+                patch.object(api, "extra_sources", return_value={"AllHockey": lambda: api.board_state("2-й период", 1, 2)}) as source:
+            api.team_tick(key, ko+3800)
+            l = api.TL[key]
+            self.assertEqual((l["us"], l["them"], l["goals"], l["source"]), (2, 1, [], "AllHockey"))
+            source.return_value = {}
+            api.team_tick(key, ko+3900)
+            self.assertTrue(l["wait"])
+            self.assertEqual((l["us"], l["them"], l["ts"]), (2, 1, ko+3800))
+            self.send.assert_not_called()
+
+    def test_salavat_board_and_recovery(self):
+        day = "2026-12-13"
+        ko = api.ko_at(day, "17:00")
+        game = dict(o="Ак Барс", home=True, kickoff=ko)
+        board = api.board_state("1-й период", 1, 0)
+        with patch.object(api, "calendar", return_value={day: game}), patch.object(api, "se_match_id", return_value=None), \
+                patch.object(api, "extra_sources", return_value={"AllHockey": lambda: board}), \
+                patch.object(api, "push", return_value=[]) as push, patch.object(api, "chat_mk", return_value={}):
+            api.live_tick(ko+100)
+            api.live_tick(ko+120)
+            self.assertEqual((api.LIVE["us"], api.LIVE["them"], api.LIVE["period"]), (1, 0, 1))
+            self.assertEqual([x.kwargs.get("kind") for x in push.call_args_list], ["start", "goal"])
+            with patch.object(api, "sr_match_id", return_value="42"), patch.object(api, "fetch", return_value=""), \
+                    patch.object(api, "parse_goals", return_value=[(99, "Иван Иванов", [])]), \
+                    patch.object(api, "our_surnames", return_value={"Иванов"}):
+                api.sr_goals_tick(day, game, ko+135)
+                self.assertEqual(push.call_count, 2)
+                self.assertEqual(api.LIVE["goals"][0]["who"], "Иван Иванов")
+
+    def test_slow_source_does_not_block_others(self):
+        import threading
+        ready, release = threading.Event(), threading.Event()
+
+        def slow():
+            ready.set()
+            release.wait(5)
+            return "finished"
+
+        def fast():
+            ready.wait(1)
+            return "live"
+
+        key = ("test", "2026-12-13")
+        try:
+            result = api.read_sources(*key, {"a": slow, "b": fast}, timeout=0.1)
+            self.assertEqual(result, {"b": "live"})
+        finally:
+            release.set()
+        self.assertEqual(api.read_sources(*key, {"a": lambda: "duplicate"}), {"a": "finished"})
+
+    def test_nat_assist_edit(self):
+        st = {"goals": [], "fin": False}
+        rec = {"home": True, "o": "Казахстан"}
+        goal = dict(t=704, p=1, who="Егор Сурин", ast=[], home=True, h=1, a=0)
+        se = dict(h=1, a=0, goals=[goal], pens=[])
+        with patch.object(api, "push_team", return_value=[[71, 22]]) as send:
+            api.nat_events("nat", rec, se, st, 100, False)
+            goal["ast"] = ["Никита Гусев"]
+            api.nat_events("nat", rec, se, st, 130, False)
+            api.nat_events("nat", rec, se, st, 140, False)
+            send.assert_called_once()
+            self.send.assert_called_once()
+            self.assertEqual(self.send.call_args.args[0], "editMessageText")
+            self.assertIn("Никита Гусев", self.send.call_args.kwargs["text"])
 
 
 if __name__ == "__main__":

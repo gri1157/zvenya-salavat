@@ -26,7 +26,7 @@ import re
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as wait_sources
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote
@@ -457,6 +457,10 @@ def set_sub(uid, on):
             save("subs")
 
 
+# В публичном статусе только результаты проверки запуска, без адресов и идентификаторов.
+BOT_SETUP = {}
+
+
 def bot_setup():
     if not (TOKEN and APP):
         print("бот не настроен: нет токена или адреса сайта", file=sys.stderr)
@@ -465,11 +469,15 @@ def bot_setup():
            allowed_updates=["message", "my_chat_member", "callback_query"])
     print("webhook:", (r or {}).get("ok"), (r or {}).get("description", ""), flush=True)
     # /goals, /toros, /tolpar, /nat работают как раньше, но в меню их нет: всё то же — в /settings
-    tg("setMyCommands", commands=[{"command": "start", "description": "Открыть приложение"},
+    commands = tg("setMyCommands", commands=[{"command": "start", "description": "Открыть приложение"},
                                   {"command": "settings", "description": "Уведомления: что присылать по каждой команде"},
+                                  {"command": "check", "description": "Проверить подписку и доставку"},
                                   {"command": "table", "description": "Рейтинг прогнозистов"},
                                   {"command": "calendar", "description": "Матчи «Салавата» в календарь телефона"},
                                   {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"}])
+    hook = tg("getWebhookInfo") or {}
+    BOT_SETUP.update(webhook=bool(hook.get("ok") and (hook.get("result") or {}).get("url") == APP + "/api/tg/hook"),
+                     commands=bool((commands or {}).get("ok")), checked=int(time.time()))
     tg("setChatMenuButton", menu_button={"type": "web_app", "text": "Играть", "web_app": {"url": APP + "/"}})
     tg("setMyShortDescription", short_description=SHORT_DESCRIPTION)
     tg("setMyDescription", description=DESCRIPTION)
@@ -490,7 +498,7 @@ def send_error(r):
 
 def group_push(text, silent=False, log=True, **extra):
     """Сообщение во все чаты болельщиков; возвращает [(чат, номер сообщения)] — по ним потом дописываем передачи."""
-    out, n, errors = [], 0, []
+    out, n, errors, receipts = [], 0, [], {}
     for cid, gr in list(load("groups").items()):
         if not gr.get("on"):
             continue
@@ -501,6 +509,7 @@ def group_push(text, silent=False, log=True, **extra):
                 load("groups")[cid]["on"] = False
                 save("groups")
         mid = ((r or {}).get("result") or {}).get("message_id")
+        receipts[cid] = "" if mid else send_error(r)[:96]
         if mid:
             out.append([int(cid), mid])
         else:
@@ -508,6 +517,7 @@ def group_push(text, silent=False, log=True, **extra):
         time.sleep(0.05)
     if log and n:
         try:
+            record_delivery("[чаты] " + text, "groups", None, receipts)
             botlog_add("[чаты болельщиков] " + text, len(out), n - len(out), sorted(set(errors))[:3])
         except Exception as e:
             print("журнал рассылок:", e, file=sys.stderr)
@@ -537,8 +547,12 @@ def table_text():
         f"{medals.get(i, str(i + 1) + '.')} {n} — {pts} {ru_pts(pts)} ({gp} м.)" for i, (n, pts, gp) in enumerate(rows))
 
 
+def configured_owner():
+    return str(os.environ.get("ZV_OWNER_ID") or load("owner").get("id") or "")
+
+
 def owner_id():
-    o = load("owner").get("id")
+    o = configured_owner()
     if o:
         return o
     names = load("names")
@@ -665,7 +679,7 @@ def final_whistle(d, g, us, them, suffix, scorers, glist=""):
     scored.sort(key=lambda r: -r[2])
     top = "\n".join(f"{'🥇🥈🥉'[i]} {names.get(u, '') or 'Болельщик'} — {p} {ru_pts(p)}" for i, (u, _, p, _) in enumerate(scored[:3]) if p > 0)
     text = f"🏁 Матч окончен!\n{line}\n{mood}" + (f"\n\n{glist}" if glist else "")
-    push(text, groups=False)
+    push(text, groups=False, kind="final")
     group_push(text + (f"\n\nЛучшие прогнозы на счёт:\n{top}" if top else ""), reply_markup=kb_url("🏆 Рейтинг и прогнозы"))
     for rank, (uid, pk, pts, why) in enumerate(scored, 1):
         mine = f"{pk.get('gf')}:{pk.get('ga')}" if g.get("home") else f"{pk.get('ga')}:{pk.get('gf')}"
@@ -747,12 +761,14 @@ def bot_update(u):
     if cmd == "/start":
         set_sub(uid, True)
         return {"method": "sendMessage", "chat_id": chat["id"], "text": WELCOME, "parse_mode": "HTML", "reply_markup": kb("🏒 ИГРАТЬ")}
-    if cmd == "/admin" and uid == owner_id():
-        with LOCK:
-            if not load("owner").get("id"):
-                load("owner")["id"] = uid
-                save("owner")
-        return {"method": "sendMessage", "chat_id": chat["id"], "text": admin_text()}
+    if cmd == "/check":
+        text, mk = check_message(uid)
+        return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
+    if cmd == "/delivery" and uid == configured_owner():
+        return {"method": "sendMessage", "chat_id": chat["id"], "text": delivery_report(), "protect_content": True}
+    if cmd == "/admin" and uid == str(owner_id()):
+        panel = server_panel() if uid == configured_owner() else ""
+        return {"method": "sendMessage", "chat_id": chat["id"], "text": (admin_text() + panel)[:3900], "protect_content": True}
     if cmd == "/users" and uid == owner_id():
         text, mk = users_text()
         ans = {"method": "sendMessage", "chat_id": chat["id"], "text": text}
@@ -1062,7 +1078,7 @@ def shootout_tick(now):
             sent[key] = int(now)
             save("sent")
         text = shootout_text(g, rec)
-        push(text, groups=False, reply_markup=kb("📊 Открыть разбор", "#razbor"))
+        push(text, groups=False, kind="recap", reply_markup=kb("📊 Открыть разбор", "#razbor"))
         group_push(text, reply_markup=kb_url("📊 Открыть разбор", "razbor"))
         return True
     return False
@@ -1136,6 +1152,8 @@ def lineup_tick(now, get=None, get_bytes=None):
     if TOKEN and o:
         tg("sendMessage", chat_id=int(o), text=(f"📋 Состав на матч с {g['o']} взят из канала клуба (пост {post['id']}), он уже в приложении."
                                                 if rec["ok"] else f"⚠️ Состав на матч с {g['o']} не распознан: {rec['error']}. В приложении он не показан."))
+    if rec["ok"]:
+        optional_notice("sal", "lineup", f"📋 Состав «Салавата» на матч с «{g['o']}» в приложении · {APP}/#games")
     return rec["ok"]
 
 
@@ -1166,7 +1184,8 @@ def bot_status(now=None):
     (она краснеет, и владельцу приходит сообщение) и для ручной проверки: /api/public/status. Без id и имён получателей."""
     now = now or time.time()
     t = datetime.fromtimestamp(now, UFA)
-    out = {"now": int(now), "started": int(_BOT_T0)}
+    out = {"now": int(now), "started": int(_BOT_T0), "bot_version": RUN_VERSION,
+           "telegram_setup": dict(BOT_SETUP), "backup_today": load("monitor").get("day") == t.date().isoformat()}
     try:
         with open(PAGE, encoding="utf8") as f:
             page = f.read()
@@ -1242,6 +1261,8 @@ def bot_status(now=None):
         n = dict(NATL)
         ready = n.get("d") == day and (n.get("fin") or (n.get("period") and now - n.get("ts", 0) < 300))
         chk("Сборная России: трансляция", ready, "" if ready else "нет периода или данные старше 5 минут")
+    for warning in live_warnings(now):
+        chk(warning, False)
     out["checks"] = checks
     out["ok"] = all(c["ok"] for c in checks)
     try:  # объявления из news.json: какие запланированы и ушли ли
@@ -1300,7 +1321,7 @@ def razbor_tick(now):
         extra = ""
     if extra:
         text = text.rstrip() + "\n\n" + extra
-    push(text, groups=False, reply_markup=kb("📊 Открыть разбор", "#razbor"))
+    push(text, groups=False, kind="recap", reply_markup=kb("📊 Открыть разбор", "#razbor"))
     group_push(text, reply_markup=kb_url("📊 Открыть разбор", "razbor"))
     return True
 
@@ -1624,9 +1645,11 @@ def sr_goals_tick(d, g, now):
         if k in done:
             continue
         done.append(k)
+        if us + them <= st.get("reserve_total", 0):
+            continue
         ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
         head = f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}"
-        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine, about=[who] if mine else None, **chat_mk(d))
+        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine, kind="goal", about=[who] if mine else None, **chat_mk(d))
         if ast:
             st.setdefault("ast", {})[k] = ast
         else:  # передачи допишем, когда появятся
@@ -1749,6 +1772,234 @@ def botlog_add(text, ok, fail, err=None):
         save("botlog")
 
 
+# Персональные записи доступны только в личном чате. В публичный botlog попадают лишь суммы.
+EVENTS = {"lineup": "Состав", "start": "Начало матча", "goal": "Голы и отмены", "pen": "Удаления",
+          "period": "Периоды", "final": "Итог", "recap": "Подробный разбор"}
+CLUBS = {"sal": "Салават", "toros": "Торос", "tolpar": "Толпар", "nat": "Россия"}
+
+
+def chosen_events(sb, key):
+    custom = sb.get("events_" + key)
+    if custom is not None:
+        return set(custom).intersection(EVENTS)
+    mode = team_mode(sb, key) if key != "sal" else ("all" if sb.get("goals", True) else "off")
+    if mode != "all":
+        return {"final"} if mode == "fin" else set()
+    # Существующим подписчикам не включаем новые рассылки без их выбора.
+    flags = {"start", "goal", "final"}
+    if key != "nat":
+        flags.add("pen")
+    if key == "sal":
+        flags.update(("period", "recap"))
+    return flags
+
+
+def event_menu(uid, key):
+    selected = chosen_events(load("subs").get(uid, {}), key)
+    rows = [[{"text": ("✅ " if ev in selected else "▫️ ") + title,
+              "callback_data": f"nt|{key}|{ev}.{int(ev not in selected)}"}] for ev, title in EVENTS.items()]
+    rows.append([{"text": "← Все команды", "callback_data": "nt|menu|back"}])
+    return (f"🔔 {CLUBS[key]} · выбрано {len(selected)} из {len(EVENTS)}\n"
+            "Изменения сохраняются сразу. Состав и статистика приходят при наличии данных.",
+            {"inline_keyboard": rows})
+
+
+def event_setting(uid, key, ev, enabled):
+    with LOCK:
+        sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
+        for t in TEAMS:
+            sb.setdefault("m_" + t, team_mode(sb, t))
+        flags = chosen_events(sb, key)
+        (flags.add if enabled else flags.discard)(ev)
+        sb["events_" + key] = sorted(flags)
+        if key == "sal":
+            sb["goals"] = bool(flags)
+        else:
+            sb["m_" + key] = "off" if not flags else "fin" if flags == {"final"} else "all"
+        if enabled:
+            sb["on"] = True
+        save("subs")
+
+
+def optional_notice(key, kind, text):
+    # Не посылаем в группы и не пишем пустую рассылку в журнал.
+    if any(wants(sb, key, kind) for sb in list(load("subs").values())):
+        push(text, groups=False, team=key, kind=kind, silent=True)
+
+
+def record_delivery(text, team, kind, receipts):
+    if not receipts:
+        return
+    with LOCK:
+        rows = load("delivery").setdefault("rows", [])
+        rows.append({"t": int(time.time()), "title": text.split("\n")[0][:85], "team": team or "sal",
+                     "kind": kind, "ok": [uid for uid, value in receipts.items() if not value],
+                     "failed": {uid: value for uid, value in receipts.items() if value}})
+        del rows[:-100]
+        save("delivery")
+
+
+def ufa_time(ts):
+    return datetime.fromtimestamp(ts, UFA).strftime("%d.%m %H:%M")
+
+
+def check_message(uid):
+    with LOCK:
+        sb = load("subs").get(uid, {})
+        lines = ["🔔 Моя подписка", "Включена" if sb.get("on") else "Выключена · включить /remind"]
+        for key, name in CLUBS.items():
+            selected = chosen_events(sb, key)
+            lines.append(name + " — " + (", ".join(v.lower() for e, v in EVENTS.items() if e in selected) or "выкл"))
+        for r in reversed(load("delivery").get("rows", [])):
+            if uid in r["ok"] or uid in r["failed"]:
+                lines += ["", ufa_time(r["t"]) + " · " + r["title"],
+                          "Telegram принял сообщение" if uid in r["ok"] else "Без подтверждения · " + r["failed"][uid]]
+                break
+        else:
+            lines.append("\nВ журнале ещё нет ваших рассылок.")
+    lines.append("Настроить события — /settings. Бот не видит, прочитано ли сообщение.")
+    return "\n".join(lines), {"inline_keyboard": [[{"text": "Проверить доставку", "callback_data": "nt|test|send"}]]}
+
+
+def self_test(uid):
+    with LOCK:
+        checks = load("selftests")
+        now = int(time.time())
+        if now - checks.get(uid, 0) < 30:
+            return "Проверка уже запущена. Повторить можно через 30 секунд."
+        checks[uid] = now
+        save("selftests")
+    result = tg("sendMessage", chat_id=int(uid), text="🏒 Тестовое уведомление. Если видите этот текст, сообщение дошло.")
+    return "Telegram принял тест" if (result or {}).get("ok") else "Нет подтверждения от Telegram"
+
+
+def delivery_report():
+    lines = ["📬 Последние рассылки · время Уфы"]
+    with LOCK:
+        rows = list(load("delivery").get("rows", []))
+    for r in reversed(rows[-10:]):
+        lines += ["", ufa_time(r["t"]) + " · " + r["title"],
+                  f"Принято {len(r['ok'])} · без подтверждения {len(r['failed'])}"]
+        for uid, why in list(r["failed"].items())[:8]:
+            lines.append(f"Чат {uid} · {why[:64]}")
+    return ("\n".join(lines) if rows else "Журнал пока пуст.")[:3900]
+
+
+def live_warnings(now):
+    warnings = []
+    day = datetime.fromtimestamp(now, UFA).date().isoformat()
+    for key, data in [("sal", LIVE), *TL.items()]:
+        live = dict(data)
+        ko = live.get("kickoff")
+        if not live.get("on") or (live.get("d") and live["d"] != day):
+            cal = calendar() if key == "sal" else nat_calendar() if key == "nat" else season_team(key)
+            game = cal.get(day) or {}
+            expected = game.get("kickoff") or (ko_at(day, game["msk"]) if game.get("msk") else None)
+            if expected and 600 <= now - expected <= 3 * 3600:
+                warnings.append(CLUBS[key] + " — матч по расписанию без трансляции")
+            continue
+        if live.get("fin") or not ko or not 600 <= now - ko <= 5 * 3600:
+            continue
+        if not live.get("period") or now - live.get("ts", 0) > 300:
+            warnings.append(CLUBS[key] + " — нет свежего табло")
+        elif live.get("sync") == "conflict" and now - live.get("conflict_since", now) > 120:
+            warnings.append(CLUBS[key] + " — расходятся источники")
+        elif not live.get("intermission") and now - live.get("activity", now) > 25 * 60:
+            warnings.append(CLUBS[key] + " — 25 минут без изменений, проверьте эфир")
+    return warnings
+
+
+def server_panel():
+    with LOCK:
+        history = load("monitor")
+        counts = history.get("counts", {})
+        before = counts.get((datetime.now(UFA).date() - timedelta(days=1)).isoformat())
+        count = sum(bool(v.get("on")) for v in load("subs").values())
+        backup = history.get("backup")
+        issues = history.get("issues", [])
+        last = load("delivery").get("rows", [])[-1:]
+    lines = ["", "🩺 Сервер работает · бот " + (RUN_VERSION or "—") + " · приложение " + (page_version() or "—"),
+             f"Подписчики {count}" + (f" · со вчера {count - before:+d}" if before is not None else ""),
+             "Копия данных · " + (ufa_time(backup) if backup else "пока нет")]
+    for key, current in [("sal", LIVE), *TL.items()]:
+        l = dict(current)
+        status = "завершён" if l.get("fin") else "в эфире" if l.get("period") else "ожидание"
+        lines.append(CLUBS[key] + " · " + (f"{status} {l.get('us', 0)}:{l.get('them', 0)}" if l.get("on") else "нет матча"))
+        if l.get("sources"):
+            lines.append(" · ".join(s["name"] + " " + s["score"] for s in l["sources"]))
+    for r in last:
+        lines.append(f"Последняя рассылка · принято {len(r['ok'])}, без подтверждения {len(r['failed'])}")
+    return "\n".join(lines + ["⚠️ " + s for s in issues] + ["/delivery — журнал · /check — тест"])
+
+
+def daily_backup(now):
+    # Сервису разрешена запись только в ZV_DATA. Архивируем JSON из корня без самих копий.
+    import zipfile
+    dest = os.path.join(DATA, "snapshots")
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    name = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d.zip")
+    path = os.path.join(dest, name)
+    with LOCK:
+        files = {f: open_bytes(os.path.join(DATA, f)) for f in os.listdir(DATA)
+                 if f.endswith(".json") and not os.path.islink(os.path.join(DATA, f))}
+    if not files:
+        return
+    with zipfile.ZipFile(path + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
+        for f, data in files.items():
+            json.loads(data)
+            z.writestr(f, data)
+    with zipfile.ZipFile(path + ".tmp") as z:
+        if z.testzip():
+            raise ValueError("Повреждён архив")
+    os.replace(path + ".tmp", path)
+    for old in sorted(f for f in os.listdir(dest) if re.fullmatch(r"\d{4}-\d\d-\d\d\.zip", f))[:-14]:
+        os.unlink(os.path.join(dest, old))
+    return True
+
+
+def open_bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def monitor_tick(now):
+    day = datetime.fromtimestamp(now, UFA).date().isoformat()
+    monitor = load("monitor")
+    issues = live_warnings(now)
+    if monitor.get("day") != day:
+        try:
+            if daily_backup(now):
+                monitor.update(day=day, backup=int(now))
+        except (OSError, ValueError, RuntimeError) as e:
+            issues.append("Не создана резервная копия · " + type(e).__name__)
+    with LOCK:
+        rows = list(load("delivery").get("rows", []))
+        recent = [r for r in rows if now - r["t"] < 900 and r["failed"]]
+        if recent:
+            issues.append("Есть сообщения без подтверждения Telegram · /delivery")
+        counts = monitor.setdefault("counts", {})
+        counts[day] = sum(bool(sb.get("on")) for sb in load("subs").values())
+        for old in sorted(counts)[:-32]:
+            del counts[old]
+        monitor["issues"] = issues
+        owner = configured_owner()
+        alert = owner and issues and now - monitor.get("last_alert", 0) >= 1800
+        if alert:
+            monitor["last_alert"] = int(now)
+        save("monitor")
+    if alert:
+        tg("sendMessage", chat_id=int(owner), text="⚠️ Проверка бота\n" + "\n".join(issues))
+
+
+def monitor_loop():
+    while True:
+        try:
+            monitor_tick(time.time())
+        except Exception as e:
+            print("мониторинг:", type(e).__name__, file=sys.stderr)
+        time.sleep(60)
+
+
 def wants(sb, team, kind):
     """Прислать ли подписчику: «Салават» — «Матч онлайн» (/goals); другие команды — режим из /settings: все голы, только итог, выкл."""
     if not sb.get("on"):
@@ -1759,7 +2010,9 @@ def wants(sb, team, kind):
         return sb.get("mv", True)
     if kind == "farmday":  # утренняя сводка: как сыграли игроки «Салавата» в «Торосе» и «Толпаре»
         return sb.get("fd", True)
-    if not team:
+    if kind in EVENTS:
+        return kind in chosen_events(sb, team or "sal")
+    if not team or team == "sal":
         return sb.get("goals", True)
     m = team_mode(sb, team)
     return m == "all" or (m == "fin" and kind == "final")
@@ -1771,9 +2024,10 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     этот игрок в «Моих игроках», даже если такие сообщения у них выключены.
     Шлёт в 4 потока (до ~25 сообщений в секунду, лимит Telegram — 30), чтобы последний подписчик не ждал минуту.
     Возвращает [(чат, номер сообщения)]."""
-    uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind) or (about and fav_hit(sb, about))]
+    uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind)
+            or (about and fav_hit(sb, about) and not (kind in EVENTS and "events_" + (team or "sal") in sb))]
 
-    errs = []
+    errs, receipts = [], {}
 
     def one(uid):
         r = tg("sendMessage", chat_id=int(uid), text=text, disable_notification=silent, **extra)
@@ -1783,6 +2037,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
         mid = ((r or {}).get("result") or {}).get("message_id")
         if not mid:
             errs.append(send_error(r))
+        receipts[uid] = "" if mid else send_error(r)[:96]
         return [int(uid), mid] if mid else None
 
     with ThreadPoolExecutor(max_workers=4) as ex:
@@ -1791,6 +2046,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     if groups:
         out += group_push(text, silent=silent, log=True, **(extra if gextra is None else gextra))
     try:
+        record_delivery(text, team, kind, receipts)
         botlog_add(text, n_ok, len(uids) - n_ok, sorted(set(errs))[:3] or None)
     except Exception as e:
         print("журнал рассылок:", e, file=sys.stderr)
@@ -1970,7 +2226,7 @@ def se_team_sums(page):
     return {t: d for t, d in out.items() if d["n"] >= 5}
 
 
-def parse_se_stats(page):
+def parse_se_stats(page, name="Салават"):
     """Накопленная статистика матча со страницы «Спорт-Экспресса»: {ключ: [салават, соперник]}.
     Блок «Статистика матча» — по обеим командам (броски в створ, голы в большинстве, силовые, штраф).
     Блоки (БлБ — броски, которые заблокировали игроки команды) и вбрасывания (ВВбр — выиграно) — суммы по игрокам
@@ -1983,7 +2239,9 @@ def parse_se_stats(page):
         return None
     seg = txt[i:i + 600]
     head = seg[len("Статистика матча"):seg.find("Броски в створ")] if "Броски в створ" in seg else ""
-    ours_first = head.strip().startswith("Салават")
+    if name != "Салават" and name not in head:
+        return None
+    ours_first = head.strip().startswith(name)
     out = {}
     for key, label in SE_STAT:
         m = re.search(re.escape(label) + r"\s+(\d+)\s+(\d+)", seg)
@@ -1993,12 +2251,14 @@ def parse_se_stats(page):
     if "sog" not in out:
         return None
     sums = se_team_sums(page)
-    ours = next((d for t, d in sums.items() if t.startswith("Салават")), None)
-    opps = [d for t, d in sums.items() if not t.startswith("Салават")]
+    ours = next((d for t, d in sums.items() if t.startswith(name)), None)
+    opps = [d for t, d in sums.items() if not t.startswith(name)]
     if ours and len(opps) == 1:
         out["blk"] = [ours["blk"], opps[0]["blk"]]
         if ours["fo"] and opps[0]["fo"]:
             out["fo"] = [ours["won"], opps[0]["won"]]
+        return out
+    if name != "Салават":
         return out
     blk = fo_all = fo_won = 0
     seen = False
@@ -2128,7 +2388,7 @@ def period_tick(d, g, st, se, stt, rows, now, late):
     if late:
         return
     final = (rows[-1][4], rows[-1][5]) if rows else (0, 0)
-    push(period_text(g, target, st["snap"], period_score(rows, target, final)), silent=True)
+    push(period_text(g, target, st["snap"], period_score(rows, target, final)), silent=True, kind="period")
 
 
 def period_final(d, g, st, se, rows, us, them, now, late):
@@ -2146,10 +2406,10 @@ def period_final(d, g, st, se, rows, us, them, now, late):
     if late:
         return
     if not sent_last:
-        push(period_text(g, last, sn, period_score(rows, last, (us, them))), silent=True)
+        push(period_text(g, last, sn, period_score(rows, last, (us, them))), silent=True, kind="period")
     text = periods_table(g, sn, rows, (us, them))
     if text:
-        push(text, silent=True)
+        push(text, silent=True, kind="recap")
 
 
 def pen_seen(keys, t, who):
@@ -2198,12 +2458,15 @@ def live_set(d, g, now, us, them, period, feed, pens=None, st=None, x=None, per=
     goals = [dict(f, a=ast.get(f"{f['t']}|{f['who']}", []), at=at(f"{f['t']}|{f['who']}", f["t"])) for f in feed[-30:]]
     pens = [dict(x, at=at(f"p|{x['t']}|{x['who']}", x["t"])) for x in (pens or [])]
     per = per or (LIVE.get("per") if LIVE.get("d") == d else None) or load("finals").get(d, {}).get("per")  # страница могла перестать отдавать цифры
+    prev = dict(LIVE)
     LIVE.clear()
     if x is None:
         x = "Б" if period == 5 else "ОТ" if period == 4 else ""
     LIVE.update(on=True, d=d, o=g["o"], home=bool(g.get("home")), us=us, them=them, period=period, x=x,
                 goals=goals, pens=pens, kickoff=int(g["kickoff"]),
                 fin=bool(st.get("fin")) or now > g["kickoff"] + 3 * 3600, ts=int(now))
+    LIVE.update(st.get("verification", {}))
+    feed_meta(LIVE, prev, now)
     if per:
         LIVE["per"] = per
     if LIVE["fin"] and x == "Б":
@@ -2369,23 +2632,43 @@ def live_tick(now):
     if not st["kick"] and now >= g["kickoff"]:
         st["kick"] = True
         if not late:
-            push(f"🏒 Матч начинается!\n{teams}", **chat_mk(d))
-    se = None
-    try:
+            push(f"🏒 Матч начинается!\n{teams}", kind="start", **chat_mk(d))
+    def express():
         mid = se_match_id(d, g["o"])
-        if mid:
-            page = fetch(f"{SE}/hockey/L/matchcenter/{mid}/")
-            se = parse_se(page)
-            if not se["ours"]:
-                se = None
-            else:
-                se["state"] = se_state(page, mid)
-                try:
-                    se["stats"] = parse_se_stats(page)
-                except Exception as e:
-                    print("статистика периодов:", e, file=sys.stderr)
-    except Exception as e:
-        print("матч онлайн:", e, file=sys.stderr)
+        if not mid:
+            return None
+        page = fetch(f"{SE}/hockey/L/matchcenter/{mid}/")
+        parsed = parse_se(page)
+        if not parsed["ours"]:
+            return None
+        parsed["state"] = se_state(page, mid)
+        try:
+            parsed["stats"] = parse_se_stats(page)
+        except (ValueError, TypeError, KeyError):
+            parsed["stats"] = None
+        return parsed
+
+    jobs = {"СЭ": express}
+    if now >= g["kickoff"]:
+        jobs.update(extra_sources("sal", d, g["o"]))
+    responses = read_sources("sal", d, jobs)
+    se = responses.get("СЭ")
+    board = None
+    if se and se.get("period"):
+        h, a = se["goals"][-1][2:] if se["goals"] else (0, 0)
+        code = (se.get("state") or {}).get("code") or ""
+        board = dict(h=h, a=a, period=se["period"], code=code)
+    prior = dict(LIVE) if LIVE.get("d") == d else {}
+    selection, verification = choose_board([("Спорт-Экспресс", board), ("AllHockey", responses.get("AllHockey")),
+                                            ("LiveSport", responses.get("LiveSport"))], prior, g["home"], st, now)
+    fallback = selection if selection and verification.get("source") != "Спорт-Экспресс" else None
+    st["verification"] = verification
+    if fallback:
+        verification["fallback"] = True
+    if board and verification.get("sync") == "conflict" and (not selection or (fallback and
+            (board["h"], board["a"]) != (fallback["h"], fallback["a"]))):
+        # Не отправляем события из карточки, счёт которой опровергли два других сайта.
+        se = None
     if se and now >= g["kickoff"] - 60:
         home = bool(g.get("home"))
         rows = []  # (ключ, секунда, автор, наш ли гол, наши, их)
@@ -2422,7 +2705,7 @@ def live_tick(now):
                 before = [r for r in src_rows if r[1] <= (p - 1) * 1200] if p < 5 else src_rows
                 us, them = (before[-1][4], before[-1][5]) if before else (0, 0)
                 head = {4: "⏱ Начался овертайм!", 5: "🎯 Серия буллитов!"}.get(p, f"▶️ Начался {p}-й период")
-                push(f"{head}\n{score_line(g, us, them)}")
+                push(f"{head}\n{score_line(g, us, them)}", kind="period")
         if st["src"] == "se":
             keys = [r[0] for r in rows]
             gone = [k for k in st["goals"] if k not in keys]
@@ -2432,19 +2715,19 @@ def live_tick(now):
                     st["goals"] = [k for k in st["goals"] if k in keys]
                     st["down"] = 0
                     us, them = (rows[-1][4], rows[-1][5]) if rows else (0, 0)
-                    push(f"❌ Гол отменён\n{score_line(g, us, them)}")
+                    push(f"❌ Гол отменён\n{score_line(g, us, them)}", kind="goal")
             else:
                 st["down"] = 0
             for k, t, who, mine, us, them in rows:
                 if k in st["goals"]:
                     continue
                 st["goals"].append(k)
-                if late:
+                if late or us + them <= st.get("reserve_total", 0):
                     continue
                 ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
                 head = (f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}" if mine is False else f"Гол{ot.lower()}!")
                 # гол уходит сразу; передачи допишем в это же сообщение, когда их опубликуют
-                msgs = push(goal_text(g, head, us, them, who, t, []), silent=mine is False, **chat_mk(d))
+                msgs = push(goal_text(g, head, us, them, who, t, []), silent=mine is False, kind="goal", **chat_mk(d))
                 st["pend"].append({"t": t, "who": who, "head": head, "us": us, "them": them, "msgs": msgs, "t0": now})
         # удаления обеих команд
         ours = our_surnames()
@@ -2463,7 +2746,7 @@ def live_tick(now):
                 continue
             mine = is_ours(who, ours)
             team = " («Салават Юлаев»)" if mine else f" ({g['o']})" if mine is False else ""
-            push(f"⛔ Удаление{team}\n{who}{' — ' + why if why else ''}, {t // 60}:{t % 60:02d}", silent=mine is False)
+            push(f"⛔ Удаление{team}\n{who}{' — ' + why if why else ''}, {t // 60}:{t % 60:02d}", silent=mine is False, kind="pen")
         if st["pend"]:
             assists_tick(d, g, st, now)
         try:
@@ -2485,7 +2768,7 @@ def live_tick(now):
             st["catch"] = True
             per = PERIOD_NAME.get(se["period"], "")
             push(f"📡 Матч онлайн подключился{(' — ' + per) if per else ''}\n{score_line(g, us, them)}"
-                 + (f"\n{goals_list(d, g, st, rows)}" if rows else ""))
+                 + (f"\n{goals_list(d, g, st, rows)}" if rows else ""), kind="start")
         if stt.get("code") == "finished" and not st.get("fin"):
             st["fin"] = True
             if stt.get("home") is not None:
@@ -2517,9 +2800,34 @@ def live_tick(now):
         sent[d + "live"] = st
         save("sent")
     if st["src"] == "sr":
-        sr_goals_tick(d, g, now)
+        try:
+            sr_goals_tick(d, g, now)
+        except Exception as e:
+            print("Sports.ru:", type(e).__name__, file=sys.stderr)
     elif not se and not LIVE.get("on") and now >= g["kickoff"]:
         live_set(d, g, now, 0, 0, 0, [])
+    if fallback and not st.get("fin"):
+        us, them = (fallback["h"], fallback["a"]) if g["home"] else (fallback["a"], fallback["h"])
+        visible = dict(LIVE) if LIVE.get("d") == d else prior
+        if sum((us, them)) >= visible.get("us", 0) + visible.get("them", 0) or verification.get("correction"):
+            prev_score = st.get("reserve_score", [prior.get("us", 0), prior.get("them", 0)])
+            final = fallback["code"] == "finished"
+            if not late and [us, them] != prev_score and [us, them] != [visible.get("us"), visible.get("them")] and not final:
+                label = "Исправление счёта" if verification.get("correction") else "Счёт по табло"
+                push("🏒 " + label + "\n" + score_line(g, us, them), kind="goal")
+            st["reserve_score"] = [us, them]
+            st["reserve_total"] = us + them
+            st["fin"] = final
+            keep = [r for r in visible.get("goals", []) if r["us"] <= us and r["them"] <= them]
+            live_set(d, g, now, us, them, fallback["period"], keep, st=st, x=fallback["x"])
+            LIVE["score_only"] = True
+            with LOCK:
+                sent[d + "live"] = st
+                save("sent")
+            if final and not late and us != them:
+                final_whistle(d, g, us, them, fallback["x"], [r["who"] for r in keep if r.get("mine")])
+    elif board:
+        st.pop("reserve_score", None)
     return True
 
 
@@ -2714,8 +3022,8 @@ def team_match(key, d, now):
     """Матч команды в день d: {"id", "home", "o", "kickoff"} или None. Нашли — запоминаем в tids."""
     ids = load("tids")
     k = f"{key}|{d}"
-    if k in ids:
-        r = ids[k] or None
+    if ids.get(k):
+        r = ids[k]
         if r and r.get("o"):  # записи до v1.115.171: «Динамо СПб СПб» из заголовка «Спорт-Экспресса»
             r["o"] = se_name(r["o"])
         return r
@@ -2731,7 +3039,7 @@ def team_match(key, d, now):
         cands = list(dict.fromkeys(re.findall(r"matchcenter/(\d+)", day)))
         opp = g["o"]
     else:
-        page = page_cached(SE + TEAMS[key]["tag"], 3 * 3600)
+        page = page_cached(SE + TEAMS[key]["tag"], 300 if d in season_team(key) else 3 * 3600)
         cands = []
         for part in page.split(stamp)[1:]:
             nxt = re.search(r"\d{2}\.\d{2}\.\d{4}", part)
@@ -3041,6 +3349,17 @@ def online_feed(key, d, now):
     if online_day(page)[0] != d:
         return None
     r = online_parse(page)
+    clubs = online_day(page)[1]
+    title = TEAMS[key]["name"]
+    if clubs.startswith(title + "-"):
+        r["teams"] = [title, clubs[len(title)+1:]]
+    elif clubs.endswith("-" + title):
+        r["teams"] = [clubs[:-len(title)-1], title]
+    else:
+        return None
+    r["board"] = league_header(page, key)
+    r["stats"] = league_stats(page)
+    r["clock"] = protocol_clock(page)
     # На странице ВХЛ есть ещё карусель чужих матчей. Читаем статус только из шапки игры.
     status = re.search(r'class="game__status">\s*([123])(?:-й)?\s+период\s*<', page)
     if key == "toros" and status:
@@ -3067,8 +3386,17 @@ def fhr_parse(page, day, opponent, gid):
     home = clubs[1] == opponent.upper()
     if clubs[0 if home else 1] not in ("РОССИЯ", "РОССИЯ 25"):
         return None
+    lineup = []
+    for part in page.split('class="b-short_lg_block')[1:]:
+        if ("m-tr" in part.split('"', 1)[0]) != home:
+            for player in re.findall(r'class="b-command_user_info"><b[^>]*>([^<]+)</b>', part):
+                name = online_name(player)
+                if name and name not in lineup:
+                    lineup.append(name)
     score = re.search(r'class="b-total_score".*?<h3>(.*?)</h3>', page, re.S)
     state = re.search(r'class="b-period_score">(.*?)</dd>', page, re.S)
+    if lineup and state and re.search("не нач|ожида|до начала", _otext(state[1]), re.I):
+        return dict(ko=None, period=0, code="not-started", lineup=lineup, goals=[], pens=[], home=home, h=0, a=0, x="")
     if not score or not state:
         return None
     pair = re.fullmatch(r"(\d+)\s*[–—:-]\s*(\d+)", _otext(score[1]))
@@ -3154,7 +3482,7 @@ def fhr_parse(page, day, opponent, gid):
         period = max(period, ordered[-1]["p"])
     return dict(code=code, period=period, h=h, a=a, goals=ordered, pens=sorted(pens.values(), key=lambda p: p["t"]),
                 x="ОТ" if period == 4 else "Б" if period == 5 else "", ko=None, events=events[:60],
-                fhr=gid, home=home)
+                fhr=gid, home=home, stats=league_stats(page), lineup=lineup, clock=protocol_clock(page))
 
 
 def fhr_feed(day, opponent, now):
@@ -3235,6 +3563,417 @@ def nat_source(d, rec, se):
         return None
 
 
+# Отдельные сайты не должны задерживать появление события из уже ответившего источника.
+
+_source_pool = ThreadPoolExecutor(max_workers=12)
+_source_jobs = {}
+
+
+def read_sources(key, day, jobs, timeout=3):
+    pending = {}
+    with LOCK:
+        for ident, task in list(_source_jobs.items()):
+            if ident[1] != day and task.done():
+                _source_jobs.pop(ident)
+        for name, fn in jobs.items():
+            ident = (key, day, name)
+            if ident not in _source_jobs:
+                _source_jobs[ident] = _source_pool.submit(fn)
+            pending[name] = _source_jobs[ident]
+    wait_sources(list(pending.values()), timeout=timeout)
+    out = {}
+    for name, task in pending.items():
+        if not task.done():
+            continue
+        with LOCK:
+            _source_jobs.pop((key, day, name), None)
+        try:
+            out[name] = task.result()
+        except Exception as e:
+            print("Источник", key, name, type(e).__name__, file=sys.stderr)
+    return out
+
+
+def board_state(status, h, a, end_period=0):
+    status = status.lower().replace("ё", "е")
+    part = re.search(r"([123])(?:-й)?\s*(?:период|перерыв)", status)
+    suffix = "Б" if "буллит" in status or status.startswith("б ") else "ОТ" if "овертайм" in status or status.startswith("от ") else ""
+    if "завершен" in status or "окончен" in status:
+        p, code = 5 if suffix == "Б" else 4 if suffix else 3, "finished"
+    elif suffix:
+        p, code = (5, "bullet_series") if suffix == "Б" else (4, "overtime")
+    elif part or ("перерыв" in status and end_period):
+        p = int(part[1]) if part else end_period
+        code = ("break_first", "break_second", "break_third")[p-1] if "перерыв" in status else ("1st-period", "2st-period", "3st-period")[p-1]
+    else:
+        return None
+    return dict(code=code, period=p, h=int(h), a=int(a), x=suffix, goals=[], pens=[], ko=None, score_only=True)
+
+
+def side_match(key, first, second, opponent):
+    norm = lambda n: re.sub(r"[\s.‑–—-]+", "", n.casefold().replace("ё", "е"))
+    names = {"sal": ["Салават Юлаев", "Салават Юл"], "nat": ["Россия", "Россия 25"],
+             "toros": ["Торос"], "tolpar": ["Толпар"]}[key]
+    for home, us, them in [(True, first, second), (False, second, first)]:
+        if norm(us) in {norm(n) for n in names} and norm(them) == norm(opponent):
+            return home
+    return None
+
+
+def allhockey_board(page, key, day, opponent):
+    stamp = datetime.strptime(day, "%Y-%m-%d").strftime("%d.%m.%Y")
+    league = {"sal": "khl", "nat": "international", "toros": "vhl", "tolpar": "mhl"}[key]
+    for path, body in re.findall(r'<noscript>\s*<a href="/stat/([^/]+)/[^"]+/match/[^"]+">([^<]+)</a>', page):
+        if path != league:
+            continue
+        m = re.fullmatch(r"(\d{2}\.\d{2}\.\d{4}) (\d{1,2}:\d\d) (?:[A-Z]+|Сборная|[КМВ]ХЛ) (.+?) - (.+?) \((\d+):(\d+)\) (.+)", " ".join(body.split()))
+        if not m or m[1] != stamp:
+            continue
+        home = side_match(key, m[3], m[4], opponent)
+        board = board_state(m[7], m[5], m[6])
+        if board and home is not None:
+            return dict(board, home=home, ko=ko_at(day, m[2]))
+
+
+def livesport_board(page, key, day, opponent):
+    # В верхней карусели нет даты. Берём только явно датированную строку в календаре.
+    for block in re.findall(r'<section class="m-t m-t-date">(.*?)</section>', page, re.S):
+        current = False
+        for kind, body in re.findall(r'<li class="([^"]+)">(.*?)</li>', block, re.S):
+            if kind == "m-date":
+                m = re.match(r"(\d{1,2}) ([а-я]{3})", _otext(body))
+                current = m and int(m[1]) == int(day[8:]) and RU_MON3.get(m[2]) == int(day[5:7])
+            elif current:
+                m = re.search(r'<u>([^<]+)</u><b>([^<]+)</b><i>(\d+):(\d+)</i><b>([^<]+)</b>', body)
+                if m:
+                    home = side_match(key, m[2], m[5], opponent)
+                    board = board_state("окончен" if kind == "m-ok" else m[1], m[3], m[4])
+                    if board and home is not None:
+                        return dict(board, home=home)
+
+
+def extra_sources(key, day, opponent):
+    jobs = {"AllHockey": lambda: allhockey_board(page_cached("https://allhockey.ru/", 20), key, day, opponent)}
+    if key in ("nat", "sal"):
+        jobs["LiveSport"] = lambda: livesport_board(page_cached("https://www.livesport.ru/hockey/", 30), key, day, opponent)
+    return jobs
+
+
+def league_stats(page):
+    # У лиг текстовые протоколы идут от новых событий к старым, цифры «за два периода» не равны второму периоду.
+    fields = {"Броски в створ": "sog", "Вбрасывания": "fo", "Блокированные броски": "blk",
+              "Силовые приемы": "hit", "Штраф": "pim", "Голы": "goals"}
+    result = {}
+    for s in re.findall(r"Статистика (?:матча|[1234](?:-го)? периода|за два периода):[^<]{0,40}(?:</(?:strong|b)>)?[^<]{1,660}", page):
+        line = _otext(s).replace("ё", "е")
+        p = re.match(r"Статистика (\d)", line)
+        row = {}
+        for label, field in fields.items():
+            m = re.search(label + r":\s*(\d+)\s*[-–—]\s*(\d+)", line)
+            if m:
+                row[field] = [int(m[1]), int(m[2])]
+        if row:
+            result.setdefault(p[1] if p else "now", row)
+    return result
+
+
+def league_header(page, key):
+    if key == "toros":
+        status = re.search(r'class="game__status">([^<]+)', page)
+        score = re.search(r'class="game__score">(.*?)</div>', page, re.S)
+        pair = re.search(r"(\d+)\s*:\s*(\d+)", _otext(score[1])) if score else None
+    else:
+        status = re.search(r'class="game_info_score-byperiod_val[^"]*">([^<]+)', page)
+        pair = re.search(r'class="game_info_score-item game_info_score-item-h[^"]*">(\d+)</div>.{0,260}?class="game_info_score-item game_info_score-item-v[^"]*">(\d+)</div>', page, re.S)
+    if status and pair:
+        ends = re.findall(r"Окончание ([123]) периода", page)
+        return board_state(status[1].strip(), pair[1], pair[2], max(map(int, ends), default=0))
+
+
+def period_stats(stats, home):
+    def orient(row):
+        return {k: v if home else v[::-1] for k, v in row.items()}
+    ps = []
+    for p in "1234":
+        row = orient(stats.get(p, {}))
+        if row:
+            ps.append({"p": int(p), "sc": row.pop("goals", []), "v": row})
+    total = orient(stats.get("now", {}))
+    return {"now": total, "ps": ps} if total or ps else None
+
+
+def orient_board(board, home):
+    if board.get("home", home) == home:
+        return board
+    return dict(board, home=home, h=board["a"], a=board["h"],
+                goals=[dict(g, h=g["a"], a=g["h"], home=not g["home"]) for g in board["goals"]],
+                pens=[dict(p, home=None if p["home"] is None else not p["home"]) for p in board["pens"]])
+
+
+def choose_board(candidates, previous, home, st, now):
+    # Не считаем кэш и два представления одного сайта независимыми голосами.
+    active = [(name, orient_board(b, home)) for name, b in candidates if b and b.get("period") and not b.get("old")]
+    if not active:
+        return None, {}
+    def score(b):
+        return (b["h"], b["a"]) if home else (b["a"], b["h"])
+    rows = [{"name": name, "score": "%d:%d" % score(b), "period": b["period"],
+             "break": b["code"] in SE_BREAK_P, "final": b["code"] == "finished"} for name, b in active]
+    scores = [score(b) for _, b in active]
+    mode = "single" if len(active) == 1 else "agree" if len(set(scores)) == 1 else "conflict"
+    info = {"sync": mode, "sources": rows}
+    if mode == "conflict":
+        info["conflict_since"] = previous.get("conflict_since") or int(now)
+    usable = [(n, b) for n, b in active if (not previous.get("fin") or b["code"] == "finished")
+              and (b["code"] == "finished" or b["period"] >= previous.get("period", 0))]
+    if not usable:
+        return None, info
+    # Приоритет протоколу. Резерв заменяет отставший источник при двух совпавших показаниях
+    # или после устойчивого перехода к следующему периоду.
+    scores = [score(b) for _, b in usable]
+    name, best = usable[0]
+    for n, b in usable[1:]:
+        votes, best_votes = scores.count(score(b)), scores.count(score(best))
+        advanced = best["code"] != "finished" and (b["period"] > best["period"] or b["code"] == "finished")
+        if (votes >= 2 and votes > best_votes) or (advanced and score(b) == score(best)):
+            name, best = n, b
+    prior = (previous["us"], previous["them"]) if previous.get("period") else None
+    if prior and mode == "conflict" and score(best) == prior and scores.count(prior) == 1:
+        ahead = [(n, b) for n, b in usable if min(x-y for x, y in zip(score(b), prior)) >= 0 and sum(score(b)) > sum(prior)]
+        if ahead and best["code"] != "finished":
+            n, b = ahead[0]
+            key = n + str(score(b))
+            if st.get("ahead") != key:
+                st.update(ahead=key, ahead_at=now)
+            if now - st["ahead_at"] >= 40:
+                name, best = n, b
+        else:
+            st.pop("ahead", None)
+    else:
+        st.pop("ahead", None)
+    if prior and any(x < y for x, y in zip(score(best), prior)):
+        # Не отзываем гол по одному запоздавшему ответу.
+        tag = name + str(score(best))
+        if scores.count(score(best)) < 2:
+            if st.get("rollback") != tag:
+                st.update(rollback=tag, rollback_at=now)
+            if now - st["rollback_at"] < 35 or (prior in scores and name not in ("ВХЛ", "МХЛ", "ФХР")):
+                return None, info
+        info["correction"] = True
+    st.pop("rollback", None)
+    info["source"] = name
+    # При одинаковом счёте протокол дополняет табло. Не смешиваем авторов разных голов.
+    same = [b for _, b in usable if score(b) == score(best)]
+    detail = next((b for b in same if b.get("goals") or b.get("pens")), best)
+    if detail is not best:
+        best = dict(best, goals=detail["goals"], pens=detail["pens"], score_only=False)
+    return best, info
+
+
+def protocol_clock(page):
+    # На сайте лиги время начала периода на арене выглядит так же, как игровое.
+    # Часы с иконкой часов и служебные строки начала/конца не включаем.
+    seconds = []
+    for item in _O_EVENT.split(page)[1:]:
+        block = item.split(">", 1)[-1].split("</li>", 1)[0]
+        if "glyphicon-time" in block:
+            continue
+        text = _otext(block)
+        match = re.match(r"(\d{1,2}):([0-5]\d)\s+(?!Начало|Окончание)", text)
+        if match:
+            seconds.append(int(match[1]) * 60 + int(match[2]))
+    return max(seconds, default=0)
+
+
+def strength_at(live):
+    t = live.get("clock", 0)
+    if not t or live.get("fin") or live.get("intermission") or live.get("period", 0) > 3:
+        return None
+    if not (live["period"]-1)*1200 <= t <= live["period"]*1200:
+        return None
+    active = []
+    for pen in live.get("pens", []):
+        length = pen.get("min")
+        if length not in (2, 4, 5) or pen.get("mine") is None or not pen["t"]:
+            continue
+        left = pen["t"] + length*60 - t
+        if not 0 < left <= length*60:
+            continue
+        if length == 4:
+            return None
+        if any(e.get("kind") == "full" and e.get("mine") == pen["mine"] and e["t"] > pen["t"] for e in live.get("events", [])):
+            continue
+        if length == 2 and any(g["t"] > pen["t"] and g["mine"] != pen["mine"] for g in live.get("goals", [])):
+            continue
+        active.append(dict(t=t, left=left, ours=not pen["mine"]))
+    return active[0] if len(active) == 1 else None
+
+
+def feed_meta(live, prev, now):
+    if not live.get("period") or live.get("wait"):
+        return
+    if live.get("d") != prev.get("d"):
+        prev = {}
+
+    def signature(l):
+        return [(e.get("t"), e.get("who"), e.get("why"), e.get("a")) for e in l.get("goals", []) + l.get("pens", []) + l.get("events", [])]
+    def state(l):
+        return (l.get("us"), l.get("them"), l.get("period"), l.get("intermission"), l.get("fin"), l.get("clock"))
+    power = strength_at(live)
+    if power:
+        live["power"] = power
+    changed = signature(live) != signature(prev)
+    live["activity"] = int(now) if changed or state(live) != state(prev) else prev.get("activity", int(now))
+    if signature(live):
+        live["event_ts"] = int(now) if changed else prev.get("event_ts", int(now))
+
+
+def team_sources(key, d, now, nat):
+    scheduled = nat or season_team(key).get(d)
+    ko = (scheduled or {}).get("kickoff")
+    if scheduled and scheduled.get("msk"):
+        ko = ko_at(d, scheduled["msk"])
+    def express():
+        rec = team_match(key, d, now)
+        if not rec:
+            return None, None
+        kickoff = rec.get("kickoff") or ko
+        if kickoff and not kickoff - 3600 <= now <= kickoff + 18000:
+            return rec, None
+        try:
+            page = fetch(f"{SE}/hockey/L/matchcenter/{rec['id']}/")
+            se = se_feed(page, rec["id"])
+        except Exception:
+            page, se = "", None
+        if se and page:
+            try:
+                se["totals"] = parse_se_stats(page, TEAMS[key]["name"])
+            except (ValueError, TypeError, KeyError):
+                pass
+        if key == "nat" and now >= ko:
+            se = nat_source(d, rec, se)
+        return rec, se
+
+    jobs = {"СЭ": express}
+    if scheduled and (not ko or ko - 3600 <= now <= ko + 18000):
+        if nat:
+            jobs["ФХР"] = lambda: fhr_feed(d, nat["o"], now)
+        elif not nat:
+            jobs["лига"] = lambda: online_feed(key, d, now)
+        if not ko or now >= ko:
+            jobs.update(extra_sources(key, d, scheduled["o"]))
+    reads = read_sources(key, d, jobs)
+    rec, se = reads.get("СЭ") or (None, None)
+    official, on = reads.get("ФХР"), reads.get("лига")
+    if not rec and scheduled:
+        rec = dict(scheduled, home=scheduled.get("home", (official or {}).get("home", True)), kickoff=ko)
+    if not rec:
+        return None, None, None, {}
+    if scheduled and "o" in rec and side_match(key, CLUBS[key] if key != "sal" else SAL, rec["o"], scheduled["o"]) is None:
+        # Изменённый календарь СЭ не смешиваем с прежней парой команд.
+        reads, on, official = {}, None, None
+    if key in ONLINE and "лига" not in jobs and (not rec.get("kickoff") or rec["kickoff"]-3600 <= now <= rec["kickoff"]+18000):
+        on = online_feed(key, d, now)
+    if on and on.get("teams") and side_match(key, *on["teams"], rec["o"]) != rec["home"]:
+        on = None
+    primary = official if nat else (on or {}).get("board") if not (on or {}).get("old") else None
+    name = "ФХР" if nat else TEAMS[key]["league"]
+    candidates = [(name, primary), ("Спорт-Экспресс", se)] + [(n, reads.get(n)) for n in ("AllHockey", "LiveSport")]
+    previous = TL[key] if TL[key].get("d") == d else {}
+    state = load("sent").get(d + "t-" + key, {})
+    chosen, info = choose_board(candidates, previous, rec["home"], state, now)
+    if official and official.get("lineup") and ko and now < ko:
+        se = dict(se or official, lineup=official["lineup"])
+    totals = (se or {}).get("totals")
+    if chosen:
+        if not nat:
+            # Протоколы клубов обрабатываются отдельно. Сохраняем также данные из карточки СЭ.
+            chosen = dict(chosen, score_only=info["source"] in ("AllHockey", "LiveSport"),
+                          goals=(se or {}).get("goals", []), pens=(se or {}).get("pens", []))
+            if on and on.get("goals") and on.get("board"):
+                on = dict(on, goals=[g for g in on["goals"] if g["h"] <= chosen["h"] and g["a"] <= chosen["a"]])
+        se = chosen
+    elif info:
+        se = None
+        on = None
+    if (on and on.get("stats")) or (official and official.get("stats")):
+        stats = period_stats((on or official)["stats"], (official or {}).get("home", rec["home"]))
+        if stats:
+            info["per"] = stats
+    if (on or official) and not (on or official).get("old"):
+        info["clock"] = (on or official).get("clock", 0)
+    if totals:
+        stats = info.setdefault("per", {"now": {}, "ps": []})
+        info["stat_diff"] = sorted(k for k in stats["now"] if k in totals and stats["now"][k] != totals[k])
+        stats["now"] = dict(totals, **stats["now"])
+    if info.get("source") and info["source"] != name:
+        info["fallback"] = True
+    return rec, se, on, info
+
+
+def more_notices(key, rec, se, st, feed, pens, us, them, now, late, per):
+    current = se["period"]
+    label = CLUBS[key] + " — " + rec["o"]
+    score = f"{label} · {us}:{them}"
+    if key == "nat":
+        seen = st.setdefault("pen_keys", [])
+        for p in pens:
+            k = f"{p['t']}|{p['mine']}|{p['min']}|{p['who']}"
+            if k in seen:
+                continue
+            seen.append(k)
+            if not late and not st["fin"] and se["code"] != "finished":
+                who = p["who"] or p["served"] or "Командный штраф"
+                side = CLUBS[key] if p["mine"] else rec["o"] if p["mine"] is False else label
+                optional_notice(key, "pen", f"⛔ Удаление · {side}\n{who} · {p['min']} мин · {p['why']}\n{goal_time(p['t'])}")
+    if not late and not st["fin"] and se["code"] != "finished":
+        ended = current if se["code"] in SE_BREAK_P else current-1
+        if ended > st.get("end_period", 0) and ended > 0:
+            last = [g for g in feed if g.get("p", 0) <= ended]
+            sc = f"{last[-1]['us']}:{last[-1]['them']}" if last else "0:0" if not (us or them) else ""
+            if current == ended:
+                sc = f"{us}:{them}"
+            optional_notice(key, "period", f"⏱ {label} · {ended}-й период завершён" + (f"\nСчёт {sc}" if sc else ""))
+    st["end_period"] = max(st.get("end_period", 0), current if se["code"] in SE_BREAK_P else current-1)
+    if se["code"] == "finished" and not late and not st["fin"]:
+        lines = ["📊 " + score]
+        for g in feed:
+            if g["who"]:
+                lines.append(f"{g['us']}:{g['them']} · " + g["who"] + (" (" + ", ".join(g["a"]) + ")" if g["a"] else ""))
+        for k, title in (("sog", "Броски в створ"), ("fo", "Вбрасывания"), ("pim", "Штраф")):
+            pair = (per or {}).get("now", {}).get(k)
+            if pair:
+                lines.append(title + " · %s:%s" % tuple(pair))
+        if len(lines) > 1:
+            optional_notice(key, "recap", "\n".join(lines))
+
+
+def merge_farm(key, rec, se, on, correction):
+    """Дополняем протокол карточкой того же матча, не создавая второй экземпляр события."""
+    rows = (on or {}).get("goals", [])
+    goals = [dict(g) for g in rows if not correction or (g["h"] <= se["h"] and g["a"] <= se["a"])]
+    pens = list((on or {}).get("pens", []))
+    for g in se["goals"]:
+        if g["h"] > se["h"] or g["a"] > se["a"] or not g["who"]:
+            continue
+        match = next((v for v in goals if (v["h"], v["a"]) == (g["h"], g["a"])), None)
+        if match:
+            if not match["who"]:
+                match["who"] = g["who"]
+            if match["who"] == g["who"] and not match["ast"]:
+                match["ast"] = g["ast"]
+        elif g["h"] + g["a"] == len(goals) + 1 and g["t"]:
+            goals.append(dict(g, team=CLUBS[key] if g["home"] == rec["home"] else rec["o"]))
+    for p in se["pens"]:
+        if p["home"] is None or not p["t"]:
+            continue
+        team = CLUBS[key] if p["home"] == rec["home"] else rec["o"]
+        if not any(abs(v["t"] - p["t"]) <= 2 and team_is(key, v["team"]) == (team == CLUBS[key])
+                   and (not v["who"] or not p["who"] or v["who"] == p["who"]) for v in pens):
+            pens.append(dict(p, team=team, served=""))
+    return dict(on or {"old": True}, goals=goals, pens=pens) if goals or pens or on else None
+
+
 def team_tick(key, now):
     """Раз в 10 секунд во время матча команды: счёт, голы, удаления → TL[key]; сообщения в бот: начало, голы, итог
     (для сборной ещё напоминание за 30 минут). Возвращает True, пока идёт матч (опрашивать чаще)."""
@@ -3248,23 +3987,14 @@ def team_tick(key, now):
         return team_pinned(key, now)
     if nat and not nat["kickoff"] - 3600 <= now <= nat["kickoff"] + 5 * 3600:
         return team_pinned(key, now)
-    # Не зависим от того, успел ли СЭ открыть карточку матча.
-    official = fhr_feed(d, nat["o"], now) if nat and now >= nat["kickoff"] else None
-    rec = None
-    if official:
-        rec = {"home": official["home"], "o": nat["o"], "kickoff": nat["kickoff"]}
-    else:
-        try:
-            rec = team_match(key, d, now)
-        except Exception as e:
-            print(f"{T['title']} — поиск матча:", e, file=sys.stderr)
+    rec, se, on, info = team_sources(key, d, now, nat)
     ko = (nat or {}).get("kickoff") or (rec or {}).get("kickoff")
     if key != "nat" and (not rec or (ko and not (ko - 3600 <= now <= ko + 5 * 3600))):
         return team_pinned(key, now)
     sent = load("sent")
     sk = d + "t-" + key
     st = sent.get(sk)
-    late = st is None and ko and now - ko > 900  # сервер запустили посреди матча: старое не рассылаем
+    late = (not st or not st.get("kick")) and ko and now - ko > 900  # не повторяем старые события после сбоя
     if st is None:
         st = {"pre": False, "kick": False, "goals": [], "fin": False, "p": 0, "wait": {}}
     st.setdefault("wait", {})
@@ -3278,15 +4008,7 @@ def team_tick(key, now):
             push(text, groups=False, team=key, kind="start", reply_markup=kb("Смотреть трансляцию", "#games"))
             gk = kb_url("🏒 Смотреть трансляцию", "games")  # в группах кнопка-приложение запрещена — ссылка на бота
             group_push(text, **({"reply_markup": gk} if gk else {}))
-    se = official
-    if rec and not official:
-        try:
-            se = se_feed(fetch(f"{SE}/hockey/L/matchcenter/{rec['id']}/"), rec["id"])
-        except Exception as e:
-            print(f"{T['title']} онлайн:", e, file=sys.stderr)
     if key == "nat" and rec and now >= ko:
-        if not official:
-            se = nat_source(d, rec, se)
         # Не откатываемся на предыдущий период или на кэш до финала.
         prev = NATL if NATL.get("d") == d else {}
         if se and se["code"] != "finished" and (prev.get("fin") or prev.get("period", 0) > se["period"]
@@ -3296,15 +4018,20 @@ def team_tick(key, now):
         late = late or (not st["kick"] and now - ko > 900)
     if se and se["ko"] and not ko:
         ko = se["ko"]
-    on = online_feed(key, d, now) if key in ONLINE and rec else None
     comp = on["comp"]["A" if rec["home"] else "B"] if on else []
     try:
+        names = []
         if comp:
             farm_lineup(key, d, rec, comp, now)
         elif key in ONLINE and rec and T.get("tg"):  # трансляция лиги заявку ещё не выложила — картинка «Состав на матч» в канале клуба
             names = farm_tg_lineup(key, d, now, ko)
             if names:
                 farm_lineup(key, d, rec, names, now, src="tg")
+        roster = comp or names or (se or {}).get("lineup", [])
+        if roster and not st.get("lineup"):
+            st["lineup"] = True
+            if ko and now < ko:
+                optional_notice(key, "lineup", "📋 " + team_teams(key, rec) + "\n" + ", ".join(roster))
     except Exception as e:
         print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
     if (on and on.get("period") and not on.get("old") and (not ko or now >= ko)
@@ -3313,12 +4040,16 @@ def team_tick(key, now):
         last = on["goals"][-1] if on["goals"] else {}
         se = dict(se or {"goals": [], "pens": [], "h": last.get("h", 0), "a": last.get("a", 0), "x": "", "ko": None},
                   period=period, code=("1st-period", "2st-period", "3st-period")[period - 1])
-    if not se and on and on["goals"]:  # «Спорт-Экспресс» не открылся, а трансляция лиги идёт: счёт — из неё
+    if not se and on and not on.get("old") and on["goals"]:  # «Спорт-Экспресс» не открылся, а трансляция лиги идёт: счёт — из неё
         tl = max(x["t"] for x in on["goals"] + on["pens"])
         se = {"code": "", "period": min(4, max(1, (tl - 1) // 1200 + 1)), "goals": [], "pens": [], "h": on["goals"][-1]["h"],
               "a": on["goals"][-1]["a"], "x": "", "ko": None}
-    if not se or (se["code"] in ("not-started", "") and not (ko and now >= ko) and not (on and (on["goals"] or on["pens"]))):
+    if not se or (se["code"] in ("not-started", "") and not (on and (on["goals"] or on["pens"]))):
+        if ko and now >= ko:
+            se = None
         team_set(key, d, rec, nat, now, None, ko, wait=not se)
+        if info:
+            TL[key].update(info)
         with LOCK:
             sent[sk] = st
             save("sent")
@@ -3329,17 +4060,31 @@ def team_tick(key, now):
         if not late:
             push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off), kind="start",
                       **({} if key == "nat" else {"reply_markup": farm_start_kb(key, d)}))  # в группы уходит только сборная
-    if key in ONLINE:
+    if info.get("correction"):
+        st["goals"] = [k for k in st["goals"] if all(int(v) <= end for v, end in zip(k.split(":"), (se["h"], se["a"])))]
+        st["wait"] = {}
+        st.pop("seq", None)
+        st["board_total"] = se["h"] + se["a"]
+        if not late:
+            push_team(key, "❌ Исправление счёта\n" + team_line(key, rec, se["h"], se["a"]), kind="goal")
+    if key in ONLINE and se.get("score_only"):
+        # Одно табло не даёт хронологии. Не придумываем последовательность голов.
+        previous = TL[key] if TL[key].get("d") == d else {}
+        us, them = (se["h"], se["a"]) if rec["home"] else (se["a"], se["h"])
+        feed = [g for g in previous.get("goals", []) if g["us"] <= us and g["them"] <= them]
+        pens = previous.get("pens", [])
+    elif key in ONLINE:
+        on = merge_farm(key, rec, se, on, info.get("correction"))
         feed, pens, us, them = farm_events(key, d, rec, se, on, st, now, late, ko)
     else:
         feed, pens, us, them = nat_events(key, rec, se, st, now, late)
-    if key == "nat" and se.get("score_only"):
+    more_notices(key, rec, se, st, feed, pens, us, them, now, late, info.get("per"))
+    if se.get("score_only") and not info.get("correction"):
         previous = st.get("last_score")
         if previous is not None and previous != [us, them] and not late and not st["fin"] and se["code"] != "finished":
             push_team(key, "🏒 Счёт по табло\n" + team_line(key, rec, se["h"], se["a"]), kind="goal")
         st["board_total"] = us + them
-    if key == "nat":
-        st["last_score"] = [us, them]
+    st["last_score"] = [us, them]
     if se["code"] == "finished" and not st["fin"]:
         st["fin"] = True
         if not late:
@@ -3351,7 +4096,7 @@ def team_tick(key, now):
             push_team(key, f"🏁 {T['title']}: {res}!\n{team_line(key, rec, h, a)}"
                       + (f"\n💚 Голы игроков «Салавата»: {', '.join(sy)}" if sy else "")
                       + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""), kind="final")
-    team_set(key, d, rec, nat, now, {"fhr": se.get("fhr"), "events": se.get("events", []),
+    team_set(key, d, rec, nat, now, {**info, "fhr": se.get("fhr"), "events": se.get("events", []),
                                      "score_only": bool(se.get("score_only")), "intermission": se["code"] in SE_BREAK_P,
                                      "us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed[-40:], "pens": pens[-40:],
                                      "fin": se["code"] == "finished" or bool(ko and now > ko + 4 * 3600)}, ko)
@@ -3371,19 +4116,28 @@ def nat_events(key, rec, se, st, now, late):
         feed.append({"t": g["t"], "p": g["p"], "min": 0, "who": g["who"], "a": g["ast"], "mine": mine, "ru": mine, "us": us, "them": them,
                      "strength": g.get("strength", ""), "empty": g.get("empty", False),
                      "sy": bool(mine and g["who"] and is_ours(g["who"], ours))})
+    sent_goals = st.setdefault("nat_messages", {})
     for g, f in zip(se["goals"], feed):
         gk = f"{g['h']}:{g['a']}"
-        if gk in st["goals"]:
-            continue
-        st["goals"].append(gk)
-        if late or st["fin"] or g["h"] + g["a"] <= st.get("board_total", 0):
-            continue
         head = "🚨 ГОЛ СБОРНОЙ РОССИИ!" if f["mine"] else f"Гол — {rec['o']}"
         who = f["who"] + (f" ({', '.join(f['a'])})" if f["a"] else "") if f["who"] else ""
         mark = " — игрок «Салавата Юлаева»! 💚" if f["sy"] else ""
         when = goal_time(f["t"]) if f["t"] else (PERIOD_NAME.get(f["p"]) or "")
-        push_team(key, f"{head}\n{team_line(key, rec, g['h'], g['a'])}" + (f"\n🏒 {who}{mark}" if who else "") + (f"\n⏱ {when}" if when else ""),
-                  silent=not f["mine"], kind="goal")
+        text = f"{head}\n{team_line(key, rec, g['h'], g['a'])}" + (f"\n🏒 {who}{mark}" if who else "") + (f"\n⏱ {when}" if when else "")
+        if gk in st["goals"]:
+            old = sent_goals.get(gk)
+            if old and who and old["text"] != text and now - old["at"] < 1800 and len(f["a"]) >= old["n"]:
+                for cid, mid in old["ids"]:
+                    tg("editMessageText", chat_id=cid, message_id=mid, text=text)
+                    time.sleep(.04)
+                old.update(text=text, n=len(f["a"]))
+            continue
+        st["goals"].append(gk)
+        if late or st["fin"] or g["h"] + g["a"] <= st.get("board_total", 0):
+            continue
+        ids = push_team(key, text, silent=not f["mine"], kind="goal")
+        if ids:
+            sent_goals[gk] = dict(ids=ids, text=text, at=now, n=len(f["a"]))
     pens = [{"t": p["t"], "who": p["who"], "why": p["why"], "min": p.get("min", 0), "served": p.get("served", ""),
              "mine": None if p["home"] is None else p["home"] == rec["home"],
              "sy": bool(p["home"] == rec["home"] and p["who"] and is_ours(p["who"], ours))} for p in se["pens"]]
@@ -3477,7 +4231,7 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
                     time.sleep(0.03)
                 x["x"] = text
             continue
-        if late or st["fin"] or g["p"] == 5:
+        if late or st["fin"] or g["p"] == 5 or g["h"] + g["a"] <= st.get("board_total", 0):
             st["goals"].append(gk)
             continue
         if not g["who"] and (on is not None or key == "toros" or (T.get("tg") and mine)) and now - st["wait"].setdefault(gk, now) < GOAL_WAIT:
@@ -3513,6 +4267,19 @@ def team_set(key, d, rec, nat, now, live, ko, wait=False):
              kickoff=int(ko or 0), ts=int(now), us=0, them=0, period=0, x="", goals=[], pens=[], fin=False)
     if live:
         t.update(live)
+        if prev.get("d") == d:
+            if prev.get("per") and not t.get("per"):
+                t["per"] = prev["per"]
+            if not t.get("correction"):
+                prev_goals = {(g["us"], g["them"]): g for g in prev.get("goals", [])}
+                for g in t["goals"]:
+                    old = prev_goals.get((g["us"], g["them"]))
+                    if old and (not g["who"] or g["who"] == old["who"]):
+                        for field in ("who", "a", "t", "strength"):
+                            if not g.get(field) and old.get(field):
+                                g[field] = old[field]
+                if not t.get("pens") and prev.get("pens") and t.get("fallback"):
+                    t["pens"] = prev["pens"]
         if key == "nat" and prev.get("d") == d and prev.get("fhr") and not t.get("fhr"):
             # Резервное табло может знать новый счёт, но не содержит фамилий.
             if t["us"] >= prev["us"] and t["them"] >= prev["them"]:
@@ -3522,10 +4289,11 @@ def team_set(key, d, rec, nat, now, live, ko, wait=False):
                     t["pens"] = prev["pens"]
                 t.update(events=prev.get("events", []), fhr=prev["fhr"])
     elif prev.get("d") == d and prev.get("period"):  # источник пропал посреди матча: показываем последнее, что видели
-        t.update({k: prev[k] for k in ("us", "them", "period", "x", "goals", "pens", "fin", "ts", "score_only", "intermission", "events", "fhr") if k in prev})
+        t.update(prev)
         wait = True
     if wait:
         t["wait"] = True
+    feed_meta(t, prev, now)
     t["ru"] = t["us"]  # для приложения 1.115.148
     if t["fin"]:
         keep = {k: v for k, v in t.items() if k not in ("on", "ts", "wait")}
@@ -4287,6 +5055,7 @@ def set_team_mode(uid, key, mode):
         sb = subs.setdefault(uid, {"on": True, "ts": int(time.time())})
         for k in TEAMS:  # режимы остальных команд фиксируем, чтобы /goals их больше не задевал
             sb.setdefault("m_" + k, team_mode(sb, k))
+        sb.pop("events_" + key, None)
         sb["m_" + key], sb["t_" + key] = mode, mode != "off"
         if mode != "off":
             sb["on"] = True
@@ -4310,6 +5079,14 @@ def notify_menu(uid):
         lines.append(f"{TEAMS[k]['title'] if k != 'nat' else 'Сборная'}: {dict(NT_MODES)[m] if m != 'off' else 'выключено'}")
         rows.append([{"text": ("✅ " if m == v else "") + (f"{names[k]}: {lab}" if i == 0 else lab), "callback_data": f"nt|{k}|{v}"}
                      for i, (v, lab) in enumerate(NT_MODES)])
+    for i, key in enumerate(("sal", *TEAMS)):
+        if "events_" + key in sb:
+            lines[i] = f"{CLUBS[key]} · выбрано {len(chosen_events(sb, key))} из {len(EVENTS)} событий"
+            for button in rows[i]:
+                button["text"] = button["text"].replace("✅ ", "")
+    rows += [[{"text": "⚙ " + CLUBS[key], "callback_data": "nt|" + key + "|events"} for key in pair]
+             for pair in (("sal", "toros"), ("tolpar", "nat"))]
+    lines.append("⚙ — выбрать события. Быстрый режим сбросит выбор для этой команды.")
     mv = sb.get("mv", True)
     lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
     rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
@@ -4336,7 +5113,20 @@ def notify_callback(q):
     uid = str((q.get("from") or {}).get("id") or "")
     if not uid:
         return ans
-    if k == "sal" and v in ("on", "off"):
+    msg = q.get("message") or {}
+    chat = msg.get("chat") or {}
+    if str(chat.get("id")) != uid or chat.get("type", "private") != "private":
+        return ans
+    detail = False
+    if k == "test" and v == "send":
+        return dict(ans, text=self_test(uid))
+    if k == "menu" and v == "back":
+        pass
+    elif k in CLUBS and (v == "events" or (v[:-2] in EVENTS and v[-2:] in (".1", ".0"))):
+        detail = True
+        if v != "events":
+            event_setting(uid, k, v[:-2], v.endswith("1"))
+    elif k == "sal" and v in ("on", "off"):
         with LOCK:
             sb = load("subs").setdefault(uid, {"on": True, "ts": int(time.time())})
             for t in TEAMS:  # «Матч онлайн» «Салавата» больше не задевает другие команды
@@ -4356,15 +5146,16 @@ def notify_callback(q):
         return ans
     msg = q.get("message") or {}
     if msg.get("message_id") and (msg.get("chat") or {}).get("id"):
-        text, mk = notify_menu(uid)
+        text, mk = event_menu(uid, k) if detail else notify_menu(uid)
         tg("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], text=text, reply_markup=mk)
-    return dict(ans, text="Сохранено ✅")
+    return ans if v in ("events", "back") else dict(ans, text="Сохранено ✅")
 
 
 def set_goals(uid, on):
     with LOCK:
         subs = load("subs")
         sb = subs.setdefault(uid, {"on": True, "ts": int(time.time())})
+        sb.pop("events_sal", None)
         sb["goals"] = on
         if on:
             sb["on"] = True
@@ -5656,6 +6447,9 @@ def page_version():
         return ""
 
 
+RUN_VERSION = page_version()
+
+
 def tell_updated():
     """После перезапуска с новой версией — одна строка владельцу, чтобы не проверять сервер вручную."""
     v = page_version()
@@ -5690,6 +6484,7 @@ if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--probe":
 if __name__ == "__main__":
     if not TOKEN:
         print("нет BOT_TOKEN — запись и чтение работать не будут", file=sys.stderr)
+    threading.Thread(target=monitor_loop, daemon=True).start()
     threading.Thread(target=watch_self, daemon=True).start()
     threading.Thread(target=tell_updated, daemon=True).start()
     threading.Thread(target=bot_setup, daemon=True).start()

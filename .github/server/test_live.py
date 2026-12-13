@@ -60,6 +60,8 @@ msgs = []
 
 
 def fake_fetch(url):
+    if url in ("https://allhockey.ru/", "https://www.livesport.ru/hockey/"):
+        return ""  # Проверка независимых табло в test_delivery.py
     if "sports.ru" in url:
         raise OSError("sports.ru недоступен")
     if state["se_down"]:

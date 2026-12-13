@@ -147,6 +147,8 @@ def vhl_report():
 
 
 def fake_fetch(url):
+    if url in ("https://allhockey.ru/", "https://www.livesport.ru/hockey/"):
+        return ""  # Проверка независимых табло в test_delivery.py
     if url == api.FHR:
         return ""  # Проверка резервной ленты СЭ. ФХР проверяется в test_delivery.py.
     if any(k in url for k in S["down"]):
@@ -376,8 +378,8 @@ api._cache["subs"]["7"] = {"on": True, "goals": False}
 del msgs[:]
 r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/settings"}})
 rows = r["reply_markup"]["inline_keyboard"]
-expect("/settings: меню — «Салават», три команды, вызовы и сводка", (len(rows), [b["callback_data"] for b in rows[1]]), (6, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
-expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:4]), "✅" in rows[4][0]["text"]), (True, True, True))
+expect("/settings: меню — «Салават», три команды, вызовы и сводка", (len(rows), [b["callback_data"] for b in rows[1]]), (8, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
+expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:4]), "✅" in rows[-2][0]["text"]), (True, True, True))
 q = {"id": "q1", "from": {"id": 7}, "data": "nt|toros|fin", "message": {"message_id": 5, "chat": {"id": 7}}}
 r = api.bot_update({"callback_query": q})
 sb7 = api.load("subs")["7"]
@@ -927,7 +929,7 @@ real.tg = lambda m, **kw: (cmds.append(kw.get("commands")) if m == "setMyCommand
 real.TOKEN = "t"
 real.bot_setup()
 expect("меню бота: без дублей /settings (/goals, /toros, /tolpar, /nat), есть /calendar", [c["command"] for c in cmds[0]],
-       ["start", "settings", "table", "calendar", "remind"])
+       ["start", "settings", "check", "table", "calendar", "remind"])
 
 print("ВСЁ В ПОРЯДКЕ" if ok else "ЕСТЬ ОШИБКИ")
 sys.exit(0 if ok else 1)
