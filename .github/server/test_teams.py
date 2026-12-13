@@ -91,6 +91,7 @@ def vhl_online():
         f'<div class="game-composition__person-info"><a href="//vhlru.ru/players/9/" class="game-composition__person-name"> {n}.&nbsp;{last} <span class="game-composition__person-name-first">{first}</span> </a></div>'
         for n, last, first in S["vcomp"][side]) + "</div>" for side in "AB")
     return ("<html><head><title>Хоккей. ВХЛ. Регулярный чемпионат. Игра номер 460 12 дек 2026: СКА-ВМФ-Торос (онлайн трансляция)</title></head><body>"
+            + '<div class="game__status">1-й период</div>'
             + "".join(vhl_ev(e) for e in reversed(S["vo"] + [("txt", "17:00", "Начало игры")])) + f'<div class="game-composition">{comp}</div></body></html>')
 
 
@@ -258,12 +259,14 @@ expect("Торос: за 2 часа — найден в расписании к�
        ([], {"id": "150001", "home": False, "o": "СКА-ВМФ", "kickoff": KT}))
 expect("Торос: за полчаса — трансляция лиги найдена в списке матчей дня (чужой матч не открываем)",
        (tick("toros", KT - 1800), api.load("tids").get(f"toros|{D}|on")), ([], "905001"))
-S["toros"]["code"] = "1st-period"
-expect("Торос: начало — только тем, у кого не выключен", (who_got("toros", KT + 20), msgs[0][1] if msgs else ""),
+expect("Торос: начало по ВХЛ при 0:0 и задержке СЭ — только тем, у кого не выключен", (who_got("toros", KT + 20), msgs[0][1] if msgs else ""),
        ([1], "🏒 «Торос»: матч начался!\nСКА-ВМФ — Торос\nНе присылать про «Тороса»: /toros · только итог: /settings"))
 expect("Торос: кнопка открывает «Торос» во вкладке «Матч»", kbs[-1]["inline_keyboard"][0][0]["web_app"]["url"], api.APP + "/?team=toros#games")
 expect("Торос: рядом — кнопка чата «Тороса»", [(b["text"], b["web_app"]["url"]) for b in kbs[-1]["inline_keyboard"][0][1:]],
        [("💬 Чат «Тороса»", api.APP + "/#chat-toros-" + D)])
+expect("Торос: период из шапки ВХЛ", api.TL["toros"]["period"], 1)
+S["toros"]["code"] = "1st-period"
+expect("Торос: после обновления СЭ старт не дублируется", tick("toros", KT + 40), [])
 S["toros"]["goals"] = [(1, 0, "", True, [])]
 expect("Торос: гол на «Спорт-Экспрессе», в трансляции лиги ещё нет — ждём автора", tick("toros", KT + 330), [])
 S["vo"] = [("goal", 310, 1, 0, "СКА-ВМФ", "11. Петров Пётр", []), ("pen", 617, "Торос", "85. Будницкий Виталий", 2, "Подножка")]

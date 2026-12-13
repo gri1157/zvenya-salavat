@@ -3040,7 +3040,12 @@ def online_feed(key, d, now):
         return dict(old, old=True) if old else None
     if online_day(page)[0] != d:
         return None
-    _on_last[f"{key}|{d}"] = r = online_parse(page)
+    r = online_parse(page)
+    # На странице ВХЛ есть ещё карусель чужих матчей. Читаем статус только из шапки игры.
+    status = re.search(r'class="game__status">\s*([123])(?:-й)?\s+период\s*<', page)
+    if key == "toros" and status:
+        r["period"] = int(status[1])
+    _on_last[f"{key}|{d}"] = r
     return r
 
 
@@ -3302,6 +3307,12 @@ def team_tick(key, now):
                 farm_lineup(key, d, rec, names, now, src="tg")
     except Exception as e:
         print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
+    if (on and on.get("period") and not on.get("old") and (not ko or now >= ko)
+            and (not se or se["code"] in ("not-started", ""))):
+        period = on["period"]
+        last = on["goals"][-1] if on["goals"] else {}
+        se = dict(se or {"goals": [], "pens": [], "h": last.get("h", 0), "a": last.get("a", 0), "x": "", "ko": None},
+                  period=period, code=("1st-period", "2st-period", "3st-period")[period - 1])
     if not se and on and on["goals"]:  # «Спорт-Экспресс» не открылся, а трансляция лиги идёт: счёт — из неё
         tl = max(x["t"] for x in on["goals"] + on["pens"])
         se = {"code": "", "period": min(4, max(1, (tl - 1) // 1200 + 1)), "goals": [], "pens": [], "h": on["goals"][-1]["h"],
