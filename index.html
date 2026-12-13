@@ -1350,7 +1350,7 @@ html.zc-open,html.zc-open body{overflow:hidden}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.173";
+const APP_VERSION="1.115.174";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -1894,7 +1894,14 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function teamIdx(t){const k=5;const att=((t[5]+LEAGUE_G*k)/(t[2]+k))/LEAGUE_G,def=((t[6]+LEAGUE_G*k)/(t[2]+k))/LEAGUE_G;
   return{name:t[0],conf:t[1],gp:t[2],gf:t[5],ga:t[6],pts:t[7],att,def,ptsPct:t[7]/(t[2]*2),rating:Math.round(clamp(50+45*Math.log(att/def),1,99))}}
 const TIDX=TEAMS.map(teamIdx).sort((a,b)=>b.rating-a.rating);
-const todayISO=(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`})();
+const ufaDay=ts=>new Date(ts).toLocaleDateString("sv-SE",{timeZone:"Asia/Yekaterinburg"});
+let todayISO=ufaDay(Date.now());
+function refreshUfaDay(){
+  const d=ufaDay(Date.now());if(d===todayISO)return;
+  todayISO=d;render();renderNat()
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshUfaDay()});
+setInterval(()=>{if(!document.hidden)refreshUfaDay()},30000);
 // ближайший матч берём из календаря CAL: RIVALS заполняет сборщик и иногда не успевает (04.12 там не было «Амура»)
 const nextRival=()=>{const done=typeof LIVE!=="undefined"&&LIVE&&LIVE.fin?LIVE.d:"";const c=CAL.find(x=>x[0]>=todayISO&&x[0]!==done);const r=c&&RIVALS.find(q=>q.when===c[0]&&q.name===c[2]);if(r)return r;
   if(!c)return RIVALS.find(q=>q.when>=todayISO)||RIVALS[RIVALS.length-1];const t=TL.find(q=>q.d===c[0])||{};
@@ -3830,6 +3837,7 @@ const natDay=k=>{const d=new Date(k*1000).toLocaleDateString("sv-SE",{timeZone:"
 function natPer(l,k="nat"){const en=LANG==="en";if(l.fin){const x=l.x==="Б"?(en?" (SO)":" (Б)"):l.x==="ОТ"?(en?" (OT)":" (ОТ)"):"",us=tmUs(l);
     const w=k==="nat"?(en?["Russia won","Russia lost"]:["Победа России","Поражение России"]):en?[TMN[k][1]+" won",TMN[k][1]+" lost"]:["Победа "+TMGEN[k],"Поражение "+TMGEN[k]];
     return (us>l.them?w[0]:us<l.them?w[1]:(en?"Final":"Матч окончен"))+x}
+  if(l.intermission)return en?"Intermission "+l.period:l.period+"-й перерыв";
   return l.period===5?(en?"Shootout":"Буллиты"):l.period===4?(en?"Overtime":"Овертайм"):l.period>0?(en?"Period "+l.period:l.period+"-й период"):(en?"Starting":"Матч начинается")}
 function natScore(n,l){const en=LANG==="en",k=n.key||"nat",us=TMUS[k][en?1:0],o=lvName(n.o||"");
   return `<div class="lv-score"><span class="lv-team">${esc(us)}</span><span class="lv-num">${l?`${tmUs(l)}:${+l.them||0}`:"—:—"}</span><span class="lv-team">${esc(o)}</span></div>`}
@@ -3863,7 +3871,7 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
   if(!l||!(l.period>0||l.fin||(l.goals||[]).length)){
     return natHead(n)+natScore(n,null)+`<p class="nat-sub">${natWhen(n)}</p>`
       +(nat?`<p class="nat-sy">${en?"Salavat players will be highlighted in green in the live feed.":"Игроков «Салавата» подсветим зелёным в ленте событий."}</p>`:"")
-      +`<p class="nat-free">${NATFREE(k)}</p>`+(l&&l.wait&&n.kick&&Date.now()/1000>n.kick?`<p class="lf-note">${en?"Waiting for the match page…":"Ждём страницу матча у источника…"}</p>`:"")}
+      +`<p class="nat-free">${NATFREE(k)}</p>`+(n.kick&&Date.now()/1000>n.kick&&(!l||l.wait||!l.period)?`<p class="lf-note">${en?"Waiting for the match page…":"Ждём обновления счёта от источника…"}</p>`:"")}
   const gl=l.goals||[],timed=gl.every(g=>g.t>0);let last=0;
   gl.forEach((g,i)=>{const so=g.t>=3900,sc=`${g.us}:${g.them}`,m=tmMine(g),at=g.t>0?g.t:Math.max(last+.01,(g.min||0)*60-30);last=at;
     const head=m?(nat?(en?"Russia goal":"Гол России"):(en?TMN[k][1]+" goal":"Гол "+TMGEN[k])):m===false?(en?"Goal — ":"Гол — ")+lvName(n.o):(en?"Goal":"Гол");
@@ -3878,14 +3886,15 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${esc(natPer(l,k))}</b></div></li>`:"";
   const per=[1,2,3].map(p=>{const gs=gl.filter(g=>g.t>(p-1)*1200&&g.t<=p*1200);return [gs.filter(g=>tmMine(g)).length,gs.filter(g=>tmMine(g)===false).length]});
   const ot=gl.filter(g=>g.t>3600&&g.t<3900),ab=(en?TMUS[k][1].slice(0,3).toUpperCase():TMUS[k][0].slice(0,3));
-  const ptab=l.period>0&&timed?`<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th>${ot.length?`<th scope="col">${en?"OT":"ОТ"}</th>`:""}<th scope="col">${en?"Total":"Итог"}</th></tr></thead><tbody>`
+  const ptab=l.period>0&&timed&&!l.score_only?`<div class="lf-per"><h3>${en?"By period":"По периодам"}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th>${ot.length?`<th scope="col">${en?"OT":"ОТ"}</th>`:""}<th scope="col">${en?"Total":"Итог"}</th></tr></thead><tbody>`
     +`<tr><td>${esc(ab)}</td>${per.map(x=>`<td>${x[0]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>tmMine(g)).length}</td>`:""}<td>${tmUs(l)}</td></tr>`
     +`<tr><td>${esc(en?lvName(n.o).slice(0,3).toUpperCase():n.o.slice(0,3))}</td>${per.map(x=>`<td>${x[1]}</td>`).join("")}${ot.length?`<td>${ot.filter(g=>tmMine(g)===false).length}</td>`:""}<td>${+l.them||0}</td></tr></tbody></table></div>`:"";
   const sy=nat?natSy(l):[],src=nat?"":tmSrc(k,l);
   const upd=l.ts?natTime(l.ts):"";
   return natHead(n)+natScore(n,l)+`<p class="nat-sub">${natWhen(n)}</p>`+ptab
     +(sy.length?`<p class="nat-sy">${en?"Salavat players scored":"Голы игроков «Салавата»"}: <b>${esc(sy.map(lvName).join(", "))}</b></p>`:"")
-    +(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
+    +(l.wait?`<p class="lf-note">${en?"Updates delayed. Last known score shown.":"Обновление задерживается. Показан последний известный счёт."}</p>`:"")
+    +(l.score_only?`<p class="lf-note">${en?"Scoreboard only. Event details unavailable.":"Счёт с табло. Подробности событий пока недоступны."}</p>`:ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`)
     +(src?`<p class="lf-note">${src}</p>`:"")
     +`<p class="nat-free">${NATFREE(k)}</p>`
     +`<p class="lf-note">${l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
@@ -3996,7 +4005,7 @@ function natTick(){clearTimeout(NAT_T);
   if(document.hidden||!location.protocol.startsWith("http")){renderNat();NAT_T=setTimeout(natTick,600000);return}
   let ok=false;fetch("/api/public/teams",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&j.nat){TMS=j;NATL=j.nat;ok=true;if(tmFromSal(j)){try{trRestore();render();trAll()}catch(e){}}}}).catch(()=>{})
    .finally(()=>{renderNat();const t=Date.now()/1000,live=["nat","toros","tolpar"].some(k=>{const l=tmL(k);return l&&!l.fin&&t>(l.kickoff||0)-600});
-     NAT_T=setTimeout(natTick,!ok?600000:live?20000:120000)})}
+     NAT_T=setTimeout(natTick,!ok?30000:live?20000:120000)})}
 setTimeout(natTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)natTick()});
 var TGSUB=null,TGGOALS=null,TGMVP=null;
 if(location.protocol!=="file:")setTimeout(()=>fetch("/api/public/paths",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==="object"&&!Array.isArray(j))PATHS=j}).catch(()=>{}),0);
@@ -4070,7 +4079,6 @@ const TEAM_COLORS={"Адмирал":["#0b0b0f","#fff"],"Ак Барс":["#0f6e3c
 const teamColor=o=>TEAM_COLORS[o]||["#4a5560","#fff"];
 const gPerOk=per=>{if(per==="all")return null;const now=Date.now();const from=per==="week"?ufaDay(now-7*864e5):ufaDay(now).slice(0,8)+"01";return d=>d>=from};
 function gWeekStar(){const ok=gPerOk("week");const ids=[...new Set(Object.values(GSEAL).flatMap(v=>Object.keys(v.picks)))];let best=null;ids.forEach(id=>{const s=scoreUser(id,ok);if(s.n&&s.tot>0&&(!best||s.tot>best.s.tot))best={id,s}});return best}
-const ufaDay=ts=>new Date(ts).toLocaleDateString("sv-SE",{timeZone:"Asia/Yekaterinburg"});
 const gEmpty=()=>({f:[0,1,2,3].map(()=>[null,null,null]),d:[0,1,2,3].map(()=>[null,null]),g:null});
 const GPOS={f:["ЛН","Ц","ПН"],d:["ЛЗ","ПЗ"]};
 const gNorm=lu=>{const ok=x=>typeof x==="string"&&x?x:null;const e=gEmpty();lu=lu||{};return {f:e.f.map((l,i)=>l.map((_,j)=>ok(((lu.f||[])[i]||[])[j]))),d:e.d.map((l,i)=>l.map((_,j)=>ok(((lu.d||[])[i]||[])[j]))),g:ok(lu.g)}};

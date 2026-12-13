@@ -20,6 +20,7 @@ import hmac
 import difflib
 import json
 import py_compile
+import socket
 import os
 import re
 import sys
@@ -392,23 +393,59 @@ def kb(text="Открыть Звенья", frag="", style="success"):
     return {"inline_keyboard": [[b]]}
 
 
+# Один бюджет для одновременных рассылок разных команд. Сетевой запрос вне блокировки.
+_SEND_LOCK = threading.Lock()
+_next_send = 0.0
+
+
+def send_slot():
+    global _next_send
+    with _SEND_LOCK:
+        delay = _next_send - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        _next_send = time.monotonic() + 0.04
+
+
 def tg(method, **params):
     if not TOKEN:
         return None
     req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}",
                                  data=json.dumps(params, ensure_ascii=False).encode(),
                                  headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
+    for attempt in range(2):
+        if method == "sendMessage":
+            send_slot()
         try:
-            return json.loads(e.read())
-        except ValueError:
-            return {"ok": False, "error_code": e.code}
-    except Exception as e:
-        print("telegram:", method, e, file=sys.stderr)
-        return None
+            try:
+                response = urllib.request.urlopen(req, timeout=20)
+            except urllib.error.HTTPError as e:
+                response = e  # Telegram возвращает JSON и при отказе
+            with response:
+                try:
+                    result = json.loads(response.read())
+                except ValueError:
+                    if isinstance(response, urllib.error.HTTPError):
+                        return {"ok": False, "error_code": response.code}
+                    raise
+            if not isinstance(result, dict):
+                raise ValueError("unexpected response")
+        except Exception as e:
+            # При таймауте Telegram уже мог принять сообщение. Не дублируем его.
+            reason = getattr(e, "reason", e)
+            if not attempt and isinstance(reason, (socket.gaierror, ConnectionRefusedError)):
+                time.sleep(0.5)
+                continue
+            cause = type(reason).__name__
+            print("telegram:", method, cause, file=sys.stderr)
+            return {"ok": False, "description": "нет подтверждения Telegram: " + cause}
+        if not attempt and result.get("error_code") == 429:
+            params429 = result.get("parameters")
+            wait = params429.get("retry_after") if isinstance(params429, dict) else None
+            if isinstance(wait, int) and 1 <= wait <= 10:
+                time.sleep(wait)
+                continue
+        return result
 
 
 def set_sub(uid, on):
@@ -447,9 +484,13 @@ def kb_url(text="🏒 Играть", param="game"):
     return {"inline_keyboard": [[{"text": text, "url": f"https://t.me/{n}?startapp={param}", "style": "success"}]]}
 
 
+def send_error(r):
+    return str((r or {}).get("description") or (r or {}).get("error_code") or "нет ответа Telegram")
+
+
 def group_push(text, silent=False, log=True, **extra):
     """Сообщение во все чаты болельщиков; возвращает [(чат, номер сообщения)] — по ним потом дописываем передачи."""
-    out, n = [], 0
+    out, n, errors = [], 0, []
     for cid, gr in list(load("groups").items()):
         if not gr.get("on"):
             continue
@@ -462,10 +503,12 @@ def group_push(text, silent=False, log=True, **extra):
         mid = ((r or {}).get("result") or {}).get("message_id")
         if mid:
             out.append([int(cid), mid])
+        else:
+            errors.append(send_error(r))
         time.sleep(0.05)
     if log and n:
         try:
-            botlog_add("[чаты болельщиков] " + text, len(out), n - len(out))
+            botlog_add("[чаты болельщиков] " + text, len(out), n - len(out), sorted(set(errors))[:3])
         except Exception as e:
             print("журнал рассылок:", e, file=sys.stderr)
     return out
@@ -796,13 +839,20 @@ def reminders():
                     else:
                         text = f"⏰ Через {max(1, round(left / 60))} минут закрывается приём прогнозов на {match_line(g)} (до {dl} по Уфе). Успевай!"
                     picks = load("game")
+                    confirmed, errors = 0, []
                     for uid, has in remind_targets(load("subs"), picks, d, owner_id()):
                         r = tg("sendMessage", chat_id=int(uid),
-                               text=(text + "\n\n✅ Твой прогноз уже принят — его можно изменить до закрытия.") if has else text,
-                               reply_markup=kb("Изменить прогноз" if has else "Сделать прогноз", "#game"))
+                               text=(text + "\n\n✅ Твой прогноз уже принят.") if has else text,
+                               reply_markup=kb("Посмотреть прогноз" if has else "Сделать прогноз", "#game"))
                         if r and r.get("error_code") == 403:
                             set_sub(uid, False)
+                        if ((r or {}).get("result") or {}).get("message_id"):
+                            confirmed += 1
+                        else:
+                            errors.append(send_error(r))
                         time.sleep(0.05)
+                    if confirmed or errors:
+                        botlog_add(text, confirmed, len(errors), sorted(set(errors))[:3])
                     if kind == "day":
                         group_push(text, reply_markup=kb_url("🎯 Сделать прогноз"))
         except Exception as e:
@@ -1158,7 +1208,7 @@ def bot_status(now=None):
             chk(f"{last}: «Матч окончен»", has("Матч окончен"), "" if live.get("fin") else "бот не увидел конец матча")
             chk(f"{last}: итоги матча за весь матч", has("Итоги матча"))
             bad = [r for r in after if r["ok"] == 0 and r["fail"] > 0]
-            chk(f"{last}: все рассылки дошли", not bad, "; ".join(f"{r['text'][:40]} — {', '.join(r.get('err') or [])}" for r in bad[:3]))
+            chk(f"{last}: нет рассылок без единого подтверждения", not bad, "; ".join(f"{r['text'][:40]} — {', '.join(r.get('err') or [])}" for r in bad[:3]))
             ln = load("lineups").get(last) or {}
             chk(f"{last}: состав на матч из канала клуба", ln.get("ok"), ln.get("error") or ("" if ln else "картинку не нашли"))
         if age == 1 and t.hour >= 14:
@@ -1186,6 +1236,12 @@ def bot_status(now=None):
                         for k, v in teams_public(now).items()}
     except Exception as e:
         out["teams"] = {"error": str(e)[:200]}
+    day = t.date().isoformat()
+    game = nat_calendar().get(day)
+    if game and 600 <= now - game["kickoff"] <= 4 * 3600:
+        n = dict(NATL)
+        ready = n.get("d") == day and (n.get("fin") or (n.get("period") and now - n.get("ts", 0) < 300))
+        chk("Сборная России: трансляция", ready, "нет периода или данные старше 5 минут")
     out["checks"] = checks
     out["ok"] = all(c["ok"] for c in checks)
     try:  # объявления из news.json: какие запланированы и ушли ли
@@ -1726,14 +1782,14 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
         time.sleep(0.05)
         mid = ((r or {}).get("result") or {}).get("message_id")
         if not mid:
-            errs.append(str((r or {}).get("description") or (r or {}).get("error_code") or "нет ответа Telegram"))
+            errs.append(send_error(r))
         return [int(uid), mid] if mid else None
 
     with ThreadPoolExecutor(max_workers=4) as ex:
         out = [x for x in ex.map(one, uids) if x]
     n_ok = len(out)
     if groups:
-        out += group_push(text, silent=silent, log=False, **(extra if gextra is None else gextra))
+        out += group_push(text, silent=silent, log=True, **(extra if gextra is None else gextra))
     try:
         botlog_add(text, n_ok, len(uids) - n_ok, sorted(set(errs))[:3] or None)
     except Exception as e:
@@ -2993,6 +3049,56 @@ def push_team(key, text, silent=False, kind=None, **extra):
     return push(text, silent=silent, groups=key == "nat", team=key, kind=kind, **extra)  # в чаты болельщиков — только сборная
 
 
+def nat_scoreboard(page, mid):
+    """Дневное табло СЭ. У карточки даже в перерыве бывает CSS-класс not-started."""
+    row = re.search(r'<a\b[^>]*href=["\'][^"\']*/matchcenter/' + re.escape(str(mid)) + r'/?["\'][^>]*>(.*?)</a>', page, re.S)
+    if not row:
+        return None
+
+    def field(name):
+        m = re.search(r'<div class="se-matchcenter-matches__match-' + name + r'">(.*?)</div>', row[1], re.S)
+        return " ".join(text_lines(m[1])) if m else ""
+
+    score = re.fullmatch(r"(\d+)\s*:\s*(\d+)", field("score"))
+    status = field("status").lower().replace("ё", "е")
+    part = re.fullmatch(r"([123])-й (период|перерыв)", status)
+    if not score:
+        return None
+    if part:
+        period = int(part[1])
+        code = ("break_first", "break_second", "break_third")[period - 1] if part[2] == "перерыв" else ("1st-period", "2st-period", "3st-period")[period - 1]
+    elif status in ("завершен", "овертайм", "буллиты"):
+        period, code = {"завершен": (3, "finished"), "овертайм": (4, "overtime"), "буллиты": (5, "bullet_series")}[status]
+    else:
+        return None
+    return {"period": period, "code": code, "h": int(score[1]), "a": int(score[2]),
+            "goals": [], "pens": [], "x": "", "ko": None, "score_only": True}
+
+
+def nat_source(d, rec, se):
+    # После восстановления страница матча иногда ещё отстаёт от табло.
+    prev = dict(NATL)
+    if se and se["code"] == "finished":
+        return se
+    if se and (se["period"] or se["goals"]):
+        if not (prev.get("d") == d and prev.get("score_only") and
+                (prev["period"] > se["period"] or prev["us"] + prev["them"] > se["h"] + se["a"])):
+            return se
+    try:
+        page = page_cached(f"{SE}/live/hockey/{d[8:10]}-{d[5:7]}-{d[:4]}/", 15)
+        board = nat_scoreboard(page, rec["id"])
+        if board and prev.get("d") == d and board["code"] != "finished":
+            # Кэш источника иногда возвращает предыдущий период после начала следующего.
+            if prev.get("fin") or board["period"] < prev.get("period", 0):
+                return None
+            if prev.get("intermission") and board["period"] == prev["period"] and board["code"] not in SE_BREAK_P:
+                return None
+        return board
+    except Exception as e:
+        print("Табло сборной:", e, file=sys.stderr)
+        return None
+
+
 def team_tick(key, now):
     """Раз в 10 секунд во время матча команды: счёт, голы, удаления → TL[key]; сообщения в бот: начало, голы, итог
     (для сборной ещё напоминание за 30 минут). Возвращает True, пока идёт матч (опрашивать чаще)."""
@@ -3037,6 +3143,10 @@ def team_tick(key, now):
             se = se_feed(fetch(f"{SE}/hockey/L/matchcenter/{rec['id']}/"), rec["id"])
         except Exception as e:
             print(f"{T['title']} онлайн:", e, file=sys.stderr)
+    if key == "nat" and rec and now >= ko:
+        se = nat_source(d, rec, se)
+        # После сбоя не рассылаем запоздалый старт и старые голы.
+        late = late or (not st["kick"] and now - ko > 900)
     if se and se["ko"] and not ko:
         ko = se["ko"]
     on = online_feed(key, d, now) if key in ONLINE and rec else None
@@ -3070,6 +3180,13 @@ def team_tick(key, now):
         feed, pens, us, them = farm_events(key, d, rec, se, on, st, now, late, ko)
     else:
         feed, pens, us, them = nat_events(key, rec, se, st, now, late)
+    if key == "nat" and se.get("score_only"):
+        previous = st.get("last_score")
+        if previous is not None and previous != [us, them] and not late and not st["fin"] and se["code"] != "finished":
+            push_team(key, "🏒 Счёт по табло\n" + team_line(key, rec, se["h"], se["a"]), kind="goal")
+        st["board_total"] = us + them
+    if key == "nat":
+        st["last_score"] = [us, them]
     if se["code"] == "finished" and not st["fin"]:
         st["fin"] = True
         if not late:
@@ -3081,7 +3198,8 @@ def team_tick(key, now):
             push_team(key, f"🏁 {T['title']}: {res}!\n{team_line(key, rec, h, a)}"
                       + (f"\n💚 Голы игроков «Салавата»: {', '.join(sy)}" if sy else "")
                       + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""), kind="final")
-    team_set(key, d, rec, nat, now, {"us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed[-40:], "pens": pens[-40:],
+    team_set(key, d, rec, nat, now, {"score_only": bool(se.get("score_only")), "intermission": se["code"] in SE_BREAK_P,
+                                     "us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed[-40:], "pens": pens[-40:],
                                      "fin": se["code"] == "finished" or bool(ko and now > ko + 4 * 3600)}, ko)
     with LOCK:
         sent[sk] = st
@@ -3103,7 +3221,7 @@ def nat_events(key, rec, se, st, now, late):
         if gk in st["goals"]:
             continue
         st["goals"].append(gk)
-        if late or st["fin"]:
+        if late or st["fin"] or g["h"] + g["a"] <= st.get("board_total", 0):
             continue
         head = "🚨 ГОЛ СБОРНОЙ РОССИИ!" if f["mine"] else f"Гол — {rec['o']}"
         who = f["who"] + (f" ({', '.join(f['a'])})" if f["a"] else "") if f["who"] else ""
@@ -3240,7 +3358,7 @@ def team_set(key, d, rec, nat, now, live, ko, wait=False):
     if live:
         t.update(live)
     elif prev.get("d") == d and prev.get("period"):  # источник пропал посреди матча: показываем последнее, что видели
-        t.update({k: prev[k] for k in ("us", "them", "period", "x", "goals", "pens") if k in prev})
+        t.update({k: prev[k] for k in ("us", "them", "period", "x", "goals", "pens", "fin", "ts", "score_only", "intermission") if k in prev})
         wait = True
     if wait:
         t["wait"] = True

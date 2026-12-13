@@ -48,13 +48,22 @@ for c in st.get("checks", []):
         bad.append(c["name"] + (f" — {c['detail']}" if c.get("detail") else ""))
 if not st.get("checks"):
     print("  (сейчас проверять нечего: матча не было)")
-print("\nПоследние рассылки в Телеграм (время по Уфе · дошло/не дошло · начало текста):")
-for r in st.get("sent", [])[-25:]:
+print("\nПоследние рассылки в Телеграм (время по Уфе · подтверждено API/без подтверждения · начало текста):")
+rows = st.get("sent", [])[-25:]
+for r in rows:
     first = r["text"].replace("\n", " / ")[:90]
     print(f"  {fmt(r['t'])} · {r['ok']}/{r['fail']}{' · ' + ', '.join(r['err']) if r.get('err') else ''} · {first}")
+failed = sum(r["fail"] for r in rows)
+if failed:
+    print(f"::warning::В {sum(bool(r['fail']) for r in rows)} из {len(rows)} рассылок есть отправки без подтверждения Telegram. Всего таких отправок {failed}.")
+    if any(r["fail"] and not r["ok"] and time.time() - r["t"] < 3600 for r in rows):
+        bad.append("За последний час есть рассылка без единого подтверждения Telegram")
 if bad:
     print("\nНЕ ДОШЛО ИЛИ НЕ СДЕЛАНО:")
     for b in bad:
         print(" ! " + b)
     sys.exit(1)
-print("\nВсё дошло.")
+if not rows:
+    print("Нет данных о рассылках.")
+elif not failed:
+    print("В журнале нет неподтверждённых отправок.")
