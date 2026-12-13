@@ -410,10 +410,18 @@ def send_slot():
 def tg(method, **params):
     if not TOKEN:
         return None
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}",
-                                 data=json.dumps(params, ensure_ascii=False).encode(),
-                                 headers={"Content-Type": "application/json"})
+    payload = json.dumps(params, ensure_ascii=False).encode()
+    # urllib запрашивает тело после установки HTTPS-соединения и отправки заголовков.
+    # До первого чтения тела Telegram точно не получил текст. После него повтор опасен.
+    def body():
+        nonlocal started
+        started = True
+        yield payload
+
     for attempt in range(2):
+        started = False
+        req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", data=body(),
+                                     headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
         if method == "sendMessage":
             send_slot()
         try:
@@ -433,7 +441,7 @@ def tg(method, **params):
         except Exception as e:
             # При таймауте Telegram уже мог принять сообщение. Не дублируем его.
             reason = getattr(e, "reason", e)
-            if not attempt and isinstance(reason, (socket.gaierror, ConnectionRefusedError)):
+            if not attempt and not started and isinstance(reason, (socket.gaierror, ConnectionRefusedError, ConnectionResetError)):
                 time.sleep(0.5)
                 continue
             cause = type(reason).__name__
@@ -3664,7 +3672,7 @@ def league_stats(page):
     fields = {"Броски в створ": "sog", "Вбрасывания": "fo", "Блокированные броски": "blk",
               "Силовые приемы": "hit", "Штраф": "pim", "Голы": "goals"}
     result = {}
-    for s in re.findall(r"Статистика (?:матча|[1234](?:-го)? периода|за два периода):[^<]{0,40}(?:</(?:strong|b)>)?[^<]{1,660}", page):
+    for s in re.findall(r"Статистика (?:матча|овертайма|[1234](?:-го)? периода|за два периода):[^<]{0,40}(?:</(?:strong|b)>)?[^<]{1,660}", page):
         line = _otext(s).replace("ё", "е")
         p = re.match(r"Статистика (\d)", line)
         row = {}
@@ -3673,7 +3681,8 @@ def league_stats(page):
             if m:
                 row[field] = [int(m[1]), int(m[2])]
         if row:
-            result.setdefault(p[1] if p else "now", row)
+            period = "4" if line.startswith("Статистика овертайма") else p[1] if p else "now"
+            result.setdefault(period, row)
     return result
 
 
@@ -3687,7 +3696,14 @@ def league_header(page, key):
         pair = re.search(r'class="game_info_score-item game_info_score-item-h[^"]*">(\d+)</div>.{0,260}?class="game_info_score-item game_info_score-item-v[^"]*">(\d+)</div>', page, re.S)
     if status and pair:
         ends = re.findall(r"Окончание ([123]) периода", page)
-        return board_state(status[1].strip(), pair[1], pair[2], max(map(int, ends), default=0))
+        board = board_state(status[1].strip(), pair[1], pair[2], max(map(int, ends), default=0))
+        # После сирены заголовок ВХЛ меняется на «Матч завершен» без указания овертайма.
+        if board and board["code"] == "finished" and not board["x"]:
+            if re.search(r"Окончание серии (?:буллитов|бросков)|Статистика серии буллитов", page, re.I):
+                board.update(period=5, x="Б")
+            elif re.search(r"(?:Окончание|Статистика) овертайма", page, re.I):
+                board.update(period=4, x="ОТ")
+        return board
 
 
 def period_stats(stats, home):
@@ -3733,6 +3749,9 @@ def choose_board(candidates, previous, home, st, now):
     scores = [score(b) for _, b in usable]
     name, best = usable[0]
     for n, b in usable[1:]:
+        # Запоздавшие табло, на которых игра ещё идёт, не отменяют финальную сирену лиги.
+        if name in ("ВХЛ", "МХЛ", "ФХР") and best["code"] == "finished" and b["code"] != "finished":
+            continue
         votes, best_votes = scores.count(score(b)), scores.count(score(best))
         advanced = best["code"] != "finished" and (b["period"] > best["period"] or b["code"] == "finished")
         if (votes >= 2 and votes > best_votes) or (advanced and score(b) == score(best)):
@@ -4327,11 +4346,17 @@ def team_set(key, d, rec, nat, now, live, ko, wait=False):
 
 def refresh_final(key, fk, saved, now):
     """Досверяем неполный итог в течение срока показа. Состояние рассылок не трогаем."""
-    if not saved.get("fin") or not saved.get("kickoff") or not saved.get("o"):
+    if not saved.get("fin") or not saved.get("o"):
         return
     if saved.get("sync") == "agree" and saved.get("per") and not any(not g.get("t") for g in saved.get("goals", [])):
         return
     d = saved.get("d")
+    if not saved.get("kickoff"):
+        # Старые карточки СЭ с «00:00» могли затереть время начала в сохранённом итоге.
+        fixture = season_team(key).get(d) or {}
+        if not fixture.get("msk") or side_match(key, CLUBS[key], fixture["o"], saved["o"]) is None:
+            return
+        saved = dict(saved, kickoff=ko_at(d, fixture["msk"]))
     tag = "refresh|" + fk
     if fk != f"{key}|{d}" or now - _t_try.get(tag, 0) < 300 or now < saved["kickoff"] + 5 * 3600:
         return

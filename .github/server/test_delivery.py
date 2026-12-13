@@ -48,6 +48,22 @@ class Delivery(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertFalse(self.send(limit(), limit())[0]["ok"])
 
+    def test_connection_reset(self):
+        reset = urllib.error.URLError(ConnectionResetError())
+        result, delay = self.send(reset, reply({"ok": True}))
+        self.assertTrue(result["ok"])
+        delay.assert_called_once_with(0.5)
+
+        def after_body(req, timeout):
+            payload = b"".join(req.data)
+            self.assertEqual(len(payload), int(req.get_header("Content-length")))
+            self.assertEqual(json.loads(payload)["text"], "тест")
+            raise ConnectionResetError()
+
+        with patch.object(api.urllib.request, "urlopen", side_effect=after_body) as request:
+            self.assertFalse(api.tg("sendMessage", chat_id=1, text="тест")["ok"])
+            request.assert_called_once()
+
     def test_no_duplicates(self):
         self.assertIn("TimeoutError", self.send(TimeoutError())[0]["description"])
         self.assertFalse(self.send(reply({"ok": False, "error_code": 403}))[0]["ok"])
@@ -183,12 +199,13 @@ class Resilience(unittest.TestCase):
         d, ko = "2026-12-13", 1797148800
         fk = "tolpar|" + d
         rec = {"home": False, "o": "МХК Молот", "kickoff": ko}
-        api.load("tfin")[fk] = dict(rec, d=d, fin=True, us=2, them=0, goals=[{"t": 0, "us": 2, "them": 0}])
+        api.load("tfin")[fk] = dict(rec, kickoff=0, ts=ko+8000, d=d, fin=True, us=2, them=0, goals=[{"t": 0, "us": 2, "them": 0}])
         se = api.board_state("матч завершён", 0, 1)
         on = {"board": se, "goals": [{"t": 219, "team": "Толпар", "h": 0, "a": 1, "who": "Игрок", "ast": []}]}
         sources = [{"name": "МХЛ", "score": "1:0", "final": True}]
         info = {"source": "МХЛ", "sources": sources, "sync": "single"}
         with patch.object(api, "team_sources", return_value=(rec, se, on, info)) as read, \
+                patch.object(api, "season_team", return_value={d: {"msk": "11:00", "o": rec["o"]}}), \
                 patch.object(api, "_t_try", {}), patch.object(api, "_t_next", {"tolpar": (ko, None)}), \
                 patch.object(api, "push_team") as send:
             now = ko + 21600
@@ -201,6 +218,7 @@ class Resilience(unittest.TestCase):
             api.team_pinned("tolpar", now+301)
             saved = api.load("tfin")[fk]
             self.assertEqual((saved["us"], saved["them"], len(saved["goals"])), (1, 0, 1))
+            self.assertEqual(saved["kickoff"], ko)
             self.assertEqual(api._t_next["tolpar"][0], 0)
             self.assertTrue(api.TL["tolpar"]["kept"])
             self.assertFalse(api.load("sent"))
@@ -289,6 +307,21 @@ class Resilience(unittest.TestCase):
         dropped = [("ВХЛ", dict(second, h=0))]
         self.assertIsNone(api.choose_board(dropped, prev, False, st, 220)[0])
         self.assertTrue(api.choose_board(dropped, prev, False, st, 270)[1]["correction"])
+
+    def test_overtime_after_siren(self):
+        html = ('<div class="game__status">Матч завершен</div><div class="game__score">2:1</div>'
+                '<strong>Статистика матча: </strong> Голы: 2-1 ; Броски в створ: 24-25<p>'
+                '<strong>Статистика овертайма: </strong> Голы: 1-0 ; Броски в створ: 1-0<p>'
+                '<strong>Окончание овертайма</strong>')
+        official = api.league_header(html, "toros")
+        behind = api.board_state("овертайм", 1, 1)
+        chosen, info = api.choose_board([("ВХЛ", official), ("Спорт-Экспресс", behind), ("AllHockey", behind)],
+                                        {}, False, {}, 200)
+        self.assertEqual((chosen["code"], chosen["x"], chosen["period"], chosen["h"]), ("finished", "ОТ", 4, 2))
+        self.assertEqual((info["source"], info["sync"]), ("ВХЛ", "conflict"))
+        per = api.period_stats(api.league_stats(html), False)
+        self.assertEqual((per["now"]["goals"], per["ps"][-1]["sc"]), ([1, 2], [0, 1]))
+        self.assertEqual(api.league_header(html + "Окончание серии буллитов", "toros")["x"], "Б")
 
     def test_statistics_and_strength(self):
         import gzip
