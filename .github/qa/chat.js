@@ -8,15 +8,17 @@ const html = fs.readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8'
 
 function simulate() {
   const now = Math.floor(Date.now()/1000), day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Yekaterinburg'});
-  const tabs = {}, rooms = {}, games = {nat:{on:false,next:null,sched:[],res:[]}};
+  const tabs = {}, rooms = {}, games = {};
   for (const [k, o, scorer, cheer, n] of [
     ['sal','Нефтехимик','Александр Жаровский','Вперёд, Салават!',32],
     ['toros','СКА-ВМФ','Павел Волокитин','Болеем за Торос!',14],
-    ['tolpar','МХК Молот','Ярослав Ахметов','Молодцы, Толпар!',8]
+    ['tolpar','МХК Молот','Ярослав Ахметов','Молодцы, Толпар!',8],
+    ['nat','Казахстан','Александр Жаровский']
   ]) {
     const room = (k==='sal'?'':k+'-')+day, kickoff = now-1170;
     const g = games[k] = {on:true,d:day,key:k,o,home:true,kickoff,ts:now,period:1,us:1,them:0,fin:false,x:'',
       goals:[{t:530,p:1,us:1,them:0,at:now-350,who:scorer,a:[],mine:true}],pens:[],events:[],sched:[],res:[]};
+    if(k==='nat')continue;  // У сборной есть трансляция, но нет чата.
     tabs[k]={room,d:day,o,home:true,kickoff,open:true,fin:false,live:true,us:1,them:0,total:1,now:n};
     rooms[room]={...tabs[k],d:room,k,from:kickoff-3600,to:kickoff+86400,lv:k==='sal'?null:g,
       msgs:[{id:1,t:now-20,nm:'Болельщик',tx:cheer,a:'local',rx:{},myrx:[]}],last:1,ev:{},evmy:{},tabs,def:'sal'};
@@ -47,7 +49,69 @@ const prefix='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta n
 const demo=prefix+'<script>('+simulate.toString()+')();if(!location.hash)location.hash="games";<\/script>'+
   html.replace(/<link[^>]*fonts.googleapis.com[^>]*>/g,'')+
   '<script>TG={initData:"DEMO"};LIVE=demoGames.sal;TMS=demoGames;NATL=TMS.nat;renderNat();renderLive();'+
-  'document.querySelector("#v-games .teampick").insertAdjacentHTML("beforebegin",\'<p class="note" style="display:block!important;text-align:center" data-notr>Демо · Три матча одновременно · Сообщения остаются здесь</p>\');<\/script></body></html>';
+  'document.querySelector("#v-games .teampick").insertAdjacentHTML("beforebegin",\'<p class="note" style="display:block!important;text-align:center" data-notr>Демо · Четыре матча одновременно</p>\');<\/script></body></html>';
+
+async function checkBroadcasts(page,pick){
+  const teams=['sal','toros','tolpar','nat'];
+  const row=page.locator('#v-games .teampick .seg');
+  const dots=async () => row.locator('.lv-dot').evaluateAll(nodes=>nodes.map(n=>n.parentNode.dataset.team));
+  const tab=async id=>{
+    await page.locator('nav a.lite-only[href="#'+id+'"]').click();
+    await page.locator('#v-'+id).waitFor();
+  };
+  const change=async updates=>page.evaluate(changes=>{
+    for(const [k,v] of Object.entries(changes))Object.assign(k==='sal'?LIVE:TMS[k],v);
+    renderLive();renderNat();
+  },updates);
+  await pick('nat');
+  assert.deepEqual(await dots(),teams);
+  assert.match(await page.innerText('#teamGames'),/Казахстан/);
+  assert(!await page.locator('#zvFeedGames').isVisible());
+  if(out)await page.screenshot({path:path.join(out,'nat.png')});
+  await tab('game');
+  await page.locator('#zvFeedGame').waitFor();
+  assert.match(await page.innerText('#zvFeedGame'),/Нефтехимик/);
+  assert.doesNotMatch(await page.innerText('body'),/Казахстан|СКА-ВМФ|МХК Молот/);
+  // После сирены прогноз остаётся на месте, даже если продолжаются все остальные игры.
+  await change({sal:{fin:true}});
+  assert(!await page.locator('#zvFeedGame').isVisible());
+  assert(await page.locator('#gameBody h2').first().isVisible());
+  assert.doesNotMatch(await page.innerText('body'),/Казахстан|СКА-ВМФ|МХК Молот/);
+  await tab('games');
+  assert.deepEqual(await dots(),teams.slice(1));
+  await change({nat:{fin:true,period:3,us:5,them:1},toros:{period:4},tolpar:{intermission:true}});
+  assert.deepEqual(await dots(),['toros','tolpar']);
+  assert.match(await page.innerText('#teamGames .lv-num'),/5:1/);
+  await change({toros:{fin:true},tolpar:{fin:true},sal:{on:false}});
+  assert.deepEqual(await dots(),[]);
+  await pick('sal');
+  assert.doesNotMatch(await page.innerText('body'),/Казахстан/);
+  await tab('game');
+  assert.doesNotMatch(await page.innerText('body'),/Казахстан/);
+  await tab('games');
+  // Одно расписание не означает эфир. Периода без голов или гола без периода достаточно.
+  await change({sal:{on:true,period:0,fin:false,goals:[]},toros:{period:0,fin:false,goals:[]}});
+  assert.deepEqual(await dots(),[]);
+  await change({sal:{period:1},toros:{goals:[{t:30,mine:true}]}});
+  assert.deepEqual(await dots(),['sal','toros']);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await row.locator('.lv-dot').first().evaluate(n=>getComputedStyle(n).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.reload();
+  await row.waitFor();
+  for(const width of [320,390,768]){
+    await page.setViewportSize({width,height:844});
+    assert.deepEqual(await dots(),teams);
+    assert(await row.evaluate(el=>{
+      if(el.scrollWidth>el.clientWidth+1)return false;
+      return [...el.querySelectorAll('.lv-dot')].every(dot=>{
+        const d=dot.getBoundingClientRect(),b=dot.parentElement.getBoundingClientRect();
+        return d.top>=el.getBoundingClientRect().top&&d.bottom<=b.top&&Math.abs(d.x+d.width/2-b.x-b.width/2)<1
+          &&getComputedStyle(dot).animationName==='lvPulse'&&dot.parentElement.getAttribute('aria-label').includes('идёт трансляция');
+      });
+    }),'Индикаторы над всеми четырьмя кнопками при ширине '+width);
+  }
+}
 
 (async () => {
   if(out){
@@ -83,7 +147,7 @@ const demo=prefix+'<script>('+simulate.toString()+')();if(!location.hash)locatio
     };
     for(const k of ['sal','toros','tolpar']){
       await pick(k);
-      if(k==='sal')assert(!await page.locator('#zvNatFeed').isVisible());
+      assert.equal(await page.locator('#zvFeedGames:visible,#teamGames .natfeed:visible').count(),1);
       if(out)await page.screenshot({path:path.join(out,k+'.png')});
       await open(k);
       if(out)await page.screenshot({path:path.join(out,k+'-chat.png')});
@@ -105,6 +169,7 @@ const demo=prefix+'<script>('+simulate.toString()+')();if(!location.hash)locatio
     assert.equal(await page.evaluate(()=>ZC.data.k),'tolpar');
     assert(!/Торос|Черновик/.test(await page.locator('#zcFeed').innerText()));
     await close();
+    await checkBroadcasts(page,pick);
     for(const w of [320,390,768]){
       await page.setViewportSize({width:w,height:844});
       for(const k of ['sal','toros','tolpar','nat'])await pick(k);
@@ -117,10 +182,11 @@ const demo=prefix+'<script>('+simulate.toString()+')();if(!location.hash)locatio
     await page.goto("https://chats.test/?team=toros#games");
     await card.waitFor();
     assert.match(await card.innerText(),/Toros match chat/);
+    assert.equal(await page.locator('#v-games [data-team=nat]').getAttribute('aria-label'),'Russia, live');
     assert.equal(await page.locator('html').getAttribute('data-zt'),'dark');
     await page.evaluate(()=>{ZC.tabs.tabs.toros=null;zcEntry()});
     assert(!(await card.isVisible()));
     assert.deepEqual(errors,[]);
-    console.log('OK: team links, visibility, navigation, drafts, delayed reads/writes, widths, English');
+    console.log('OK: team links, chats, drafts, delayed requests, isolated feeds, live indicators, widths, English');
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});
