@@ -1,0 +1,116 @@
+{
+ "d": "2026-12-13",
+ "o": "Казахстан",
+ "kickoff": 1797165000.0,
+ "us": 2,
+ "them": 0,
+ "goals": [
+  {
+   "t": 705,
+   "p": 1,
+   "min": 0,
+   "who": "Егор Сурин",
+   "a": [
+    "Дамир Шарипзянов",
+    "Никита Гусев"
+   ],
+   "mine": true,
+   "ru": true,
+   "us": 1,
+   "them": 0,
+   "strength": "БОЛ",
+   "empty": false,
+   "sy": false
+  },
+  {
+   "t": 1505,
+   "p": 2,
+   "min": 0,
+   "who": "Александр Жаровский",
+   "a": [
+    "Егор Виноградов",
+    "Даниил Пыленков"
+   ],
+   "mine": true,
+   "ru": true,
+   "us": 2,
+   "them": 0,
+   "strength": "РАВ",
+   "empty": false,
+   "sy": true
+  }
+ ],
+ "pens": [
+  {
+   "t": 586,
+   "who": "Абзал Алибек",
+   "why": "задержка соперника клюшкой",
+   "min": 2,
+   "served": "",
+   "mine": false,
+   "sy": false
+  },
+  {
+   "t": 1511,
+   "who": "Максим Джиошвили",
+   "why": "подножка",
+   "min": 2,
+   "served": "",
+   "mine": true,
+   "sy": false
+  }
+ ],
+ "period": 2,
+ "fin": false,
+ "intermission": false,
+ "fhr": "905770",
+ "events": [
+  {
+   "t": 1714,
+   "kind": "offside",
+   "mine": true
+  },
+  {
+   "t": 1631,
+   "kind": "full",
+   "mine": true
+  },
+  {
+   "t": 1410,
+   "kind": "offside",
+   "mine": true
+  },
+  {
+   "t": 1235,
+   "kind": "offside",
+   "mine": false
+  },
+  {
+   "t": 1084,
+   "kind": "offside",
+   "mine": true
+  },
+  {
+   "t": 762,
+   "kind": "icing",
+   "mine": false
+  },
+  {
+   "t": 705,
+   "kind": "full",
+   "mine": false
+  },
+  {
+   "t": 321,
+   "kind": "icing",
+   "mine": false
+  },
+  {
+   "t": 13,
+   "kind": "icing",
+   "mine": false
+  }
+ ],
+ "ts": 1797169683,
+ "x": ""
+}
