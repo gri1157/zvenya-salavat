@@ -332,22 +332,20 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .lf-empty{margin:10px 0 0;color:var(--muted);font-size:13px}
 .lf-note{margin:10px 0 0;color:var(--muted);font-size:12px}
 @media (prefers-reduced-motion:reduce){.livebar .lv-dot,.livefeed .lv-dot{animation:none}}
-/* сборная: трансляция в перерыв КХЛ (Lite, без очков) */
-.natbar,.natfeed{--nat:#2f5ea8;--nat-soft:rgba(47,94,168,.08)}
-:root[data-theme="dark"] .natbar,:root[data-theme="dark"] .natfeed,:root[data-zt="dark"] .natbar,:root[data-zt="dark"] .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-zt="light"]) .natbar,:root:not([data-theme="light"]):not([data-zt="light"]) .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}}
+/* Трансляция выбранной команды в «Матче» (Lite, без очков) */
+.natfeed{--nat:#2f5ea8;--nat-soft:rgba(47,94,168,.08)}
+:root[data-theme="dark"] .natfeed,:root[data-zt="dark"] .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-zt="light"]) .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}}
 .natfeed .lf-pt td:nth-child(2){font-weight:400}.natfeed .lf-pt td:last-child{font-weight:800}
-.natbar{margin:10px 0 14px;padding:12px 14px;border-radius:18px;background:var(--surface);border:2px solid var(--nat);box-shadow:var(--glass-sh)}
 .natfeed{margin:0 0 14px;padding:14px;border-radius:18px;background:var(--surface);border:2px solid var(--nat);box-shadow:var(--glass-sh)}
 .nat-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--nat)}
 .nat-top .lv-dot{width:8px;height:8px;border-radius:50%;background:var(--red);flex:none;animation:lvPulse 1.4s ease-in-out infinite}
 .nat-top .lv-per{margin-left:auto;color:var(--ink);text-transform:none;letter-spacing:0;font-weight:700}
-.nat-title{margin:6px 0 2px;font-size:16px;font-weight:800;color:var(--ink)}
 .nat-sub{font-size:13px;color:var(--muted)}
-.natbar .lv-score,.natfeed .lv-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin:8px 0 4px}
-.natbar .lv-team,.natfeed .lv-team{font-size:14px;font-weight:700;color:var(--ink);min-width:0;overflow-wrap:anywhere}
-.natbar .lv-team:last-child,.natfeed .lv-team:last-child{text-align:right}
-.natbar .lv-num,.natfeed .lv-num{font-family:var(--display);font-size:30px;font-weight:800;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.natfeed .lv-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin:8px 0 4px}
+.natfeed .lv-team{font-size:14px;font-weight:700;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.natfeed .lv-team:last-child{text-align:right}
+.natfeed .lv-num{font-family:var(--display);font-size:30px;font-weight:800;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .nat-free{margin:10px 0 0;padding:10px 12px;border-radius:14px;border:1px dashed var(--nat);background:var(--nat-soft);font-size:13px;line-height:1.45;color:var(--ink)}
 .nat-sy{margin:10px 0 0;padding:10px 12px;border-radius:14px;background:var(--sy-soft);font-size:13px;color:var(--ink)}
 .nat-sy b{color:var(--accent)}
@@ -357,14 +355,15 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .natfeed .lf-body{min-width:0;overflow-wrap:anywhere}
 .natfeed .lf-note a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .lf-ev .sy{color:var(--accent);font-weight:800}
-.natbar .lv-more{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:var(--nat);text-decoration:none}
 @media (prefers-reduced-motion:reduce){.nat-top .lv-dot{animation:none}}
 /* выбор команды (Lite): «Салават», «Торос», «Толпар», сборная */
 .teampick{margin:0 0 12px}
 .teampick .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .teampick .seg::-webkit-scrollbar{display:none}
-.teampick .seg button{flex:1 1 0;min-width:max-content;padding:8px 8px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
-.teampick .lv-dot{width:7px;height:7px;border-radius:50%;background:var(--red);flex:none;animation:lvPulse 1.4s ease-in-out infinite}
+.teampick .seg.live{padding-top:14px}
+.teampick .seg button{position:relative;flex:1 1 0;min-width:max-content;padding:8px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.teampick .lv-dot{position:absolute;top:-13px;left:50%;transform:translateX(-50%);width:8px;height:8px;border-radius:50%;background:var(--red);animation:lvPulse 1.4s ease-in-out infinite}
+@media (max-width:370px){.teampick .seg{gap:4px}.teampick .seg button{padding-inline:4px;font-size:12px}}
 @media (prefers-reduced-motion:reduce){.teampick .lv-dot{animation:none}}
 .tm-other>:not(.teampick):not(.tmbox):not(.zc-list){display:none!important}
 .tmbox .natfeed{margin-bottom:12px}
@@ -990,7 +989,6 @@ html[data-club="nat"] .emblem>path:nth-child(2){stroke:#ff565c;stroke-width:3}
     <p class="beta-note pro-only"><span class="beta">beta</span> Pro — расширенная версия в доработке: разделы и расчёты ещё улучшаются. Заметил ошибку — напиши.</p>
   </header>
   <div class="livebar" id="zvLive" role="status" aria-live="polite" hidden></div>
-  <div class="natbar" id="zvNat" role="status" aria-live="polite" hidden></div>
 
   <nav aria-label="Разделы">
     <a href="#game" class="lite-only nav-game"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg><span class="nl">Моя игра</span><span class="ns">Игра</span></a>
@@ -1109,7 +1107,6 @@ html[data-club="nat"] .emblem>path:nth-child(2){stroke:#ff565c;stroke-width:3}
     <a class="zc-entry" id="zcEntry" href="#chat-sal" hidden></a>
     <div class="zc-list lite-only" id="zcList" hidden></div>
     <div class="tmbox lite-only" id="teamGames" hidden></div>
-    <div class="natfeed" id="zvNatFeed" role="log" aria-live="polite" hidden></div>
     <div class="livefeed" id="zvFeedGames" role="log" aria-live="polite" hidden></div>
     <div id="gamesBody" class="view"></div>
   </section>
@@ -1408,7 +1405,7 @@ html[data-club="nat"] .emblem>path:nth-child(2){stroke:#ff565c;stroke-width:3}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.180";
+const APP_VERSION="1.115.181";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3913,14 +3910,16 @@ function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   return lvHead(l)+(l.score_only?'<p class="lf-note">'+(en?"Waiting for event details.":"Ждём уточнения событий по протоколу.")+'</p>':"")+feedTabs(l,"sal",(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),lvPers(l))
     +`<p class="lf-note">${l.kept?(en?"Result is pinned until the match is added to the stats. ":"Итог закреплён, пока матч не внесён в статистику. "):l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
 function renderLive(){const bar=document.getElementById("zvLive"),fg=document.getElementById("zvFeedGame"),fm=document.getElementById("zvFeedGames");
-  const l=LIVE,on=!!(l&&l.on)&&!(l.fin&&GAMES.some(g=>g.d===l.d)),v=curView(),inFeed=on&&UI==="lite"&&(v==="game"||v==="games");
+  const l=LIVE,v=curView(),live=tmOn(l),result=l?.on&&l.fin&&!GAMES.some(g=>g.d===l.d);
+  // «Игра» всегда про «Салават». В «Матче» закреплённый итог остаётся у своего клуба.
+  const on=live||(v!=="game"&&result),inFeed=UI==="lite"&&(v==="game"||v==="games");
   for(const [el,id] of [[fg,"game"],[fm,"games"]]){if(!el)continue;
-    if(on&&v===id){el.className="livefeed"+(l.fin?" fin":"");el.innerHTML=lvFeed(l);el.hidden=false}else el.hidden=true}
+    if(on&&v===id&&(id==="game"||ZTEAM==="sal")){el.className="livefeed"+(l.fin?" fin":"");el.innerHTML=lvFeed(l);el.hidden=false}else el.hidden=true}
   if(!bar)return;if(!on||inFeed){bar.hidden=true;return}
   const g=(l.goals||[]).filter(x=>x.t<3900).slice(-1)[0];
   bar.className="livebar"+(l.fin?" fin":"");
   bar.innerHTML=lvHead(l)+(g&&!lvSo(l)?`<div class="lv-last"><span>${LANG==="en"?"Last goal:":"Последний гол:"}</span> <span>${esc(lvName(g.who))}, ${lvClock(g.t)}</span></div>`:"")
-   +(UI==="lite"?`<a class="lv-more" href="#games">${LANG==="en"?"Full live feed →":"Вся трансляция →"}</a>`:"");
+   +(UI==="lite"?`<a class="lv-more" href="#games" data-team="sal">${LANG==="en"?"Full live feed →":"Вся трансляция →"}</a>`:"");
   bar.hidden=false}
 addEventListener("hashchange",()=>setTimeout(renderLive,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset]"))setTimeout(renderLive,0)});
@@ -3930,7 +3929,7 @@ function liveTick(){clearTimeout(LIVE_T);if(document.hidden){LIVE_T=setTimeout(l
    .finally(()=>{LIVE_T=setTimeout(liveTick,LIVE&&LIVE.on&&!LIVE.fin?20000:120000)})}
 if(TG||location.protocol.startsWith("http")){setTimeout(liveTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)liveTick()})}
 if(location.protocol.startsWith("http")){setTimeout(lineupTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)lineupTick()})}
-/* сборная, «Торос» и «Толпар» (только Lite): плашка над вкладками, трансляция во вкладке «Матч» и состав во вкладке «Игроки».
+/* сборная, «Торос» и «Толпар» (только Lite): трансляция во вкладке «Матч» и состав во вкладке «Игроки».
    Сервер отдаёт /api/public/teams (у сборной ещё расписание NAT). Прогнозов и очков здесь нет: это только просмотр. */
 var NATL=null,NAT_T=null,TMS=null;
 const TMK=["sal","toros","tolpar","nat"];
@@ -3942,7 +3941,7 @@ const TMCMD={toros:"/toros",tolpar:"/tolpar",nat:"/nat"};
 let ZTEAM="sal";try{const q=new URLSearchParams(location.search).get("team");if(TMK.includes(q))localStorage.setItem("zv-team",q);
   const t=TMK.includes(q)?q:localStorage.getItem("zv-team");if(TMK.includes(t))ZTEAM=t}catch(e){}
 const tmL=k=>{const l=k==="nat"?NATL:TMS&&TMS[k];return l&&l.on?l:null};
-const tmOn=l=>!!(l&&(l.period>0||(l.goals||[]).length)&&!l.fin);
+const tmOn=l=>!!(l?.on&&!l.fin&&(l.period>0||l.goals?.length));
 const tmUs=l=>l.us!=null?+l.us:+(l.ru||0);
 const tmMine=g=>g.mine!=null?g.mine:g.ru;
 const natKick=n=>new Date(`${n[0]}T${n[1]}:00+03:00`).getTime()/1000;
@@ -4033,15 +4032,13 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
     +(nat&&/^\d{5,}$/.test(l.fhr)?`<p class="lf-note"><a href="https://online.fhr.ru/ru/${l.fhr}.html" target="_blank" rel="noopener noreferrer">${en?"Official FHR play-by-play":"Протокол ФХР"}</a>${l.detailTs?" · "+(en?"Events as of ":"События на ")+natTime(l.detailTs)+(en?" Ufa time":" по Уфе"):""}</p>`:"")
     +`<p class="nat-free">${NATFREE(k)}</p>`
     +`<p class="lf-note">${l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
-/* матч команды для показа: сборная — в окне вокруг матча (wide — ещё и ближайший по расписанию), фарм — трансляция или ближайший */
-function tmNow(k,wide){
-  if(k==="nat"){const n=natNow();if(n)return Object.assign(n,{key:k});if(!wide)return null;const t=Date.now()/1000;
+/* Выбранная команда: текущая трансляция или ближайший матч по расписанию. */
+function tmNow(k){
+  if(k==="nat"){const n=natNow();if(n)return Object.assign(n,{key:k});const t=Date.now()/1000;
     const x=NAT.map(x=>({key:k,d:x[0],o:x[2],t:x[3]||"",kick:natKick(x),l:null})).filter(x=>x.kick>t).sort((a,b)=>a.kick-b.kick)[0];if(x)return x;
     const nx=TMS&&TMS.nat&&TMS.nat.next;return nx?{key:k,d:nx.d,o:nx.o,t:nx.t||"",kick:nx.kickoff||0,l:null}:null}
   const l=tmL(k);if(l)return {key:k,d:l.d,o:l.o,t:l.t,kick:l.kickoff||0,home:l.home,l};
   const nx=TMS&&TMS[k]&&TMS[k].next;return nx?{key:k,d:nx.d,o:nx.o,t:nx.t||"",kick:nx.kickoff||0,home:nx.home,tz:nx.tz,l:null}:null}
-/* плашка над вкладками: идущий матч любой команды, иначе сборная в окне */
-function tmBar(){for(const k of ["nat","toros","tolpar"])if(tmOn(tmL(k)))return tmNow(k);return tmNow("nat")}
 /* ближайшие матчи, результаты (сервер: /api/public/teams) и турнирная таблица (LEAGUE_ST, сборщик farm.yml) */
 const tmPair=(k,g)=>{const us=TMUS[k][LANG==="en"?1:0],o=lvName(g.o);return esc(k==="nat"||g.home?`${us} — ${o}`:`${o} — ${us}`)};
 function tmListsHTML(k,skip){const en=LANG==="en",j=TMS&&TMS[k]||{},H=(a,b)=>`<h3>${en?b:a}</h3>`;let h="";
@@ -4069,7 +4066,7 @@ function tmTableHTML(k){const en=LANG==="en",t=typeof LEAGUE_ST==="object"&&LEAG
   const near=t.rows.length>12?t.rows.filter(r=>Math.abs(r[0]-me[0])<=3):t.rows;
   return `<h3>${en?"Standings":"Турнирная таблица"}</h3><p class="nat-sub">${esc(TMLG[k][en?1:0])}${esc(g)}${esc(at)}. ${en?`${TMN[k][1]}: place ${me[0]}, ${me[3]} pts in ${me[2]} games.`:`${TMN[k][0]}: ${me[0]}-е место, ${me[3]} ${pl(me[3],["очко","очка","очков"])} в ${me[2]} ${pl(me[2],["матче","матчах","матчах"])}.`}</p>`
     +tab(near)+(near.length<t.rows.length?`<details><summary>${en?"Full table":"Вся таблица"}</summary>${tab(t.rows)}</details>`:"")}
-function tmGamesHTML(k){const en=LANG==="en",n=tmNow(k,true);let h;
+function tmGamesHTML(k){const en=LANG==="en",n=tmNow(k);let h;
   if(n){h=`<div class="natfeed${n.l&&n.l.fin?" fin":""}">${natFeed(n)}</div>`;const nx=TMS&&TMS[k]&&TMS[k].next;
     if(k!=="nat"&&n.l&&n.l.fin&&nx&&nx.d!==n.d)h+=`<p class="note">${en?"Next game":"Следующий матч"}: ${esc(TMUS[k][en?1:0])} — ${esc(lvName(nx.o))}, ${natWhen({key:k,d:nx.d,kick:nx.kickoff||0,home:nx.home,tz:nx.tz})}</p>`}
   else{const done=k==="nat"&&TMS&&TMS.nat&&(TMS.nat.res||[]).length;
@@ -4117,29 +4114,35 @@ function tmRosterHTML(k){const en=LANG==="en",H=(a,b)=>`<h3>${en?b:a}</h3>`;let 
     src=en?"FHR roster via Sport-Express: Dmitry Yudin and Alexander Samoilov replaced the injured Grigory Dronov and Maxim Motorygin, goalie Dmitry Gamzin was added. Head coach: Roman Rotenberg. Numbers are this KHL season; Salavat players are in green."
       :"Состав ФХР по «Спорт-Экспрессу»: вместо травмированных Григория Дронова и Максима Моторыгина вызваны Дмитрий Юдин и Александр Самойлов, дополнительно — вратарь Дмитрий Гамзин. Главный тренер — Роман Ротенберг. Цифры — этот сезон КХЛ, игроки «Салавата» выделены зелёным.";}
   return `<div class="panel"><div class="sec-head"><h2>${title}</h2><span class="eyebrow">${meta}</span></div>${body}<p class="legend">${LEG}</p><p class="note">${src}</p></div>`}
-function renderTeams(){const lite=UI==="lite",v=curView(),en=LANG==="en",key=lite?ZTEAM:"sal";
+function renderTeamPick(el,key,en){
+  // Обновление счёта не должно сбрасывать фокус, анимацию и положение кнопок.
+  if(!el.firstElementChild||el.dataset.langCode!==LANG){
+    el.dataset.langCode=LANG;
+    el.innerHTML=`<div class="seg" role="group" aria-label="${en?"Team":"Команда"}">${TMK.map(k=>
+      `<button type="button" data-team="${k}">${TMN[k][en?1:0]}</button>`).join("")}</div>`;
+  }
+  let any=false;
+  for(const btn of el.querySelectorAll("button[data-team]")){
+    const k=btn.dataset.team,on=tmOn(k==="sal"?LIVE:tmL(k)),dot=btn.querySelector(".lv-dot");
+    any=any||on;
+    if(btn.getAttribute("aria-pressed")!==String(k===key))btn.setAttribute("aria-pressed",String(k===key));
+    if(on&&!dot){
+      btn.insertAdjacentHTML("afterbegin",'<span class="lv-dot" aria-hidden="true"></span>');
+      btn.setAttribute("aria-label",TMN[k][en?1:0]+(en?", live":", идёт трансляция"));
+    }else if(!on&&dot){dot.remove();btn.removeAttribute("aria-label")}
+  }
+  el.firstElementChild.classList.toggle("live",any);
+}
+function renderNat(){const lite=UI==="lite",v=curView(),en=LANG==="en",key=lite?ZTEAM:"sal";
   if(key!=="sal"&&(v==="games"||v==="players"))document.documentElement.dataset.club=key;
   else delete document.documentElement.dataset.club;
   const title=document.getElementById("clubHeading"),club=document.documentElement.dataset.club;
   if(title&&club)title.textContent=club==="nat"?(en?"Team Russia":"Сборная России"):TMUS[club][en?1:0]+" · "+TMLG[club][en?1:0];
-  const salOn=!!(LIVE&&LIVE.on&&!LIVE.fin&&LIVE.period>0);
-  const pick=`<div class="seg" role="group" aria-label="${en?"Team":"Команда"}">${TMK.map(k=>{const on=k==="sal"?salOn:tmOn(tmL(k));
-    return `<button type="button" data-team="${k}" aria-pressed="${k===key}">${on?'<span class="lv-dot" aria-hidden="true"></span>':""}${TMN[k][en?1:0]}</button>`}).join("")}</div>`;
-  document.querySelectorAll(".teampick").forEach(el=>{if(el.innerHTML!==pick)el.innerHTML=pick});
+  document.querySelectorAll(".teampick").forEach(el=>renderTeamPick(el,key,en));
   for(const [id,box,f] of [["v-games","teamGames",tmGamesHTML],["v-players","teamPlayers",tmRosterHTML]]){const sec=document.getElementById(id),b=document.getElementById(box);
     if(sec)sec.classList.toggle("tm-other",key!=="sal");if(!b)continue;b.hidden=key==="sal";if(key!=="sal"&&v===id.slice(2)){const h=f(key);if(b.innerHTML!==h)b.innerHTML=h}}}
-function renderNat(){const bar=document.getElementById("zvNat"),fd=document.getElementById("zvNatFeed");try{renderTeams()}catch(e){}if(!bar||!fd)return;
-  const lite=UI==="lite",v=curView(),n=lite?tmNow("nat"):null;
-  if(n&&v==="games"&&ZTEAM==="sal"&&!tmOn(LIVE)){fd.innerHTML=natFeed(n);fd.className="natfeed"+(n.l&&n.l.fin?" fin":"");fd.hidden=false}else fd.hidden=true;
-  const b=lite&&v!=="games"?tmBar():null;
-  if(!b){bar.hidden=true;return}
-  const l=b.l,on=l&&(l.period>0||l.fin||(l.goals||[]).length),en=LANG==="en",sy=b.key==="nat"?natSy(l):[];
-  bar.innerHTML=natHead(b)+(on?natScore(b,l):`<div class="nat-title">${esc(TMUS[b.key][en?1:0])} — ${esc(lvName(b.o))}</div><div class="nat-sub">${natWhen(b)}</div>`)
-    +(sy.length?`<div class="nat-sub">💚 ${esc(sy.map(lvName).join(", "))}</div>`:"")
-    +`<a class="lv-more" href="#games" data-team="${b.key}">${on?(en?"Full live feed →":"Вся трансляция →"):(en?"Details · no points →":"Подробнее · без очков →")}</a>`;
-  bar.hidden=false}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-team]");if(!b||!TMK.includes(b.dataset.team))return;
-  ZTEAM=b.dataset.team;try{localStorage.setItem("zv-team",ZTEAM)}catch(x){}setTimeout(renderNat,0)});
+  ZTEAM=b.dataset.team;try{localStorage.setItem("zv-team",ZTEAM)}catch(x){}setTimeout(()=>{renderNat();renderLive()},0)});
 addEventListener("hashchange",()=>setTimeout(renderNat,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset],[data-lang]"))setTimeout(renderNat,0)});
 /* Во время игры бот обновляется только после сирены. Для старого API запрашиваем
@@ -5104,7 +5107,7 @@ function zcTick(){clearTimeout(ZC.t);const box=zcE("zvChat");if(!box||box.hidden
      if(!zcE("zvChat").hidden)ZC.t=setTimeout(zcTick,live?4000:j.open?15000:60000)})}
 /* голы и удаления во время матча: /api/public/live не реже раза в 10 секунд, пока экран чата открыт */
 function zcLiveFetch(j){const n=zcNowS();if(j.k&&j.k!=="sal")return;if(!(j.kickoff&&n>=j.kickoff-300&&n<=j.kickoff+5*3600))return;if(n-ZC.lastLive<10)return;ZC.lastLive=n;
-  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(l=>{if(l&&l.d){LIVE=l;try{renderLive()}catch(e){}zcRender()}}).catch(()=>{})}
+  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(l=>{if(l&&l.d){LIVE=l;try{renderLive();renderNat()}catch(e){}zcRender()}}).catch(()=>{})}
 
 function zcTitle(j){const en=zcEn(),us=zcFull(j.k||"sal",en),o=lvName(j.o||""),l=zcLive();
   const t=j.home?[us,o]:[o,us];if(!l||!l.on)return `${esc(t[0])} – ${esc(t[1])}`;
