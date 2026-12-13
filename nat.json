@@ -3,7 +3,7 @@
  "o": "Казахстан",
  "kickoff": 1797165000.0,
  "us": 5,
- "them": 0,
+ "them": 1,
  "goals": [
   {
    "t": 705,
@@ -86,6 +86,22 @@
    "ru": true,
    "us": 5,
    "them": 0,
+   "strength": "РАВ",
+   "empty": false,
+   "sy": false
+  },
+  {
+   "t": 3336,
+   "p": 3,
+   "min": 0,
+   "who": "Артур Гатиятов",
+   "a": [
+    "Адиль Бекетаев"
+   ],
+   "mine": false,
+   "ru": false,
+   "us": 5,
+   "them": 1,
    "strength": "РАВ",
    "empty": false,
    "sy": false
@@ -200,6 +216,6 @@
    "mine": false
   }
  ],
- "ts": 1797172590,
+ "ts": 1797173030,
  "x": ""
 }
