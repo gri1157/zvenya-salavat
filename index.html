@@ -1631,7 +1631,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.182";
+const APP_VERSION="1.115.183";
 const UPDATED={n:8,date:"7 декабря 2026",table:"7 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -2951,7 +2951,9 @@ function dayTab(){ // первый экран Pro: день матча → «М�
     const last=[...GAMES.map(g=>g.d),...teamLog(US).map(x=>x.d)].filter(d=>d<=todayISO).sort().pop();
     if(last&&dayDiff(last,todayISO)<=1)return "match-post"}catch(e){}
   return "team"}
-const proTab=h=>PTABS[h]?h:PALIAS[h]||dayTab();
+// Переключатели владельца приходят в уже существующем /me. Личные настройки бота хранятся отдельно.
+const appFeatures={board:true,vote:true};
+const proTab=h=>h==="match-tactics"&&!appFeatures.board?"match":PTABS[h]?h:PALIAS[h]||dayTab();
 // Lite (этап 2): 5 вкладок; старые ссылки (#table, #leaders, #razbor) ведут в новые места
 const LTABS={game:["game"],games:["games"],board:["board"],league:["table","leaders"],players:["players"]};
 const LALIAS={"match-tactics":"games",table:"league",leaders:"league",razbor:"games",match:"games","match-post":"games"};
@@ -4027,7 +4029,7 @@ function lineupImage(lu,title){
 var TG=(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData)?Telegram.WebApp:null;
 function hap(k){try{if(TG&&TG.HapticFeedback){if(k==="sel")TG.HapticFeedback.selectionChanged();else if(k==="success"||k==="error")TG.HapticFeedback.notificationOccurred(k);else TG.HapticFeedback.impactOccurred(k||"light")}else if(navigator.vibrate)navigator.vibrate(k==="sel"?4:12)}catch(_){}}
 /* в Телеграме общая база живёт на нашем сервере (/api), с теми же вызовами, что и в Claude */
-function tgApi(m,p,b){return fetch("/api"+p,{method:m,headers:{"X-Tg-Init":TG.initData,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||("HTTP "+r.status));e.status=r.status;throw e}return j})}
+function tgApi(m,p,b){return fetch("/api"+p,{method:m,headers:{"X-Tg-Init":TG.initData,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||("HTTP "+r.status));e.status=r.status;e.code=j.code;throw e}return j})}
 function tgDB(){const doc=(c,id)=>({get:async()=>{const j=await tgApi("GET",`/d/${c}/${encodeURIComponent(id)}`);return {exists:!!j.exists,data:()=>j.data}},
     set:async d=>{const j=await tgApi("PUT",`/d/${c}/${encodeURIComponent(id)}`,d);dispatchEvent(new Event("zv-db-"+c));if(c==="game")dispatchEvent(new Event("zv-db-gameseal"));return j}});
   return {doc:p=>{const [c,id]=p.split("/");return doc(c,id)},collection:c=>({doc:id=>doc(c,id),onSnapshot:(cb,err)=>{let stop=false;
@@ -4416,7 +4418,20 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-fav]");if(
     .catch(err=>{b.disabled=false;b.title=err.message})});
 if(TG)setTimeout(()=>fetch("/api/public/mvp").then(r=>r.json()).then(j=>{if(j&&j.total){TGMVP=j;if(curView()==="game")renderGame()}}).catch(()=>{}),0);
 if(TG)setTimeout(()=>tgApi("GET","/me").then(j=>{TGSUB=!!j.sub;TGGOALS=!!j.goals;FAV=Array.isArray(j.fav)?j.fav:null;proSet(j);if(curView()==="game")renderGame()}).catch(()=>{}),0);
-function proSet(j){if(!j||!j.pro)return;const openBoard=!tacticsVerified;tacticsVerified=j.pro==="yes";PROACC=j.pro;PROAGAIN=j.again||0;try{localStorage.setItem("zv-pro",PROACC==="yes"?"yes":"")}catch(e){}
+function setAppFeatures(f){
+  if(!f||typeof f!=="object")return;
+  const previous={...appFeatures};
+  for(const key of ["board","vote"])if(typeof f[key]==="boolean")appFeatures[key]=f[key];
+  if(previous.board!==appFeatures.board&&UI==="pro")route();
+  if(previous.vote!==appFeatures.vote){
+    if(!appFeatures.vote){
+      GSLOT=null;
+      if(!sheet.hidden&&sheet.querySelector("[data-gp],[data-ga]"))closeSheet()
+    }
+    if(curView()==="game")renderGame()
+  }
+}
+function proSet(j){if(!j)return;setAppFeatures(j.features);if(!j.pro)return;const openBoard=!tacticsVerified;tacticsVerified=j.pro==="yes";PROACC=j.pro;PROAGAIN=j.again||0;try{localStorage.setItem("zv-pro",PROACC==="yes"?"yes":"")}catch(e){}
   syncUI();if(UI==="pro"&&PROACC!=="yes")setUIMode("lite",true);else if(openBoard&&curView()==="tactics")syncTactics()}
 // окно «Pro — закрытая бета»: запросить доступ, заявка ждёт, отказ
 function guestToggle(){GUESTVIEW=!GUESTVIEW;try{localStorage.setItem("zv-guest",GUESTVIEW?"1":"")}catch(e){}
@@ -4481,12 +4496,12 @@ const GPOS={f:["ЛН","Ц","ПН"],d:["ЛЗ","ПЗ"]};
 const gNorm=lu=>{const ok=x=>typeof x==="string"&&x?x:null;const e=gEmpty();lu=lu||{};return {f:e.f.map((l,i)=>l.map((_,j)=>ok(((lu.f||[])[i]||[])[j]))),d:e.d.map((l,i)=>l.map((_,j)=>ok(((lu.d||[])[i]||[])[j]))),g:ok(lu.g)}};
 const gDraftKey=d=>"zv-game-"+d;
 function gDraftLoad(d){try{const v=JSON.parse(localStorage.getItem(gDraftKey(d))||"null");if(v&&v.lu)return v}catch(e){}return null}
-function gDraftSave(){if(!GSEL||!GSEL._d)return;try{localStorage.setItem(gDraftKey(GSEL._d),JSON.stringify({w:GSEL.w,gf:GSEL.gf,ga:GSEL.ga,a:GSEL.a,fg:GSEL.fg,ot:GSEL.ot,sh:GSEL.sh,lu:GSEL.lu}))}catch(e){}}
+function gDraftSave(){if(!appFeatures.vote||!GSEL||GSEL.locked||!GSEL._d)return;try{localStorage.setItem(gDraftKey(GSEL._d),JSON.stringify({w:GSEL.w,gf:GSEL.gf,ga:GSEL.ga,a:GSEL.a,fg:GSEL.fg,ot:GSEL.ot,sh:GSEL.sh,lu:GSEL.lu}))}catch(e){}}
 function gUsed(lu){const m={};lu.f.forEach((l,i)=>l.forEach((n,j)=>{if(n)m[n]=`${i+1}-я пятёрка, ${GPOS.f[j]}`}));lu.d.forEach((l,i)=>l.forEach((n,j)=>{if(n)m[n]=`${i+1}-я пятёрка, ${GPOS.d[j]}`}));if(lu.g)m[lu.g]="вратарь";return m}
 const gGoalies=()=>G.filter(g=>g.s).map(g=>{const r=(g.s["26"]||[])[0];if(!r)return {name:g.name,gp:0,sv:0,gaa:0};return {name:g.name,gp:r[1],sv:r[4]?r[5]/r[4]*100:0,gaa:r[1]?r[3]*60/(r[1]*toMin(r[7])):0}});
 function gInfo(p){const d=SEAS["26"][p.name]||[0,0,0,0,0,"—"];const sp=SPD[p.id];const f=p.fN&&p.fN.gp?`${p.fN.g+p.fN.a} за ${p.fN.gp}`:"—";
   return {pts:d[1]+d[2],gp:d[0],pm:d[3]||0,toi:d[5]||"—",spd:sp&&sp.n?sp.avg:0,form:p.fppg||0,ftxt:f}}
-function gamePickSheet(){if(!GSEL||!GSLOT)return;const lu=GSEL.lu,used=gUsed(lu);const {t,i,j}=GSLOT;
+function gamePickSheet(){if(!appFeatures.vote||!GSEL||GSEL.locked||!GSLOT)return;const lu=GSEL.lu,used=gUsed(lu);const {t,i,j}=GSLOT;
   const cur=t==="g"?lu.g:lu[t][i][j];const title=t==="g"?"Вратарь":`${i+1}-я пятёрка · ${t==="f"?["левый нападающий","центральный нападающий","правый нападающий"][j]:["левый защитник","правый защитник"][j]}`;
   let rows="";
   if(t==="g"){rows=gGoalies().sort((a,b)=>b.sv-a.sv).map(x=>{const inj=typeof GINJ!=="undefined"&&GINJ[x.name];const busy=used[x.name]&&x.name!==cur;
@@ -4501,7 +4516,7 @@ function gamePickSheet(){if(!GSEL||!GSLOT)return;const lu=GSEL.lu,used=gUsed(lu)
   ${sorts}${cur?`<div class="actions"><button class="btn" data-gp="">Убрать ${esc(SUR(cur))} с этого места</button></div>`:""}
   <div class="swap gm-list">${rows}</div>
   <p class="legend">Очки, плюс-минус, время на льду и скорость — за сезон 2026/27, форма — очки в последних матчах. Травмированных и уже поставленных выбрать нельзя: сначала убери игрока с его места.</p>`)}
-function gAgentSheet(){if(!GSEL||GSEL.locked)return;const cur=GSEL.a;
+function gAgentSheet(){if(!appFeatures.vote||!GSEL||GSEL.locked)return;const cur=GSEL.a;
   const key={pts:o=>o.x.pts,pm:o=>o.x.pm,spd:o=>o.x.spd,form:o=>o.x.form,toi:o=>{const t=String(o.x.toi);return t.includes(":")?toMin(t):0}}[GPSORT]||(o=>o.x.pts);
   const row=({p,x})=>{const st=status(p);return `<button data-ga="${esc(p.name)}">${jersey(p.name,p.n,p.pos,40)}<span class="gm-pi"><b>${p.n==="—"?"":p.n+" "}${esc(SUR(p.name))}</b> <small>${esc(p.name.split(" ")[0])}</small><br><small><span>${x.gp} ${pl(x.gp,MATCH)}</span> · <span>${x.pts} ${pl(x.pts,GPTS)}</span> · <span>${sgn(x.pm)}</span> · <span>${esc(String(x.toi))} на льду</span> · <span>форма ${esc(x.ftxt)}</span></small>${st?`<br><small class="bad"><span>${esc(st[0])}:</span> <span>${esc(st[1])}</span></small>`:""}</span><small>${p.name===cur?"выбран":""}</small></button>`};
   const grp=(arr)=>arr.map(p=>({p,x:gInfo(p)})).sort((a,b)=>key(b)-key(a)||SUR(a.p.name).localeCompare(SUR(b.p.name),"ru"));
@@ -4512,7 +4527,7 @@ function gAgentSheet(){if(!GSEL||GSEL.locked)return;const cur=GSEL.a;
   <div class="swap gm-list">${sec("Нападающие",ok.filter(p=>p.pos==="F"))}${sec("Защитники",ok.filter(p=>p.pos==="D"))}${sec("Под вопросом: травма или «Торос»",out)}</div>
   <p class="legend">Очки, плюс-минус и время на льду — за сезон 2026/27, форма — очки в последних матчах. Игроков «под вопросом» тоже можно выбрать, но если он не выйдет на лёд — минус 10. Вратари в зачёт агента не входят.</p>`)}
 /* автосостав: пустые места — из модели приложения или из последнего состава Козлова, остаток — лучшие доступные по очкам */
-function gAuto(src){if(!GSEL||GSEL.locked)return;let t;
+function gAuto(src){if(!appFeatures.vote||!GSEL||GSEL.locked)return;let t;
   if(src==="coach"&&COACH[0])t={f:COACH[0].f||[],d:COACH[0].d||[],g:(COACH[0].g||[])[0]||null};
   else{const n=toNames(STATE.LU.model);t={f:n.f,d:n.d,g:n.g[0]||null}}
   const lu=GSEL.lu;const used=new Set([...lu.f.flat(),...lu.d.flat(),lu.g].filter(Boolean));let k=0;
@@ -4555,12 +4570,20 @@ function gameInit(){if(!DB)return;GLOAD=true;const t=setTimeout(()=>{GERR="Не 
   DB.collection("gameseal").onSnapshot(async s=>{const sealed={};s.docs.forEach(d=>{const v=d.data();if(v&&v.picks)sealed[d.id]=v});if(TG)GSEAL=sealed;else{GOLD=sealed;gSealBuild()}
     try{if(USER&&USER.profiles){const ids=[...new Set(Object.values(GSEAL).flatMap(v=>Object.keys(v.picks)))].filter(i=>!(i in GNAMES));const ps=ids.length?await USER.profiles(ids):{};ids.forEach(i=>GNAMES[i]=(ps[i]&&ps[i].name)||"")}}catch(e){}
     if(curView()==="game"&&sheet.hidden)renderGame()},()=>{})}
-async function gameSave(nx){const lu=GMODE==="full"?GSEL.lu:gEmpty();const pk={w:GSEL.w,gf:+GSEL.gf,ga:+GSEL.ga,f:lu.f,d:lu.d,g:lu.g,a:GSEL.a,fg:GSEL.fg||null,ot:GSEL.ot||null,sh:GSEL.sh||null,ts:Date.now(),o:nx.o};
+const votePaused=()=>LANG==="en"?"Predictions are temporarily disabled":"Прогнозы временно отключены";
+async function gameSave(nx){
+  if(!appFeatures.vote||!GSEL||GSEL.locked)return;
+  const lu=GMODE==="full"?GSEL.lu:gEmpty();const pk={w:GSEL.w,gf:+GSEL.gf,ga:+GSEL.ga,f:lu.f,d:lu.d,g:lu.g,a:GSEL.a,fg:GSEL.fg||null,ot:GSEL.ot||null,sh:GSEL.sh||null,ts:Date.now(),o:nx.o};
   if(GMODE==="full"&&UI==="lite"){const st=gSimStr(nx,lu);if(st)pk.sim=gSimPlay(nx,st)}
   if(GSAVING)return;GSAVING=true;const sel=GSEL;
   try{if(!TG){const now=await gNow();if(now.t>=gameDeadline(nx)){GERR="!Приём прогнозов на этот матч уже закрыт";renderGame();return}pk.ts=now.t;pk.clk=now.src}
     const picks=Object.assign({},(GMINE&&GMINE.picks)||{});if(picks[nx.d]){toast("Прогноз на этот матч уже сделан");return}picks[nx.d]=pk;
-    await DB.collection("game").doc(UID).set({picks,ts:pk.ts});sel.locked=true;if(pk.sim){sel.sim=pk.sim;GVMNEW=nx.d;setTimeout(()=>{GVMNEW=null},30000)}hap("success");toast(pk.sim?"Прогноз принят. Смотри, как сыграл твой состав!":"Прогноз принят. Удачи!");renderGame()}catch(e){toast("Не сохранилось: нужен доступ участника к приложению")}finally{GSAVING=false}}
+    if(!appFeatures.vote)return;
+    await DB.collection("game").doc(UID).set({picks,ts:pk.ts});sel.locked=true;if(pk.sim){sel.sim=pk.sim;GVMNEW=nx.d;setTimeout(()=>{GVMNEW=null},30000)}hap("success");toast(pk.sim?"Прогноз принят. Смотри, как сыграл твой состав!":"Прогноз принят. Удачи!");renderGame()}
+  catch(e){
+    if(e.status===403&&(e.code==="vote_disabled"||e.message==="Прогнозы временно отключены")){setAppFeatures({vote:false});toast(votePaused())}
+    else toast("Не сохранилось: нужен доступ участника к приложению")
+  }finally{GSAVING=false}}
 function renderGame(){const el=document.getElementById("gameBody");if(!el||!STATE.LU)return;gSealBuild();const nx=gameNext();
   const mine=(GMINE&&GMINE.picks)||{};const cur=nx?mine[nx.d]:null;
   if(nx&&(!GSEL||GSEL._d!==nx.d)){const dr=gDraftLoad(nx.d);GSEL=cur?{w:cur.w,gf:String(cur.gf),ga:String(cur.ga),a:cur.a||"",fg:cur.fg||null,ot:cur.ot||null,sh:cur.sh||null,lu:gNorm(cur),_d:nx.d,locked:true}:{w:dr?dr.w:null,gf:dr?dr.gf:"",ga:dr?dr.ga:"",a:dr?dr.a:"",fg:dr?dr.fg||null:null,ot:dr?dr.ot||null:null,sh:dr?dr.sh||null:null,lu:gNorm(dr&&dr.lu),_d:nx.d,locked:false}}
@@ -4571,7 +4594,11 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
   const fives=GSEL?[0,1,2,3].map(i=>`<div class="five"><div class="five-top"><span class="five-name">${i+1}-я пятёрка</span></div><div class="row f">${[0,1,2].map(j=>gSlotBtn("f",i,j,GPOS.f[j])).join("")}</div><div class="row d">${[0,1].map(j=>gSlotBtn("d",i,j,GPOS.d[j])).join("")}</div></div>`).join("")+`<div class="five"><div class="row u4">${gSlotBtn("g",0,0,"ВРАТАРЬ")}</div></div>`:"";
   const saveNote=!nx?"":lock?`${cur?`<button class="btn pri" data-gshare>📤 Поделиться прогнозом</button>`:""}<p class="note"><b>Прогноз принят</b>${cur?` ${new Date(cur.ts).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"})} по Уфе`:""}. Один прогноз на матч, изменить его нельзя. Очки — после матча.</p>`:today?`<p class="note">Отправить можно один раз, приём закрывается в ${deadT(nx)} по Уфе — за 10 минут до начала матча. После отправки изменить нельзя.</p>`:`<p class="note">Отправить прогноз можно только в день матча — ${esc(dLong(nx.d))}, до ${deadT(nx)} по Уфе. Собирать состав можно уже сейчас: он сохранится на этом устройстве.</p>`;
   let qi=0;const qn=()=>++qi;const gFull=lock?filled>0:GMODE==="full";
-  const form=nx?`<div class="panel">
+  const paused=!appFeatures.vote;
+  const notice=paused?`<div class="panel" id="gPaused" role="status" data-notr><h3>${votePaused()}</h3>
+   ${nx&&!lock?`<p class="note">${esc(LANG==="en"?trText(dLong(nx.d)):dLong(nx.d))} · ${LANG==="en"?"Salavat Yulaev":"Салават Юлаев"} — ${esc(lvName(nx.o))}</p>`:""}
+   <p class="note">${LANG==="en"?"Your submitted predictions, results and rankings remain available.":"Отправленные прогнозы, результаты и рейтинг по-прежнему доступны."}</p></div>`:"";
+  const form=paused&&(!nx||!lock)?"":nx?`<div class="panel">
    <div class="sec-head"><h2>Твой прогноз на матч</h2><span class="eyebrow">${lock?"принят":today?"сегодня":"в день матча"}</span></div>
    <div class="plan-head"><b>${esc(dLong(nx.d))}${nx.t?`, ${ufaT(nx.t)} по Уфе`:""}</b>${tlLoc(nx)?`<div class="note">${tlLoc(nx)}</div>`:""}<div class="note">Салават Юлаев — ${esc(nx.o)} · ${nx.h?"дома":"в гостях"}</div></div>
    ${lock?`<p class="note">${filled?"Полный режим: с твоим составом.":"Быстрый режим: без состава."}</p>`:`<div class="seg gm-mode" id="gMode"><button data-gmode="quick" aria-pressed="${GMODE==="quick"}">Быстрый</button><button data-gmode="full" aria-pressed="${GMODE==="full"}">Полный, с составом</button></div>
@@ -4613,10 +4640,10 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
   const key=GSORT;rows.sort((a,b)=>b.s[key]-a.s[key]||b.s.tot-a.s.tot);
   const nm=x=>x.id===UID?"Ты":(GNAMES[x.id]||"Болельщик");
   const best=k=>{const r=[...rows].filter(x=>x.s.n).sort((a,b)=>b.s[k]-a.s[k])[0];return r&&r.s[k]>0?`${esc(nm(r))}, ${r.s[k]} ${pl(r.s[k],GPTS)}`:"пока никого"};
-  const tbl=rows.length?`<div class="tablewrap"><table class="gm-board tight"><thead><tr><th>#</th><th class="l">Игрок</th>${[["mgr","Генм."],["coach","Трен."],["agent","Агент"],["tot","Всего"]].map(([k,t])=>`<th${GSORT===k?' aria-sort="descending"':""}><button data-gs="${k}">${t}</button></th>`).join("")}<th>М</th></tr></thead><tbody>${rows.slice(0,50).map((x,i)=>`<tr class="${x.id===UID?"me":""}"><td>${i+1}</td><td class="l">${esc(nm(x))}${star&&star.id===x.id?` <span aria-label="Прогнозист недели">🏅</span>`:""}</td><td>${x.s.mgr}</td><td>${x.s.coach}</td><td>${x.s.agent}</td><td><b>${x.s.tot}</b></td><td>${x.s.n}</td></tr>`).join("")}</tbody></table></div>`:`<p class="note">${GLOAD?"Загружаю рейтинг…":GERR&&!GERR.startsWith("!")?esc(GERR):"Пока никто не играл. Сделай прогноз первым."}</p>`;
+  const tbl=rows.length?`<div class="tablewrap"><table class="gm-board tight"><thead><tr><th>#</th><th class="l">Игрок</th>${[["mgr","Генм."],["coach","Трен."],["agent","Агент"],["tot","Всего"]].map(([k,t])=>`<th${GSORT===k?' aria-sort="descending"':""}><button data-gs="${k}">${t}</button></th>`).join("")}<th>М</th></tr></thead><tbody>${rows.slice(0,50).map((x,i)=>`<tr class="${x.id===UID?"me":""}"><td>${i+1}</td><td class="l">${esc(nm(x))}${star&&star.id===x.id?` <span aria-label="Прогнозист недели">🏅</span>`:""}</td><td>${x.s.mgr}</td><td>${x.s.coach}</td><td>${x.s.agent}</td><td><b>${x.s.tot}</b></td><td>${x.s.n}</td></tr>`).join("")}</tbody></table></div>`:`<p class="note">${GLOAD?"Загружаю рейтинг…":GERR&&!GERR.startsWith("!")?esc(GERR):paused?(LANG==="en"?"No results yet.":"Пока нет результатов."):"Пока никто не играл. Сделай прогноз первым."}</p>`;
   el.innerHTML=`<div class="panel"><div class="sec-head"><h2 class="gm-title">${UI==="lite"?"Моя игра: угадай счёт и состав":"Моя игра: кто лучший генменеджер, тренер и агент"}</h2><button class="btn" data-onb>Как играть</button></div>
-   <p class="note">Собери свой состав на матч с нуля, угадай результат и выбери своего игрока. После матча приложение начислит очки в трёх зачётах, и ты увидишь своё место среди других болельщиков. Один прогноз на матч — в день игры.</p></div>
-  ${form}
+   ${paused?"":`<p class="note">Собери свой состав на матч с нуля, угадай результат и выбери своего игрока. После матча приложение начислит очки в трёх зачётах, и ты увидишь своё место среди других болельщиков. Один прогноз на матч — в день игры.</p>`}</div>
+  ${notice}${form}
   ${TGMVP?`<div class="card tg-remind tg-mvp"><h3>⭐ Лучший игрок матча</h3><p class="note"><span>${dShort(TGMVP.d)}</span>, <span>${esc(TGMVP.o)}</span>: <span>по версии болельщиков</span></p>${TGMVP.c.filter(c=>c.n).slice(0,4).map((c,i)=>`<div class="mvp-row${i?"":" first"}"><span>${esc(c.name)}</span><i style="width:${Math.round(c.n/TGMVP.total*100)}%"></i><b>${c.n}</b></div>`).join("")}<p class="legend">${TGMVP.open?"Голосование ещё идёт — кнопки в сообщении бота после матча.":"Голосование закрыто."} <span>Всего голосов:</span> <span>${TGMVP.total}</span></p></div>`:""}
   ${TG&&TGSUB===false?`<div class="card tg-remind"><h3>🔔 Напоминания о прогнозах</h3><p class="note">Бот напишет в день матча, во сколько начало и до скольких принимается прогноз. Отключить можно командой /remind в боте.</p><button class="btn pri" id="tgRemind">Включить напоминания</button></div>`:""}
   ${TG&&TGGOALS===false?`<div class="card tg-remind"><h3>⚡ Матч «Салавата» онлайн выключен</h3><p class="note">Бот напишет о начале матча, каждого периода и овертайма и о каждом голе: счёт и автор. Голы соперника приходят без звука. Отключить можно командой /goals в боте.</p><button class="btn" id="tgGoals">Включить матч онлайн</button></div>`:""}
@@ -4636,6 +4663,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
    <li><b>Агент (твой игрок):</b> гол — 30, передача — 15, плюс-минус — 5 за каждое очко, попал в тройку самых быстрых по слежению КХЛ — 10, не сыграл — минус 10.</li>
    <li>${TG?"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается, и все прогнозы фиксируются в отдельном хранилище, которое участники изменить не могут. Очки считаются только по зафиксированным прогнозам, поэтому поменять прогноз после начала матча нельзя.":"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается. Очки приложение считает само и только по прогнозам, отправленным до этого срока."}</li><li>Очки появляются после утреннего обновления данных.</li></ul></div>`}
 document.addEventListener("click",e=>{
+  if(!appFeatures.vote&&e.target.closest("[data-gslot],[data-gp],[data-gps],[data-ga],[data-gas],[data-gw],[data-gq],[data-gmode],#gAgentBtn,#gClear,#gAuto,#gAutoC,#gSave"))return;
   const gs_=e.target.closest("[data-gslot]");if(gs_&&GSEL&&!GSEL.locked){const [t,i,j]=gs_.dataset.gslot.split(":");GSLOT={t,i:+i,j:+j};gamePickSheet();return}
   const gp=e.target.closest("[data-gp]");if(gp&&GSLOT&&GSEL&&!GSEL.locked){const n=gp.dataset.gp||null;const {t,i,j}=GSLOT;if(t==="g")GSEL.lu.g=n;else GSEL.lu[t][i][j]=n;gDraftSave();GSLOT=null;closeSheet();if(GERR.startsWith("!"))GERR="";renderGame();return}
   const gps=e.target.closest("[data-gps]");if(gps){GPSORT=gps.dataset.gps;gamePickSheet();return}
@@ -4658,8 +4686,8 @@ document.addEventListener("click",e=>{
   if(e.target.id==="gSave"){const nx=gameNext();if(!nx||!DB||!GSEL||GSEL.locked)return;const gf=GSEL.gf,ga=GSEL.ga;const lu=GSEL.lu;const empty=[...lu.f.flat(),...lu.d.flat(),lu.g].filter(x=>!x).length;let m="";
     if(ufaDay(Date.now())!==nx.d)m="Прогноз отправляется только в день матча";else if(GMODE==="full"&&empty)m=`Заполни все места в составе: осталось ${empty}`;else if(!GSEL.w)m="Выбери, кто победит";else if(gf===""||ga===""||isNaN(+gf)||isNaN(+ga)||+gf<0||+ga<0)m="Впиши счёт";else if(+gf===+ga)m="Ничьих не бывает: победитель забивает хотя бы на один гол больше";else if((GSEL.w==="S")!==(+gf>+ga))m="Счёт не сходится с победителем";else if(GSEL.ot==="y"&&Math.abs(+gf-+ga)!==1)m="В овертайме побеждают с разницей в одну шайбу: поправь счёт или ответ про овертайм";else if(GSEL.fg==="S"&&+gf===0)m="По твоему счёту «Салават» не забивает — первым забить не сможет";else if(GSEL.fg==="O"&&+ga===0)m="По твоему счёту соперник не забивает — первым забить не сможет";else if(!GSEL.a)m="Выбери своего игрока матча";
     if(m){GERR="!"+m;renderGame();return}GERR="";gameSave(nx)}});
-document.addEventListener("input",e=>{if((e.target.id==="gGf"||e.target.id==="gGa")&&GSEL){GSEL[e.target.id==="gGf"?"gf":"ga"]=e.target.value.replace(/[^0-9]/g,"").slice(0,2);gDraftSave();if(GERR.startsWith("!"))GERR=""}});
-document.addEventListener("change",e=>{if(e.target.id==="gAgent"&&GSEL){GSEL.a=e.target.value;gDraftSave();if(GERR.startsWith("!")){GERR="";renderGame()}}});
+document.addEventListener("input",e=>{if((e.target.id==="gGf"||e.target.id==="gGa")&&appFeatures.vote&&GSEL&&!GSEL.locked){GSEL[e.target.id==="gGf"?"gf":"ga"]=e.target.value.replace(/[^0-9]/g,"").slice(0,2);gDraftSave();if(GERR.startsWith("!"))GERR=""}});
+document.addEventListener("change",e=>{if(e.target.id==="gAgent"&&appFeatures.vote&&GSEL&&!GSEL.locked){GSEL.a=e.target.value;gDraftSave();if(GERR.startsWith("!")){GERR="";renderGame()}}});
 const genCode=()=>{const a="abcdefghjkmnpqrstuvwxyz23456789";let s="";const r=crypto.getRandomValues(new Uint8Array(6));r.forEach(x=>s+=a[x%a.length]);return s};
 async function makeCode(){if(!DB)return null;const code=genCode();const lu=toNames(STATE.LU[board]);
   try{await DB.collection("shared").doc(code).set({lineup:lu,label:curLabel(),ts:Date.now()});return code}catch(e){return null}}
@@ -4938,11 +4966,15 @@ document.getElementById("leadBody").addEventListener("click",e=>{const p=e.targe
 
 // ===== ВКЛАДКИ =====
 const VIEWS=["tactics","board","game","games","table","plan","rival","sched","toi","gm","agent","form","special","leaders","players","settings","method"];
-function route(){const h=location.hash.replace("#","");const show=curViews(),t=UI==="lite"?liteTab(h):PBASE(proTab(h));
+function route(){let h=location.hash.replace("#","");
+  if(h==="match-tactics"&&UI==="pro"&&!appFeatures.board){
+    h="match";try{history.replaceState(null,"","#match")}catch(e){}
+  }
+  const show=curViews(),t=UI==="lite"?liteTab(h):PBASE(proTab(h));
   VIEWS.forEach(x=>{document.getElementById("v-"+x).hidden=!show.includes(x)});
   document.querySelectorAll("nav a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+t?"page":"false"));
   const st=document.getElementById("subtabs"),sub=UI==="pro"?PSUB[t]:null,cur=UI==="pro"?proTab(h):"";
-  if(st){st.hidden=!sub;st.innerHTML=sub?sub.map(([k,l])=>`<a href="#${k}" aria-current="${k===cur?"page":"false"}">${l}</a>`).join(""):""}
+  if(st){st.hidden=!sub;st.innerHTML=sub?sub.filter(([k])=>k!=="match-tactics"||appFeatures.board).map(([k,l])=>`<a href="#${k}" aria-current="${k===cur?"page":"false"}">${l}</a>`).join(""):""}
   if(STATE.LU)renderLazy();
   if(cur==="match-tactics"||tacticsApp)Promise.resolve().then(syncTactics);
   if(UI==="lite"&&h==="leaders")setTimeout(()=>{const v=document.getElementById("v-leaders");if(v)v.scrollIntoView({block:"start"})},0)}
@@ -5522,7 +5554,7 @@ setTimeout(()=>{let seen=true;try{seen=!!localStorage.getItem("zv-onb")}catch(e)
 // ===== Pro · Матч → Тактика =====
 var tacticsApp,tacticsVerified=!IN_TG;
 function syncTactics(){
- const active=UI==="pro"&&PROACC==="yes"&&!GUESTVIEW&&curView()==="tactics";
+ const active=appFeatures.board&&UI==="pro"&&PROACC==="yes"&&!GUESTVIEW&&curView()==="tactics";
  if(active&&!tacticsVerified){
   const el=document.getElementById("v-tactics");
   el.innerHTML=LANG==="en"?'Checking Pro access… <button class="btn">Retry</button>':'Проверяем доступ к Pro… <button class="btn">Повторить</button>';
@@ -6592,9 +6624,9 @@ document.addEventListener('keydown',e=>{
 });
 function enter(scroll){
  halt();closePanel();clear();
- if(root.hidden||UI!=='pro'||PROACC!=='yes'||GUESTVIEW){
+ if(root.hidden||!appFeatures.board||UI!=='pro'||PROACC!=='yes'||GUESTVIEW){
   full=false;document.documentElement.classList.remove('tb-lock');root.classList.remove('tb-full','tb-tall');
-  if(UI!=='pro'||PROACC!=='yes'||GUESTVIEW)root.replaceChildren();
+  if(!appFeatures.board||UI!=='pro'||PROACC!=='yes'||GUESTVIEW)root.replaceChildren();
   return
  }
  if(!STATE.LU)return;
