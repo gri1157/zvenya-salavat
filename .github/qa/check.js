@@ -9,7 +9,7 @@ const path = require('path');
 const src = path.resolve(process.argv[2] || 'index.html');
 const shots = process.argv[3] || '';
 const LITE = ['game', 'games', 'board', 'league', 'players', 'table', 'leaders']; // 5 вкладок + старые ссылки
-const PRO = ['match', 'match-post', 'team', 'plr', 'gk', 'opp', 'club', 'club-agent', 'club-model', 'league'];
+const PRO = ['match', 'match-tactics', 'match-post', 'team', 'plr', 'gk', 'opp', 'club', 'club-agent', 'club-model', 'league'];
 
 (async () => {
   let html = fs.readFileSync(src, 'utf8');

@@ -17,6 +17,30 @@ def reply(value):
     return io.BytesIO(json.dumps(value).encode())
 
 
+class LineupSharing(unittest.TestCase):
+    def test_retired_lineup_votes_leave_codes_intact(self):
+        h = object.__new__(api.H)
+        h.user = lambda: {"id": "test"}
+        h.send = lambda status, obj: (status, obj)
+        h.body = lambda: {"lineup": {"f": [], "d": []}}
+        h.path = "/api/c/votes"
+        legacy = {"test": {"f": [[]]}}
+        db = {"votes": legacy, "shared": {}}
+        with patch.object(api, "load", side_effect=lambda name: db[name]), patch.object(api, "save") as save:
+            self.assertEqual(h.do_GET(), (200, {"docs": []}))
+            h.path = "/api/d/votes/test"
+            self.assertFalse(h.do_GET()[1]["exists"])
+            with patch.object(h, "send") as send:
+                h.do_PUT()
+                self.assertEqual(send.call_args[0][0], 403)
+            self.assertEqual(db["votes"], {"test": {"f": [[]]}})
+            save.assert_not_called()
+            h.path = "/api/d/shared/abc123"
+            self.assertEqual(h.do_PUT(), (200, {"ok": True}))
+            self.assertTrue(h.do_GET()[1]["exists"])
+            save.assert_called_once_with("shared")
+
+
 class Delivery(unittest.TestCase):
     def send(self, *answers):
         with patch.object(api.urllib.request, "urlopen", side_effect=answers) as request, \
