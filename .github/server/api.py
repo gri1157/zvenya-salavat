@@ -32,10 +32,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote
 import urllib.request
 
-import owner_center
-
-_THIS = sys.modules[__name__]
-
 TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 DATA = os.environ.get("ZV_DATA", "/opt/zvenya/data")
 PAGE = os.environ.get("ZV_PAGE", "/opt/zvenya/repo/index.html")
@@ -560,13 +556,15 @@ def table_text():
 
 
 def configured_owner():
-    owner = str(os.environ.get("ZV_OWNER_ID") or load("owner").get("id") or "").strip()
-    return owner if re.fullmatch(r"[1-9][0-9]{0,15}", owner) else ""
+    return str(os.environ.get("ZV_OWNER_ID") or load("owner").get("id") or "")
 
 
 def owner_id():
-    # Никаких прав по порядку регистрации, имени, роли Pro или модерации.
-    return configured_owner() or None
+    o = configured_owner()
+    if o:
+        return o
+    names = load("names")
+    return next(iter(names), None)  # первый, кто написал боту, — владелец
 
 
 def admin_text():
@@ -773,25 +771,12 @@ def bot_update(u):
     if cmd == "/check":
         text, mk = check_message(uid)
         return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
-    if cmd in ("/admin", "/delivery", "/users") and not (
-            uid == str(fr.get("id")) == configured_owner() and not fr.get("is_bot")):
-        return {"method": "sendMessage", "chat_id": chat["id"], "text": "Эта команда доступна только владельцу бота."}
-    if cmd == "/delivery":
+    if cmd == "/delivery" and uid == configured_owner():
         return {"method": "sendMessage", "chat_id": chat["id"], "text": delivery_report(), "protect_content": True}
-    if cmd == "/admin":
-        ans = {"method": "sendMessage", "chat_id": chat["id"], "protect_content": True}
-        markup = owner_center.button(_THIS, uid)
-        if markup:
-            ans["reply_markup"] = markup
-        try:
-            ans["text"] = (admin_text() + server_panel())[:3800]
-        except Exception as exc:
-            print("обзор владельца:", type(exc).__name__, file=sys.stderr)
-            ans["text"] = "Центр управления"
-        if markup:
-            ans["text"] += "\n\nКнопка действует 30 минут. Для нового входа отправьте /admin."
-        return ans
-    if cmd == "/users":
+    if cmd == "/admin" and uid == str(owner_id()):
+        panel = server_panel() if uid == configured_owner() else ""
+        return {"method": "sendMessage", "chat_id": chat["id"], "text": (admin_text() + panel)[:3900], "protect_content": True}
+    if cmd == "/users" and uid == owner_id():
         text, mk = users_text()
         ans = {"method": "sendMessage", "chat_id": chat["id"], "text": text}
         return dict(ans, reply_markup=mk) if mk else ans
@@ -862,7 +847,7 @@ def reminders():
             now = time.time()
             d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
             g = calendar().get(d)
-            if g and TOKEN and APP and now < g["deadline"] and owner_center.features(_THIS)["vote"]:
+            if g and TOKEN and APP and now < g["deadline"]:
                 left = g["deadline"] - now
                 kind = "last" if left <= 45 * 60 else "day" if left <= 4 * 3600 else None
                 sent = load("sent")
@@ -1312,7 +1297,7 @@ def razbor_tick(now):
     """Утром после матча — разбор в Telegram (тем, у кого включён «Матч онлайн», и в чаты болельщиков).
     Только вчерашний или сегодняшний матч, с 9:00 до 22:00 по Уфе. Ждёт полный протокол игроков до 13:00,
     потом шлёт то, что есть. Один раз на матч."""
-    if not TOKEN or not owner_center.features(_THIS)["recap"]:
+    if not TOKEN:
         return False
     try:
         with open(RAZBOR, encoding="utf8") as f:
@@ -2009,7 +1994,7 @@ def monitor_tick(now):
             del counts[old]
         monitor["issues"] = issues
         owner = configured_owner()
-        alert = owner and issues and load("control").get("alerts", True) and now - monitor.get("last_alert", 0) >= 1800
+        alert = owner and issues and now - monitor.get("last_alert", 0) >= 1800
         if alert:
             monitor["last_alert"] = int(now)
         save("monitor")
@@ -2890,8 +2875,7 @@ def live_loop():
                 mvp_catchup(time.time())
         except Exception as e:
             print("матч онлайн:", e, file=sys.stderr)
-        owner_center.WAKE_SAL.wait(10 if on else 60)
-        owner_center.WAKE_SAL.clear()
+        time.sleep(10 if on else 60)  # во время матча — раз в 10 секунд
 
 
 # ----- Другие команды: сборная России, «Торос» (ВХЛ) и «Толпар» (МХЛ). Только трансляция — прогнозов и очков нет.
@@ -4764,8 +4748,7 @@ def nat_loop():
                 chat_invite_tick(time.time())
         except Exception as e:
             print("чат открыт:", e, file=sys.stderr)
-        owner_center.WAKE_FARM.wait(10 if on else 60)
-        owner_center.WAKE_FARM.clear()
+        time.sleep(10 if on else 60)
 
 
 # ---------- вызовы между «Салаватом» и фарм-клубами
@@ -5515,8 +5498,7 @@ def chat_from(g, k=None, cal=None):
 
 def chat_open(g, now=None):
     now = now or time.time()
-    return (bool(g) and owner_center.chat_allowed(_THIS, g.get("k", "sal")) and
-            chat_from(g) <= now <= g["kickoff"] + CHAT_LONG)
+    return bool(g) and chat_from(g) <= now <= g["kickoff"] + CHAT_LONG
 
 
 def chat_store(d):
@@ -5863,8 +5845,6 @@ def chat_send(u, b, now=None):
     d, g = chat_game(str(b.get("d") or "") or None, now)
     if not g:
         return 404, {"error": "Матч не найден"}
-    if not owner_center.chat_allowed(_THIS, g["k"]):
-        return 409, {"error": "Запись в этот чат приостановлена владельцем"}
     if not chat_open(g, now):
         return 409, {"error": "Чат этого матча открыт для записи с часа до начала и сутки после"}
     meta = load("chatmeta")
@@ -5882,8 +5862,6 @@ def chat_send(u, b, now=None):
     clean = mat_clean(tx)
     nm = chat_sig(u)
     with LOCK:
-        if not owner_center.chat_allowed(_THIS, g["k"]):
-            return 409, {"error": "Запись в этот чат приостановлена владельцем"}
         c = chat_store(d)
         re_ = None
         rid = b.get("re")
@@ -5955,8 +5933,6 @@ def chat_react(u, b, now=None):
     if not chat_open(g, now):
         return 409, {"error": "Чат матча уже только для чтения"}
     with LOCK:
-        if not owner_center.chat_allowed(_THIS, g["k"]):
-            return 409, {"error": "Запись в этот чат приостановлена владельцем"}
         c = chat_store(d)
         if b.get("ev"):
             k = str(b["ev"])[:40]
@@ -6018,8 +5994,6 @@ def chat_vote(u, b, now=None):
     if not g:
         return 404, {"error": "Матч не найден"}
     with LOCK:
-        if not owner_center.chat_allowed(_THIS, g["k"]):
-            return 409, {"error": "Запись в этот чат приостановлена владельцем"}
         c = chat_store(d)
         p = chat_poll(d, c, g, now)
         if not p:
@@ -6200,7 +6174,7 @@ def chat_invite_tick(now):
             sent[room + "|chatinv"] = int(now)
             save("sent")
 
-    if sal and owner_center.chat_allowed(_THIS, "sal") and due(day, sal["kickoff"]):
+    if sal and due(day, sal["kickoff"]):
         mark(day)
         k5 = datetime.fromtimestamp(sal["kickoff"], UFA).strftime("%H:%M")
         text = (f"💬 Чат «Салавата» открыт\n{match_line(sal)}, сегодня в {k5} по Уфе.\n"
@@ -6209,7 +6183,7 @@ def chat_invite_tick(now):
              reply_markup=kb("Открыть чат «Салавата»", "#chat-" + day, style="primary"))
     for k, g in farm:
         room = chat_room(k, day)
-        if not owner_center.chat_allowed(_THIS, k) or g.get("ko0") or not due(room, g["kickoff"]):
+        if g.get("ko0") or not due(room, g["kickoff"]):
             continue
         mark(room)
         if sal_priority(now) or (sal and not sal_finished(day) and abs(g["kickoff"] - sal["kickoff"]) < CHAT_EVE):
@@ -6258,10 +6232,8 @@ class H(BaseHTTPRequestHandler):
     # ----- чтение
     def do_GET(self):
         p = self.parts()
-        if p[:2] == ["api", "owner"]:
-            return owner_center.handle(_THIS, self, p)
         if p[:2] == ["api", "health"]:
-            return self.send(200, {"ok": True, "games": len(calendar()), "owner_ready": bool(configured_owner() and APP and TOKEN)})
+            return self.send(200, {"ok": True, "games": len(calendar())})
         if p[:3] == ["api", "public", "seal"]:
             return self.send(200, public_seal())
         if p[:3] == ["api", "public", "mvp"]:
@@ -6327,7 +6299,7 @@ class H(BaseHTTPRequestHandler):
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
         if p[:2] == ["api", "me"]:
-            return self.send(200, dict({"id": u["id"], "name": u["name"], "features": owner_center.features(_THIS), "sub": bool(load("subs").get(u["id"], {}).get("on")), "goals": bool(load("subs").get(u["id"], {}).get("goals", True)), "fav": load("subs").get(u["id"], {}).get("fav") or []}, **pro_info(u["id"])))
+            return self.send(200, dict({"id": u["id"], "name": u["name"], "sub": bool(load("subs").get(u["id"], {}).get("on")), "goals": bool(load("subs").get(u["id"], {}).get("goals", True)), "fav": load("subs").get(u["id"], {}).get("fav") or []}, **pro_info(u["id"])))
         if p[:2] == ["api", "leagues"]:
             return self.send(200, {"leagues": my_leagues(u["id"]), "bot": bot_name()})
         if len(p) == 3 and p[1] == "c":
@@ -6367,7 +6339,7 @@ class H(BaseHTTPRequestHandler):
         u = self.user()
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
-        if len(p) != 4 or p[:2] != ["api", "d"]:
+        if len(p) != 4 or p[1] != "d":
             return self.send(404, {"error": "нет такого адреса"})
         c, i = p[2], p[3]
         try:
@@ -6396,8 +6368,6 @@ class H(BaseHTTPRequestHandler):
             picks = data.get("picks") if isinstance(data.get("picks"), dict) else {}
             cal = calendar()
             with LOCK:
-                if not owner_center.features(_THIS)["vote"]:
-                    return self.send(403, {"error": "Прогнозы временно отключены", "code": "vote_disabled"})
                 g = load("game")
                 mine = g.setdefault(i, {"picks": {}, "ts": now})
                 added = 0
@@ -6425,8 +6395,6 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.parts()
-        if p[:2] == ["api", "owner"]:
-            return owner_center.handle(_THIS, self, p, post=True)
         if p[:3] == ["api", "tg", "hook"]:
             if not HOOK_SECRET or not hmac.compare_digest(self.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), HOOK_SECRET):
                 return self.send(403, {"error": "нет"})

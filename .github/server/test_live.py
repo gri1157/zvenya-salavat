@@ -11,7 +11,6 @@ import tempfile
 
 os.environ["ZV_DATA"] = tempfile.mkdtemp()
 os.environ["BOT_TOKEN"] = "test"
-os.environ.pop("ZV_OWNER_ID", None)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import api  # noqa: E402
 
@@ -271,13 +270,9 @@ expect("бот добавлен в чат — приветствие и запи
 r = api.bot_update({"message": {"chat": {"id": -200, "type": "supergroup"}, "text": "/table@zvenya_salavat_bot"}})
 expect("рейтинг в чате", r["text"].startswith("🏆"), True)
 expect("обычные сообщения в чате бот не трогает", api.bot_update({"message": {"chat": {"id": -200, "type": "supergroup"}, "text": "привет"}}), None)
-adm = {"message": {"chat": {"id": 1, "type": "private"}, "from": {"id": 1, "first_name": "Гриша"}, "text": "/admin"}}
-r = api.bot_update(adm)
-expect("нет назначения — первый пользователь не владелец", "reply_markup" not in r and "Панель" not in r["text"], True)
-api._cache["owner"] = {"id": "1"}
-r = api.bot_update(adm)
-expect("панель владельца — только назначенному", r["text"].startswith("📊 Панель владельца") and "Открыли бота: 2" in r["text"], True)
-r = api.bot_update({"message": {"chat": {"id": 5, "type": "private"}, "from": {"id": 5, "first_name": "Петя"}, "text": "/admin"}})
+r = api.bot_update({"message": {"chat": {"id": 1, "type": "private"}, "from": {"first_name": "Гриша"}, "text": "/admin"}})
+expect("панель владельца — первому пользователю", r["text"].startswith("📊 Панель владельца") and "Открыли бота: 2" in r["text"], True)
+r = api.bot_update({"message": {"chat": {"id": 5, "type": "private"}, "from": {"first_name": "Петя"}, "text": "/admin"}})
 expect("панель владельца закрыта для остальных", r["text"].startswith("📊"), False)
 
 # вёрстка как на настоящей странице: причина удаления, гол в овертайме
