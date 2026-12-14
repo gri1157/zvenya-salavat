@@ -199,7 +199,7 @@ class Resilience(unittest.TestCase):
         self.addCleanup(self.tg.stop)
 
     def private(self, uid, text):
-        return api.bot_update({"message": {"chat": {"id": uid, "type": "private"}, "text": text}})
+        return api.bot_update({"message": {"from": {"id": uid}, "chat": {"id": uid, "type": "private"}, "text": text}})
 
     def callback(self, uid, data, target=None):
         return api.bot_update({"callback_query": {"from": {"id": uid}, "data": data,
