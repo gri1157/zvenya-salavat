@@ -248,9 +248,11 @@ class OwnerCenter(unittest.TestCase):
         api.set_sub(str(USER), True)
         page = Path(api.PAGE)
         page.write_text('const APP_VERSION="0.0.0";')
+        self.assertIsNone(self.request(STATE)["rollback"])
         self.request(ACTION, self.command("prepare"), rejected=True)
         version = owner_center.ROLLBACK["version"]
         page.write_text(f'const APP_VERSION="{version}";')
+        self.assertEqual(self.request(STATE)["rollback"], owner_center.ROLLBACK)
         self.act("prepare")
         self.assertEqual(api.page_version(), version)
         self.assertEqual(len(list(Path(api.DATA, "manual").glob("*.zip"))), 1)
