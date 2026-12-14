@@ -17,7 +17,7 @@ function fakeSdk({initData,colorScheme,platform}){
   setBackgroundColor:noop,setHeaderColor:noop,setBottomBarColor:noop,
   HapticFeedback:{notificationOccurred:noop,impactOccurred:noop,selectionChanged:noop},
   BackButton:{show:noop,hide:noop,onClick:f=>window.qaBack=f,offClick:noop},
-  openLink(){throw Error('Переход по внешней ссылке')},
+  openLink(url){window.qaOpened=url},
  }}
 }
 
@@ -157,10 +157,23 @@ async function scenario(browser,auth,width,theme,role,healthy){
   await tap('backup');await action('makeCopy','backup');
   await el('#sheet').getByText('Проверено файлов').waitFor();await check('backup');await dismiss();
   assert((await state()).manual.size>0);
-  await tap('versions');await tap('rollback');await check('rollback');await dismiss();
+  await tap('versions');
+  if(initial.rollback){
+   assert.equal(initial.rollback.version,initial.version);
+   assert.match(initial.rollback.url,/^https:\/\/github\.com\/gri1157\/zvenya-salavat\/compare\/main\.\.\.rollback\/[.\w-]+\?expand=1$/);
+   await tap('rollback');await check('rollback');
+   await action('prepare','prepare');
+   assert.equal(await p.evaluate(()=>window.qaOpened),undefined);
+   await tap('github');
+   assert.equal(await p.evaluate(()=>window.qaOpened),initial.rollback.url)
+  }else{
+   // При несовпадении версии центра и страницы откат закрыт.
+   assert.equal(await btn('rollback').count(),0)
+  }
+  await dismiss();
   await tap('log');await check('log');await dismiss();
   await tap('alerts');await check('alerts');await dismiss();
-  assert.deepEqual(actions,['test','chat','feature','backup']);
+  assert.deepEqual(actions,['test','chat','feature','backup',...(initial.rollback?['prepare']:[])]);
   assert(statuses.every(n=>n===200));
   assert.deepEqual(errors,[])
  }finally{await ctx.close()}

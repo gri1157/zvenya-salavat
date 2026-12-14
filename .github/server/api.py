@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote
 import urllib.request
 
-import owner_center
+import owner_center  # Выпуск 1.115.184 обновляет адрес отката в центре владельца.
 
 _THIS = sys.modules[__name__]
 

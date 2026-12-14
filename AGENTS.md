@@ -7,5 +7,8 @@
 - [zvenya-app](.claude/skills/zvenya-app/SKILL.md) описывает интерфейс, темы, чаты и локальные снимки.
 - [zvenya-server](.claude/skills/zvenya-server/SKILL.md) описывает сервер, матчи и уведомления. Проверяйте рассылки на подменённом Telegram без реальных получателей.
 - [zvenya-explore](.claude/skills/zvenya-explore/SKILL.md) помогает проверять источники хоккейных данных.
+- [zvenya-integrations](.claude/skills/zvenya-integrations/SKILL.md) описывает выбор плагинов, проверку состояния Telegram после выпуска и доступности интерфейса через Playwright и axe-core.
+- [zvenya-prototype](.claude/skills/zvenya-prototype/SKILL.md) описывает сравнение «Было / Стало» в Figma и автономном HTML, проверку доски Pro в двух темах и на двух языках.
+- [zvenya-pro-analysis](.claude/skills/zvenya-pro-analysis/SKILL.md) описывает расчёт и сверку «Динамики матча» для Pro по периодам, пятиминуткам, игровым сценариям и реакции на гол.
 - [zvenya-release](.claude/skills/zvenya-release/SKILL.md) описывает проверку версии и процесс публикации.
 - [zvenya-backup](.claude/skills/zvenya-backup/SKILL.md) описывает резервное копирование исходников после каждого обновления. Папка владельца на Mac расположена в `~/Desktop/Звенья Салавата`. Сохраняйте копии отдельно от папки «Приложение». Если диск Mac не подключён, предоставьте скачиваемый ZIP и укажите фактическое место хранения.
