@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Сервер «Звеньев Салавата» для Telegram Mini App.
 
-Хранит голоса народного состава, коды составов и прогнозы «Моей игры».
+Хранит коды составов и прогнозы «Моей игры».
 Кто пишет — узнаёт по подписи Телеграма (initData), подделать её без токена бота нельзя.
 Прогноз принимается только в день матча и до закрытия приёма (за 10 минут до начала),
 изменить отправленный прогноз нельзя — это проверяет сервер, а не телефон.
@@ -586,7 +586,6 @@ def admin_text():
              f"Матч онлайн включён: {live}",
              f"Чаты болельщиков: {sum(1 for g in groups.values() if g.get('on'))}",
              f"Лиги: {len(load('leagues'))}",
-             f"Голосов в народном составе: {len(load('votes'))}",
              f"Сделали хотя бы один прогноз: {sum(1 for v in game.values() if v.get('picks'))}",
              "", "Прогнозов по матчам:"]
     lines += [f"• {d[8:10]}.{d[5:7]} {cal.get(d, {}).get('o', '')}: {n}" for d, n in last] or ["• пока нет"]
@@ -6310,15 +6309,13 @@ class H(BaseHTTPRequestHandler):
             if c == "shared":
                 v = load("shared").get(i)
                 return self.send(200, {"exists": v is not None, "data": v})
-            if c in ("votes", "game") and i == u["id"]:
+            if c == "game" and i == u["id"]:
                 v = load(c).get(i)
                 return self.send(200, {"exists": v is not None, "data": v})
             return self.send(200, {"exists": False, "data": None})
         self.send(404, {"error": "нет такого адреса"})
 
     def collection(self, c, u):
-        if c == "votes":
-            return [{"id": k, "data": v} for k, v in load("votes").items()]
         if c == "game":
             out = []
             for k, v in load("game").items():
@@ -6352,13 +6349,6 @@ class H(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             return self.send(400, {"error": "неверные данные"})
         now = int(time.time() * 1000)
-        if c == "votes":
-            if i != u["id"]:
-                return self.send(403, {"error": "голосовать можно только за себя"})
-            with LOCK:
-                load("votes")[i] = {"f": lineup(data.get("f"), 4, 3), "d": lineup(data.get("d"), 4, 2), "ts": now}
-                save("votes")
-            return self.send(200, {"ok": True})
         if c == "shared":
             if not re.fullmatch(r"[a-z0-9]{6}", i):
                 return self.send(400, {"error": "неверный код"})
