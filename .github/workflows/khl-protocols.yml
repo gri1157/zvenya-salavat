@@ -6,6 +6,7 @@ name: Протоколы КХЛ
 on:
   workflow_run:
     workflows: ['Сборщик матча']
+    branches: [main]
     types: [completed]
   schedule:
     - cron: '30 8 * * *'   # 13:30 по Уфе — повтор
@@ -50,7 +51,12 @@ jobs:
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
-          git add index.html
+          # Обновляем разбор с данными расширенного протокола в том же коммите.
+          if ! node .github/data/razbor_export.js index.html; then
+            git restore --worktree -- .github/data/razbor.json .github/data/alerts.json
+            echo "::warning::Разбор не обновлён, повтор в razbor.yml"
+          fi
+          git add index.html .github/data/razbor.json .github/data/alerts.json
           git commit -m "Протоколы КХЛ $(node -e "const k=require('./.github/khl/khl_protocols.js');console.log(k.todo(require('fs').readFileSync('/tmp/old.html','utf8')).join(', '))")"
           for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
           exit 1

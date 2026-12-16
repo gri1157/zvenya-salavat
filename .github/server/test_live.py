@@ -173,8 +173,9 @@ smp = ("<html>" + SMROW % ("5:19", "1:0", "Журавлев Ю.", "(Голдоб
 expect("Спорт Mail: голы с передачами", api.parse_sm(smp),
        [(319, "Журавлев Ю.", ["Голдобин Н.", "Дишковский Н."]), (2085, "Зыков В.", [])])
 
-# сервер перезапустили посреди матча: старые события не рассылаются
-api._cache["sent"] = {}
+# Новый стенд без прошлых попыток. Рестарт с квитанциями отдельно воспроизводит test_match_cycle.py.
+# Сервер запущен посреди матча, старые события не рассылаются
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 state["page"] = page(1638)
 expect("поздний старт — одно сообщение со счётом", [m.split("\n")[:2] for m in tick(3600)],
        [["📡 Матч онлайн подключился — 2-й период", "Салават Юлаев 3:1 Адмирал"]])
@@ -185,7 +186,7 @@ expect("поздний старт — дальше как обычно", tick(55
                                                            "⛔ Удаление (Адмирал)\nЯрослав Цулыгин, 35:25",
                                                            "⛔ Удаление (Адмирал)\nАлександр Волков, 40:18"])
 # «Спорт-Экспресс» недоступен: сервер не падает, начало матча всё равно приходит
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 api._cache["seids"] = {}
 api._se_try.clear()
 state["se_down"] = True
@@ -197,7 +198,7 @@ except OSError:  # запасной путь (Sports.ru) тоже недосту
 expect("источник недоступен — без ложных сообщений", got, [])
 
 # финальная сирена: итог, предварительные очки, голосование, чат болельщиков
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 api._cache["seids"] = {"2026-11-16": "129367"}
 api._cache["groups"] = {"-100500": {"on": True, "title": "Фан-чат"}}
 api._cache["names"] = {"1": "Гриша", "5": "Петя"}
@@ -290,7 +291,7 @@ expect("разбор: причины удалений", r["pens"], [(1548, "Ди
 expect("разбор: овертайм", r["period"], 4)
 
 # гол уходит сразу, передачи дописываются в то же сообщение, когда появятся
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 api._cache["groups"] = {}
 api._cache["subs"] = {"1": {"on": True, "goals": True}}
 edits = []
@@ -338,7 +339,7 @@ tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="u
 _json.dump({"d": "2026-11-24", "full": False, "text": "📊 Разбор: Салават Юлаев 5:4 Нефтехимик ОТ\nБросков больше у нас: 37:25."}, tmp)
 tmp.close()
 api.RAZBOR = tmp.name
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 api._cache["groups"] = {}
 api._cache["subs"] = {"1": {"on": True, "goals": True}, "2": {"on": True, "goals": False}}
 api.TOKEN = api.TOKEN or "test"
@@ -349,7 +350,7 @@ expect("разбор: без протокола игроков ждём до 13:
 expect("разбор: в 13:00 шлём то, что есть", api.razbor_tick(at("2026-11-25 13:01")), True)
 expect("разбор: текст ушёл подписчику «Матча онлайн»", msgs, ["📊 Разбор: Салават Юлаев 5:4 Нефтехимик ОТ\nБросков больше у нас: 37:25."])
 expect("разбор: второй раз не шлём", api.razbor_tick(at("2026-11-25 14:00")), False)
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 expect("разбор: позавчерашний матч не шлём", api.razbor_tick(at("2026-11-26 13:30")), False)
 _json.dump({"d": "2026-11-24", "full": True, "text": "x"}, open(tmp.name, "w"))
 expect("разбор: полный — шлём с 9 утра", api.razbor_tick(at("2026-11-25 09:05")), True)
@@ -359,7 +360,7 @@ tmp2 = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="
 _json.dump({"d": "2026-11-24", "items": [{"k": "gksv:Семен Вязовой:2026-11-24", "text": "Вязовой: .883 отражённых за 5 матчей (порог .900)."}]}, tmp2)
 tmp2.close()
 api.ALERTS = tmp2.name
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 api._cache["owner"] = {"id": "1"}
 to = []
 api.tg = lambda method, **kw: (to.append((kw.get("chat_id"), kw.get("text"))), {"ok": True})[1]
@@ -412,7 +413,7 @@ def lag_fetch(url):
 api.fetch = lag_fetch
 api.sr_assists = _sr_assists
 api.tg = lambda method, **kw: (msgs.append(kw.get("text", "")) if method == "sendMessage" else None) or {"ok": True, "result": {"message_id": 1}}
-api._cache.update(sent={}, srids={}, srseen={}, seids={"2026-11-16": "129367"}, game={}, groups={})
+api._cache.update(sent={}, delivery_runs={}, goal_notices={}, srids={}, srseen={}, seids={"2026-11-16": "129367"}, game={}, groups={})
 state["se_down"] = False
 state["page"] = page(0)
 tick(5)
@@ -496,7 +497,7 @@ expect("наши фамилии из страницы приложения", (le
 calls = []
 api.tg = lambda method, **kw: calls.append(kw.get("text", "")) or {"ok": True}
 api._cache["owner"] = {"id": "1"}
-api._cache["sent"] = {}
+api._cache.update(sent={}, delivery_runs={}, goal_notices={})
 RUNS = {"workflow_runs": [
     {"id": 11, "name": "Сборщик матча", "status": "completed", "conclusion": "failure", "event": "workflow_run", "created_at": "2026-11-29T05:05:00Z", "html_url": "https://github.com/x/actions/runs/11"},
     {"id": 10, "name": "Сборщик матча", "status": "completed", "conclusion": "success", "event": "schedule", "created_at": "2026-11-28T05:05:00Z", "html_url": "u"},
@@ -570,7 +571,7 @@ api.period_tick("2026-11-16", GA, st, se, {"code": "intermission"}, ROWS[:2], 0,
 expect("перерыв после 1-го периода — сводка по периоду", msgs, [
     "📊 Итоги 1-го периода\nСалават Юлаев 1:1 Амур\n\n🎯 Броски в створ: 7 : 7 (всего 7 : 7)\n⛔ Штраф, мин: 4 : 2 (всего 4 : 2)\n"
     "⚡ Голы в большинстве: 0 : 1 (всего 0 : 1)\n🔄 Вбрасывания выиграны: 12 : 10 (всего 12 : 10)\n💥 Силовые приёмы: 5 : 4 (всего 5 : 4)\n"
-    "🛡 Блоки: 3 : — (всего 3 : —)\n\n«Салават» : соперник; в скобках — весь матч."])
+    "🛡 Блоки: 3 : — (всего 3 : —)\n\n«Салават» : соперник. В скобках — за весь матч."])
 del msgs[:]
 api.period_tick("2026-11-16", GA, st, se, {"code": "break"}, ROWS[:2], 0, False)
 expect("тот же перерыв — второй раз не шлём", msgs, [])
@@ -720,17 +721,19 @@ if _sh.which("tesseract"):
     _store = {}
     api.load = lambda name: _store.setdefault(name, {})
     api.PAGE = _index
+    api.LIVE.clear()  # Сценарий до начала. От предыдущей проверки остался финал того же матча.
     _k6 = _dt(2026, 12, 6, 16, 30, tzinfo=api.UFA).timestamp()
     api.calendar = lambda: {"2026-12-06": {"o": "Северсталь", "home": True, "kickoff": _k6, "deadline": _k6 - 600}}
     _img = open(os.path.join(_fx, "sostav-2026-12-06.jpg"), "rb").read()
     api._lineup_try["t"] = 0
-    expect("состав: за 4 часа до матча канал не смотрим", api.lineup_tick(_k6 - 4 * 3600, get=lambda u: _tgpage, get_bytes=lambda u: _img), False)
-    expect("состав: за час до матча нашёлся и разобран", api.lineup_tick(_k6 - 3000, get=lambda u: _tgpage, get_bytes=lambda u: _img), True)
+    expect("состав: за 4 часа до матча канал не смотрим", api.lineup_tick(_k6 - 4 * 3600, get=lambda u: _tgpage, get_bytes=lambda u: _img, readers={}), False)
+    expect("состав: за час до матча нашёлся и разобран", api.lineup_tick(_k6 - 3000, get=lambda u: _tgpage, get_bytes=lambda u: _img, readers={}), True)
     pl = api.public_lineup(_k6 - 2900)
     expect("состав: /api/public/lineup", (pl.get("date"), pl.get("opp"), pl.get("post"), pl.get("f"), pl.get("d"), pl.get("g")),
            ("2026-12-06", "Северсталь", 43139, WANT["f"], WANT["d"], WANT["g"]))
     api._lineup_try["t"] = 0
-    expect("состав: второй раз не разбираем", api.lineup_tick(_k6 - 2500, get=lambda u: 1 / 0, get_bytes=lambda u: 1 / 0), False)
+    expect("состав: продолжаем искать уточнения без повтора отправки",
+           api.lineup_tick(_k6 - 2500, get=lambda u: _tgpage, get_bytes=lambda u: _img, readers={}), False)
     expect("состав: через неделю не отдаём", api.public_lineup(_k6 + 7 * 86400), {})
 else:
     print("(tesseract не установлен — распознавание картинки состава не проверено)")
