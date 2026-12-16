@@ -351,7 +351,10 @@ function run(a){
  if(k==='filterTeams'){type=v;render(true);return}
  if(k==='mailFilter'){filter=v;render(true);return}
  if(k==='github'){
-  if(s.rollback?.url==='https://github.com/gri1157/zvenya-salavat/compare/main...rollback/1.115.184-to-183?expand=1'){
+  const target=s.rollback,version=/^1\.115\.(\d+)$/.exec(s.version);
+  const previous=version?Number(version[1])-1:0;
+  if(previous>0&&target?.version===s.version&&target.base==='1.115.'+previous&&
+     target.url==='https://github.com/gri1157/zvenya-salavat/compare/main...rollback/'+s.version+'-to-'+previous+'?expand=1'){
    try{tg.openLink(s.rollback.url)}catch{window.open(s.rollback.url,'_blank','noopener,noreferrer')}
   }return
  }

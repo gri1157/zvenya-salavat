@@ -12,6 +12,9 @@ python3 .github/server/test_live.py > "$out/bot.txt" 2>&1; echo "bot exit=$?" >>
 python3 .github/server/test_teams.py > "$out/teams.txt" 2>&1; echo "teams exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_chat.py > "$out/chat.txt" 2>&1; echo "chat exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_delivery.py > "$out/delivery.txt" 2>&1; echo "delivery exit=$?" >> "$out/summary.txt"
+for suite in goal_analysis goal_media goal_notify; do
+  python3 ".github/server/test_$suite.py" > "$out/$suite.txt" 2>&1; echo "$suite exit=$?" >> "$out/summary.txt"
+done
 node .github/qa/chat.js > "$out/chat-ui.txt" 2>&1; echo "chat-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-tactics.cjs index.html "$out/tactics" > "$out/tactics.txt" 2>&1; echo "tactics exit=$?" >> "$out/summary.txt"
 node .github/qa/check-engine.cjs index.html > "$out/dynamics-engine.txt" 2>&1; echo "dynamics-engine exit=$?" >> "$out/summary.txt"

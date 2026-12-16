@@ -2343,10 +2343,14 @@ def _correct_replays(team, d, st, home, gone):
 
 
 def _score_correction(team, d, st, home, h, a):
+    if "agreed_scores" in st:
+        us, them = (h, a) if home else (a, h)
+        st["agreed_scores"] = [s for s in st["agreed_scores"] if s[0] <= us and s[1] <= them]
     gone = {k for k in st["goals"] if any(int(n) > end for n, end in zip(k.split(":"), (h, a)))}
     st["goals"] = [k for k in st["goals"] if k not in gone]
     # И на резервном табло мог быть повтор без рассылки (играл «Салават»).
     scores = [s for s in (st.get("last_score"), st.get("reserve_score")) if s]
+    scores.extend(goal_media.scores(_THIS, team, d))
     with LOCK:
         for k in load("goal_notices"):
             if k.startswith(team + "|" + d + "|"):
@@ -4343,6 +4347,12 @@ def team_tick(key, now):
         feed, pens, us, them = nat_events(key, rec, se, st, now, late)
     more_notices(key, rec, se, st, feed, pens, us, them, now, late, info.get("per"))
     if se.get("score_only") and not info.get("correction"):
+        # Когда играет «Салават», фарм-клубам не приходят даже квитанции Telegram.
+        # Запоминаем только реально наблюдавшиеся и сверенные ступени счёта.
+        if info.get("sync") == "agree" and us + them:
+            agreed = st.setdefault("agreed_scores", [])
+            if [us, them] not in agreed:
+                agreed.append([us, them])
         previous = st.get("last_score")
         if previous is not None and previous != [us, them] and not late and not st["fin"] and se["code"] != "finished":
             push_team(key, "🏒 Счёт по табло\n" + team_line(key, rec, se["h"], se["a"]), kind="goal",
@@ -4630,6 +4640,10 @@ def refresh_final(key, fk, saved, now):
         feed, pens, _, _ = farm_events(key, d, rec, se, on, silent, now, True, saved["kickoff"])
     if not changed and sum(bool(g.get("who")) for g in feed) < sum(bool(g.get("who")) for g in saved.get("goals", [])):
         return
+    valid = {(g["us"], g["them"]) for g in feed}
+    for score in goal_media.scores(_THIS, key, d):
+        if score not in valid:
+            _cancel_goal(key, d, *score)
     team_set(key, d, rec, nat, now, {**info, "fhr": se.get("fhr"), "events": se.get("events", []),
              "us": us, "them": them, "period": se["period"], "x": se["x"], "goals": feed,
              "pens": pens or saved.get("pens", []), "fin": True, "correction": changed}, saved["kickoff"])
@@ -6453,17 +6467,24 @@ def with_replays(team, state):
     day = out.get("d")
     if not day or not out.get("on"):
         return out
+    clips = {score: goal_media.public(_THIS, team, day, *score)
+             for score in goal_media.scores(_THIS, team, day)}
+    if not clips:
+        return out
     rows = []
     for goal in out.get("goals") or ():
-        replay = goal_media.public(_THIS, team, day, goal.get("us"), goal.get("them"))
+        replay = clips.pop((goal.get("us"), goal.get("them")), None)
         rows.append(dict(goal, replay=replay) if replay else goal)
-    # Если табло уже обновилось, а в протоколе гол ещё не появился.
+    # Протокол может отстать от счёта на несколько голов. Сами события не создаём.
     us, them = out.get("us"), out.get("them")
-    if type(us) is int and type(them) is int and us + them and not any(
-            (g.get("us"), g.get("them")) == (us, them) for g in rows):
-        replay = goal_media.public(_THIS, team, day, us, them)
-        if replay:
-            out["score_replay"] = replay
+    if type(us) is int and type(them) is int and us + them:
+        taken = {g["us"] + g["them"] for g in rows if g.get("us") is not None and g.get("them") is not None}
+        pending = [dict(us=u, them=v, replay=clips[u, v]) for u, v in sorted(clips, key=sum, reverse=True)
+                   if clips[u, v] and u <= us and v <= them and u + v not in taken]
+        if pending:
+            out["score_replays"] = pending
+            if (pending[0]["us"], pending[0]["them"]) == (us, them):
+                out["score_replay"] = pending[0]["replay"]
     if rows:
         out["goals"] = rows
     return out

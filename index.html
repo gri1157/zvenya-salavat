@@ -4157,7 +4157,7 @@ function lvPers(l,key="sal"){const p=l.per,en=LANG==="en",name=key==="sal"?(en?"
 function replayURL(id){return '/api/public/goal/'+id+'.mp4'}
 function replayAllowed(){return UI==="pro"&&PROACC==="yes"&&!GUESTVIEW&&tacticsVerified&&appFeatures.board}
 function replayButton(l,g,k="sal",mode="lite"){
-  const r=g.replay,en=LANG==="en",pro=mode!=="lite";
+  const r=g.replay,en=LANG==="en",pro=mode==="pro"||mode==="archive";
   if(!r||!/^[a-f0-9]{32}$/.test(r.id)||pro&&!replayAllowed())return "";
   const score=k==="sal"&&l.home===false?g.them+":"+g.us:g.us+":"+g.them;
   const who=lvName(g.who||""),title=score+" · "+(who||(en?"Goal":"Гол"));
@@ -4166,16 +4166,18 @@ function replayButton(l,g,k="sal",mode="lite"){
   const when=g.t>0&&g.t<3900?lvClock(g.t):"";
   const subtitle=[pair,when,(g.a||[]).map(lvName).join(", ")].filter(Boolean).join(" · ");
   const label=mode==="archive"?[l.d.split("-").reverse().slice(0,2).join("."),opp,title].filter(Boolean).join(" · "):
-    pro?(en?"Breakdown ":"Разбор ")+score:(en?"Watch goal":"Видео гола");
+    pro?(en?"Breakdown ":"Видеоразбор ")+score:(en?"Watch goal":"Видео гола")+(mode==="score"?" · "+score:"");
   return '<button type="button" data-notr class="zv-clip" data-clip="'+r.id+'" data-clip-mode="'+mode+'" data-clip-title="'+esc(title)+'" data-clip-info="'+esc(subtitle)+'" aria-haspopup="dialog" aria-label="'+esc(label+" · "+(pro?who:title)+" · "+subtitle)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22M9 6.8l8.2 5.2L9 17.2Z" fill-rule="evenodd"/></svg>'+esc(label)+'</button>'
 }
-function scoreReplay(l,k){
-  return l.score_replay?replayButton(l,{us:l.us,them:l.them,replay:l.score_replay},k):""
+function replayGoals(l,onlyPending=false){
+  const pending=l.score_replays||(l.score_replay?[{us:l.us,them:l.them,replay:l.score_replay}]:[]);
+  const known=new Set((l.goals||[]).map(g=>g.us+":"+g.them));
+  const rows=pending.filter(g=>!known.has(g.us+":"+g.them));
+  if(!onlyPending)rows.push(...(l.goals||[]).filter(g=>g.replay));
+  return rows.sort((a,b)=>b.us+b.them-a.us-a.them)
 }
-function proReplayRow(l){
-  const goals=(l.goals||[]).slice().reverse();
-  if(l.score_replay)goals.unshift({us:l.us,them:l.them,replay:l.score_replay});
-  const buttons=goals.map(g=>replayButton(l,g,"sal","pro")).join("");
+function scoreReplay(l,k,all=false,mode="score"){
+  const buttons=replayGoals(l,!all).map(g=>replayButton(l,g,k,mode)).join("");
   return buttons?'<div class="zv-replays">'+buttons+'</div>':""
 }
 function replayBack(active){
@@ -4189,7 +4191,7 @@ function closeReplay(){
   if(!current)return false;
   const v=current.querySelector("video");
   v.onerror=null;v.pause();v.removeAttribute("src");v.load();
-  current.close();current.remove();replayBack(false);
+  current.close?.();current.remove();replayBack(false);
   return true
 }
 function showReplay({url,title,subtitle}){
@@ -4212,7 +4214,10 @@ function showReplay({url,title,subtitle}){
     const rect=dialog.getBoundingClientRect();
     if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closeReplay()
   }};
-  document.body.append(dialog);dialog.showModal();replayBack(true);play()
+  document.body.append(dialog);
+  if(dialog.showModal)dialog.showModal();
+  else{dialog.setAttribute("open","");dialog.style.cssText="position:fixed;inset:0;z-index:15000;display:block;box-shadow:0 0 0 100vmax #001a15ba"}
+  replayBack(true);play()
 }
 let replayRequest=0,replayListRequest=0;
 function disposeReplays(){
@@ -4223,7 +4228,7 @@ async function playGoalClip(button){
   const {clip:id,clipTitle:title,clipInfo:subtitle,clipMode:mode}=button.dataset;
   if(!/^[a-f0-9]{32}$/.test(id)||button.hasAttribute("aria-busy"))return;
   const url=replayURL(id),en=LANG==="en";
-  if(mode==="lite"){showReplay({title,subtitle,url});return}
+  if(mode==="lite"||mode==="score"){showReplay({title,subtitle,url});return}
   if(!replayAllowed()||!TG){toast(en?"Open Pro in Telegram":"Откройте Pro в Telegram");return}
   const req=++replayRequest;
   button.setAttribute("aria-busy","true");
@@ -4241,24 +4246,26 @@ async function playGoalClip(button){
 async function replayLibrary(box,episode){
   const req=++replayListRequest;
   if(!box)return;
-  box.hidden=true;
-  if(!TG||!replayAllowed()||curView()!=="dynamics")return;
+  if(!TG||!replayAllowed()||curView()!=="dynamics"){box.hidden=true;return}
+  // Не сбрасываем раскрытый список и фокус при очередном опросе табло.
+  const draw=html=>{
+    if(box.replayMarkup!==html){box.innerHTML=html;box.replayMarkup=html}
+    box.hidden=!html
+  };
   try{
     const {items}=await tgApi("GET","/goal/recent");
-    if(!items?.length||req!==replayListRequest||!replayAllowed()||curView()!=="dynamics"||!box.isConnected)return;
+    if(req!==replayListRequest||!replayAllowed()||curView()!=="dynamics"||!box.isConnected)return;
+    if(!items?.length)return draw("");
     if(episode){
       const {g,q}=episode;
       const match=items.find(x=>x.d===g.id&&x.us===q.score[0]&&x.them===q.score[1]&&(!x.t||Math.abs(x.t-q.s)<=5));
-      if(!match)return;
+      if(!match)return draw("");
       const goal={...match,t:q.s,who:q.name,a:q.assist,o:g.opp,home:true};
-      box.innerHTML=replayButton(goal,goal,"sal","pro");
-      box.hidden=false;return
+      return draw(replayButton(goal,goal,"sal","pro"))
     }
     const list=items.map(g=>replayButton(g,g,"sal","archive")).join("");
-    if(!list)return;
-    box.innerHTML="<summary>"+(LANG==="en"?"Video breakdowns":"Видеоразборы голов")+" · "+items.length+"</summary>"+list;
-    box.hidden=false
-  }catch(_){}
+    draw(list?"<summary>"+(LANG==="en"?"Video breakdowns":"Видеоразборы голов")+" · "+items.length+"</summary>"+list:"")
+  }catch(e){if(req===replayListRequest&&(e.status===401||e.status===403))draw("")}
 }
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-clip]");if(b)playGoalClip(b)});
 addEventListener("hashchange",disposeReplays);
@@ -4284,17 +4291,25 @@ function renderLive(){const bar=document.getElementById("zvLive"),fg=document.ge
   const on=live||(v!=="game"&&result),inFeed=UI==="lite"&&(v==="game"||v==="games");
   for(const [el,id] of [[fg,"game"],[fm,"games"]]){if(!el)continue;
     if(on&&v===id&&(id==="game"||ZTEAM==="sal")){el.className="livefeed"+(l.fin?" fin":"");el.innerHTML=lvFeed(l);el.hidden=false}else el.hidden=true}
+  if(fm&&UI==="lite"&&v==="games"&&ZTEAM==="sal"&&l?.on&&l.fin&&!result){
+    const clips=scoreReplay(l,"sal",true);
+    if(clips){
+      fm.className="livefeed fin";
+      fm.innerHTML="<b>"+(LANG==="en"?"Goal replays":"Повторы голов")+" · "+esc(lvName(l.o||""))+"</b>"+clips;
+      fm.hidden=false
+    }
+  }
   if(!bar)return;if(!on||inFeed){bar.hidden=true;return}
   const g=(l.goals||[]).filter(x=>x.t<3900).slice(-1)[0];
   bar.className="livebar"+(l.fin?" fin":"");
   bar.innerHTML=lvHead(l)+(g&&!lvSo(l)?`<div class="lv-last"><span>${LANG==="en"?"Last goal:":"Последний гол:"}</span> <span>${esc(lvName(g.who))}, ${lvClock(g.t)}</span></div>`:"")
-   +(UI==="pro"?proReplayRow(l):"")
+   +(UI==="pro"?scoreReplay(l,"sal",true,"pro"):"")
    +(UI==="lite"?`<a class="lv-more" href="#games" data-team="sal">${LANG==="en"?"Full live feed →":"Вся трансляция →"}</a>`:"");
   bar.hidden=false}
 addEventListener("hashchange",()=>setTimeout(renderLive,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset]"))setTimeout(renderLive,0)});
 function liveTick(){clearTimeout(LIVE_T);if(document.hidden){LIVE_T=setTimeout(liveTick,60000);return}
-  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){const nf=!!(j.fin&&!(LIVE&&LIVE.fin));LIVE=j;renderLive();renderNat();
+  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){const nf=!!(j.fin&&!(LIVE&&LIVE.fin));LIVE=j;renderLive();renderNat();dynamicsApp?.refreshReplays?.();
     if(nf&&j.d===todayISO&&typeof render==="function")try{render()}catch(e){}}}).catch(()=>{})
    .finally(()=>{LIVE_T=setTimeout(liveTick,LIVE&&LIVE.on&&!LIVE.fin?20000:120000)})}
 if(TG||location.protocol.startsWith("http")){setTimeout(liveTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)liveTick()})}
@@ -4523,11 +4538,20 @@ function mergeNatCopy(l){
   if(!c||!l||!l.on||l.fhr||l.d!==c.d||l.o!==c.o||l.kickoff!==c.kickoff||!l.score_only)return;
   const ahead=c.us>=l.us&&c.them>=l.them&&c.period>=l.period&&(!l.fin||c.fin);
   if(!ahead&&(c.us>l.us||c.them>l.them))return;
+  const clips=new Map(replayGoals(l).map(g=>[g.us+":"+g.them,g]));
   if(ahead){
     if(c.period>l.period||c.ts>=l.ts||c.fin)Object.assign(l,{period:c.period,intermission:c.intermission,fin:c.fin,x:c.x});
     Object.assign(l,{us:c.us,ru:c.us,them:c.them,ts:Math.max(c.ts,l.ts),wait:l.wait&&c.ts<l.ts,score_only:false})
   }
-  Object.assign(l,{goals:c.goals,pens:c.pens,events:c.events,fhr:c.fhr,detailTs:c.ts})
+  const goals=c.goals.map(g=>{
+    const key=g.us+":"+g.them,local=clips.get(key),row={...g};
+    delete row.replay;
+    if(local){row.replay=local.replay;clips.delete(key)}
+    return row
+  });
+  delete l.score_replay;
+  l.score_replays=[...clips.values()].filter(g=>g.us+g.them>c.us+c.them);
+  Object.assign(l,{goals,pens:c.pens,events:c.events,fhr:c.fhr,detailTs:c.ts})
 }
 function natBackup(l){
   if(!l.on||!l.score_only||l.fhr)return;
@@ -6549,7 +6573,15 @@ function enter(){
   else render(scrollbox.scrollTop)
  }
 }
-return {enter,leave,back,paint}
+function refreshReplays(){
+ if(!phone.open||!replayAllowed())return;
+ if($('#zvClips'))replayLibrary($('#zvClips'));
+ else if($('#zvEpisode')){
+  const g=game(S.id);
+  replayLibrary($('#zvEpisode'),{g,q:g.goals[S.i]})
+ }
+}
+return {enter,leave,back,paint,refreshReplays}
 }
 
 // ===== Pro · Матч → Тактика =====

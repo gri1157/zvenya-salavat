@@ -68,6 +68,13 @@ def public(api, team, d, us, them):
         return {"id": item["id"], "analysis": tracks}
 
 
+def scores(api, team, day):
+    """Счёт со стороны выбранной команды, в том числе для игр без рассылки."""
+    prefix = f"{team}|{day}|"
+    with api.LOCK:
+        return [tuple(map(int, k[len(prefix):].split(":"))) for k in api.load(STORE) if k.startswith(prefix)]
+
+
 def recent(api, team):
     with api.LOCK:
         keys = list(api.load(STORE))
@@ -140,8 +147,14 @@ def _confirmed(api, team, d, us, them):
     if any(g.get("us") == us and g.get("them") == them for g in src.get("goals") or []):
         return True
     # При параллельной игре уведомление фарм-клуба могло не уйти, а протокол ещё не догнал табло.
-    return (src.get("sync") == "agree" and not src.get("correction")
-            and (src.get("us"), src.get("them")) == (us, them))
+    if src.get("correction") or src.get("sync") != "agree":
+        return False
+    if (src.get("us"), src.get("them")) == (us, them):
+        return True
+    if (not src.get("score_only") or us > src.get("us", 0) or them > src.get("them", 0)
+            or any(g["us"] + g["them"] == us + them for g in src.get("goals") or [])):
+        return False
+    return [us, them] in api.load("sent").get(d + "t-" + team, {}).get("agreed_scores", [])
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

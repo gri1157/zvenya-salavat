@@ -37,6 +37,28 @@ const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta nam
  assert(await vid.evaluate(v=>window.playingElement===v&&v.currentTime>17.78&&v.playbackRate===.5))
  await p.screenshot({path:out+'player.png'})
  await p.evaluate(()=>qaBack());assert.equal(await vid.count(),0)
+ const labels=await p.evaluate(()=>{
+   const current=LIVE
+   const pending=current.goals.map((g,i)=>({us:g.us,them:g.them,replay:{id:String(i+1).repeat(32)}})).reverse()
+   LIVE={...current,goals:[],score_only:true,score_replays:pending,score_replay:pending[0].replay}
+   renderLive()
+   const read=()=>Array.from(document.querySelectorAll('#zvFeedGames [data-clip]'),b=>b.dataset.clipTitle.split(' · ')[0])
+   const delayed=read()
+   LIVE.goals=current.goals.map((g,i)=>({...g,replay:pending[2-i].replay}))
+   renderLive()
+   const restored=read()
+   LIVE.fin=true
+   renderLive()
+   const pinned=read()
+   const nat={...current,score_only:true,goals:[],us:1,them:0,score_replay:pending[2].replay}
+   natCopy={...current,goals:current.goals.map(g=>({...g,replay:undefined})),fhr:'12345'}
+   mergeNatCopy(nat)
+   const migrated=replayGoals(nat).map(g=>[g.us,g.them,g.replay.id])
+   natCopy=null;LIVE=current;renderLive()
+   return {delayed,restored,pinned,migrated}
+ })
+ for(const state of ['delayed','restored','pinned'])assert.deepEqual(labels[state],['2:1','1:1','1:0'])
+ assert.deepEqual(labels.migrated,[[1,0,'1'.repeat(32)]])
  for(const k of ['toros','tolpar','nat']){
  await p.evaluate(k=>{const l={...LIVE,key:k,sched:[],res:[],t:'Cup'};TMS=TMS||{};TMS[k]=l;if(k==='nat')NATL=l;ZTEAM=k;renderLive();renderNat()},k)
  assert.equal(await p.locator('#teamGames button[data-clip]').count(),1)
@@ -65,6 +87,10 @@ const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta nam
  await p.evaluate(()=>qaBack());assert.equal(await pro.count(),0)
  await p.evaluate(()=>{location.hash='match-dynamics'})
  await p.locator('#zvClips summary').click()
+ const refreshed=p.waitForResponse(r=>r.url().endsWith('/api/goal/recent'))
+ await p.evaluate(()=>liveTick())
+ await (await refreshed).finished()
+ assert(await p.locator('#zvClips').evaluate(e=>e.open))
  await p.screenshot({path:out+'history.png'})
  await p.locator('#zvClips button').first().click();await pro.waitFor()
  await pro.locator('[data-opt=AB]').click()
