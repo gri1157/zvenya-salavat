@@ -32,7 +32,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote
 import urllib.request
 
-import owner_center  # Выпуск 1.115.184 обновляет адрес отката в центре владельца.
+import goal_media
+import owner_center
 
 _THIS = sys.modules[__name__]
 
@@ -426,7 +427,7 @@ def tg(method, **params):
         started = False
         req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", data=body(),
                                      headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
-        if method == "sendMessage":
+        if method in ("sendMessage", "sendVideo", "editMessageMedia", "editMessageCaption", "editMessageText"):
             send_slot()
         try:
             try:
@@ -508,14 +509,29 @@ def send_error(r):
     return str((r or {}).get("description") or (r or {}).get("error_code") or "нет ответа Telegram")
 
 
-def group_push(text, silent=False, log=True, **extra):
+def _notify(cid, text, silent, video, extra):
+    """Отказ в ролике не должен скрыть счёт. После таймаута повтор опасен."""
+    if video and video["file"] and len(text) <= 1024:
+        r = tg("sendVideo", chat_id=cid, video=video["file"], caption=text,
+               supports_streaming=True, disable_notification=silent, **extra)
+        if (r or {}).get("ok"):
+            with LOCK:
+                video["sent"].add(cid)
+            return r
+        if (r or {}).get("error_code") not in (400, 403):
+            # Текст ошибки Telegram может содержать file_id. В публичный журнал его не пишем.
+            return {"ok": False, "description": "Видео без подтверждения Telegram"}
+    return tg("sendMessage", chat_id=cid, text=text, disable_notification=silent, **extra)
+
+
+def group_push(text, silent=False, log=True, video=None, **extra):
     """Сообщение во все чаты болельщиков; возвращает [(чат, номер сообщения)] — по ним потом дописываем передачи."""
     out, n, errors, receipts = [], 0, [], {}
     for cid, gr in list(load("groups").items()):
         if not gr.get("on"):
             continue
         n += 1
-        r = tg("sendMessage", chat_id=int(cid), text=text, disable_notification=silent, **extra)
+        r = _notify(int(cid), text, silent, video, extra)
         if r and r.get("error_code") == 403:
             with LOCK:
                 load("groups")[cid]["on"] = False
@@ -756,6 +772,8 @@ def bot_update(u):
         return None
     if chat.get("type") != "private":
         return None
+    if goal_media.bot_message(_THIS, m):
+        return None
     uid = str(chat["id"])
     fr = m.get("from") or {}
     name = " ".join(x for x in [fr.get("first_name", ""), fr.get("last_name", "")] if x).strip()
@@ -784,7 +802,7 @@ def bot_update(u):
         if markup:
             ans["reply_markup"] = markup
         try:
-            ans["text"] = (admin_text() + server_panel())[:3800]
+            ans["text"] = (admin_text() + server_panel())[:3800] + "\n\n/goal — как приложить видео к голу"
         except Exception as exc:
             print("обзор владельца:", type(exc).__name__, file=sys.stderr)
             ans["text"] = "Центр управления"
@@ -1667,11 +1685,13 @@ def sr_goals_tick(d, g, now):
         if k in done:
             continue
         done.append(k)
-        if us + them <= st.get("reserve_total", 0):
-            continue
         ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
         head = f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}"
-        msgs = push(goal_text(g, head, us, them, who, t, ast), silent=not mine, kind="goal", about=[who] if mine else None, **chat_mk(d))
+        text = goal_text(g, head, us, them, who, t, ast)
+        if us + them <= st.get("reserve_total", 0):
+            msgs = _score_details("sal", d, us, them, text)
+        else:
+            msgs = push(text, silent=not mine, kind="goal", goal=(d, us, them), about=[who] if mine else None, **chat_mk(d))
         if ast:
             st.setdefault("ast", {})[k] = ast
         else:  # передачи допишем, когда появятся
@@ -2044,7 +2064,7 @@ def wants(sb, team, kind):
     return m == "all" or (m == "fin" and kind == "final")
 
 
-def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, about=None, **extra):
+def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, about=None, goal=None, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
     about — о каких игроках сообщение (полные имена; для гола «Салавата» — автор, как на сайте): его получат и те, у кого
     этот игрок в «Моих игроках», даже если такие сообщения у них выключены.
@@ -2054,23 +2074,44 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
             or (about and fav_hit(sb, about) and not (kind in EVENTS and "events_" + (team or "sal") in sb))]
 
     errs, receipts = [], {}
+    target = (team or "sal", *goal) if goal else None
+    video = None
+    if target:
+        with LOCK:
+            video = dict(file=_goal_file(*target), sent=set(), owner=configured_owner(), done=threading.Event())
+            _GOAL_SENDING[target] = video
 
     def one(uid):
-        r = tg("sendMessage", chat_id=int(uid), text=text, disable_notification=silent, **extra)
+        r = _notify(int(uid), text, silent, video, extra)
         if r and r.get("error_code") == 403:
             set_sub(uid, False)
-        time.sleep(0.05)
         mid = ((r or {}).get("result") or {}).get("message_id")
+        if mid and video and uid == video["owner"]:
+            with LOCK:
+                video["mid"] = mid
+        time.sleep(0.05)
         if not mid:
             errs.append(send_error(r))
         receipts[uid] = "" if mid else send_error(r)[:96]
         return [int(uid), mid] if mid else None
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        out = [x for x in ex.map(one, uids) if x]
-    n_ok = len(out)
-    if groups:
-        out += group_push(text, silent=silent, log=True, **(extra if gextra is None else gextra))
+    try:
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            out = [x for x in ex.map(one, uids) if x]
+        n_ok = len(out)
+        group_extra = extra if gextra is None else gextra
+        if groups:
+            out += group_push(text, silent=silent, log=True, video=video, **group_extra)
+        if target and out:
+            try:
+                _remember_goal(target, text, out, extra, group_extra, about, video)
+            except Exception as e:
+                print("журнал повторов:", type(e).__name__, file=sys.stderr)
+    finally:
+        if target:
+            with LOCK:
+                _GOAL_SENDING.pop(target, None)
+                video["done"].set()
     try:
         record_delivery(text, team, kind, receipts)
         botlog_add(text, n_ok, len(uids) - n_ok, sorted(set(errs))[:3] or None)
@@ -2142,6 +2183,181 @@ def goal_text(g, head, us, them, who, t, ast):
     return f"{head}\n{score_line(g, us, them)}\n🏒 {who}{' (' + ', '.join(ast) + ')' if ast else ''}\n⏱ {goal_time(t)}"
 
 
+# Приватные квитанции к голам живут отдельно от ленты и публичного журнала.
+# На одну команду одновременно правим либо авторов, либо видео: новая подпись не затрёт передачи.
+_GOAL_LOCK = {team: threading.Lock() for team in CLUBS}
+_GOAL_SENDING = {}  # Владелец может ответить раньше, чем рассылка дошла до последнего подписчика.
+_NOTICE_TTL = 7 * 86400
+
+
+def _notice_key(team, d, us, them):
+    return f"{team}|{d}|{us}|{them}"
+
+
+def _goal_file(team, d, us, them):
+    try:
+        return goal_media.lookup(_THIS, team, d, us, them).get("file_id") or ""
+    except Exception as e:
+        print("повтор гола:", type(e).__name__, file=sys.stderr)
+        return ""
+
+
+def _video_tag(file_id):
+    return hashlib.sha256(file_id.encode()).hexdigest()[:16] if file_id else ""
+
+
+def _remember_goal(target, text, msgs, extra, group_extra, about, video):
+    now = int(time.time())
+    tag = _video_tag(video["file"])
+    sent = {str(cid): [mid, tag if cid in video["sent"] else ""] for cid, mid in msgs}
+    with LOCK:
+        rows = load("goal_notices")
+        for k in [k for k, r in rows.items() if now - r["at"] > _NOTICE_TTL]:
+            del rows[k]
+        rows[_notice_key(*target)] = dict(at=now, text=text, sent=sent, about=about,
+                                         extra=extra, group=group_extra)
+        save("goal_notices")
+
+
+def replay_target(chat_id, message_id):
+    """Только ответ на конкретное сообщение в том же чате. Номер локален для чата."""
+    with LOCK:
+        for target, job in _GOAL_SENDING.items():
+            if job["owner"] == str(chat_id) and message_id and job.get("mid") == message_id:
+                return target
+        for key, r in reversed(load("goal_notices").items()):
+            msg = r["sent"].get(str(chat_id))
+            if msg and msg[0] == message_id and time.time() - r["at"] <= _NOTICE_TTL:
+                team, d, us, them = key.split("|")
+                return team, d, int(us), int(them)
+
+
+def replay_known(team, d, us, them):
+    with LOCK:
+        if (team, d, us, them) in _GOAL_SENDING:
+            return True
+        r = load("goal_notices").get(_notice_key(team, d, us, them))
+        return bool(r and time.time() - r["at"] <= _NOTICE_TTL)
+
+
+def replay_attached(team, d, us, them):
+    """Добавить ролик в уже пришедшее сообщение. Новый пуш и новая аудитория исключены."""
+    with LOCK:
+        job = _GOAL_SENDING.get((team, d, us, them))
+    if job:  # Ждёт только фоновый поток обработки ролика. Вебхук и матч продолжают работу.
+        job["done"].wait()
+    if team in CHAT_FARM and sal_priority(time.time()):
+        return 0
+    with _GOAL_LOCK[team]:
+        file_id = _goal_file(team, d, us, them)
+        r = load("goal_notices").get(_notice_key(team, d, us, them))
+        if not file_id or not r or time.time() - r["at"] > _NOTICE_TTL or len(r["text"]) > 1024:
+            return 0
+        tag = _video_tag(file_id)
+        media = dict(type="video", media=file_id, caption=r["text"], supports_streaming=True)
+        edits = []
+        for uid, msg in r["sent"].items():
+            if msg[1] == tag:
+                continue
+            cid = int(uid)
+            if cid < 0:
+                if not load("groups").get(uid, {}).get("on"):
+                    continue
+            else:
+                sb = load("subs").get(uid, {})
+                if not wants(sb, team, "goal") and not (
+                        r["about"] and "events_" + team not in sb and fav_hit(sb, r["about"])):
+                    continue
+            edits.append((cid, msg))
+
+        def attach(item):
+            cid, msg = item
+            result = tg("editMessageMedia", chat_id=cid, message_id=msg[0], media=media,
+                        **(r["group"] if cid < 0 else r["extra"])) or {}
+            # После обрыва повторная правка того же сообщения безопасна.
+            if result.get("ok") or "message is not modified" in str(result.get("description", "")).lower():
+                return msg
+
+        # Как и у исходной рассылки, не больше четырёх запросов в работе.
+        # Общий темп правок и уведомлений ограничивает send_slot в tg().
+        if not edits:
+            return 0
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            changed = [msg for msg in ex.map(attach, edits) if msg]
+        if changed:
+            with LOCK:
+                for msg in changed:
+                    msg[1] = tag
+                save("goal_notices")
+        return len(changed)
+
+
+def _edit_goal(team, d, us, them, msgs, text):
+    """Авторы и передачи в исходное сообщение. У части получателей мог остаться только текст."""
+    with _GOAL_LOCK[team]:
+        with LOCK:
+            r = load("goal_notices").get(_notice_key(team, d, us, them))
+            if r:
+                r["text"] = text
+                save("goal_notices")
+        if not r:  # сообщение отправлено старой версией бота
+            mk = chat_mk(d) if team == "sal" else chat_farm_mk(team, d) if team in CHAT_FARM else {}
+            r = dict(sent={}, group=mk.pop("gextra", {}), extra=mk)
+        for cid, mid in msgs:
+            msg = r["sent"].get(str(cid))
+            extra = r["group"] if cid < 0 else r["extra"]
+            if msg and msg[0] == mid and msg[1]:
+                tg("editMessageCaption", chat_id=cid, message_id=mid, caption=text, **extra)
+            else:
+                tg("editMessageText", chat_id=cid, message_id=mid, text=text, **extra)
+
+
+def _score_details(team, d, us, them, text):
+    """Протокол догнал табло. Дополним первое сообщение без повторной рассылки."""
+    with LOCK:
+        r = load("goal_notices").get(_notice_key(team, d, us, them))
+        msgs = [[int(uid), m[0]] for uid, m in r["sent"].items()] if r else []
+    if msgs:
+        _edit_goal(team, d, us, them, msgs, text)
+    return msgs
+
+
+def _cancel_goal(team, d, us, them):
+    """Новый гол с тем же счётом не должен получить старый повтор и старые квитанции."""
+    with _GOAL_LOCK[team], LOCK:
+        if load("goal_notices").pop(_notice_key(team, d, us, them), None):
+            save("goal_notices")
+        goal_media.cancel(_THIS, team, d, us, them)
+
+
+def _correct_replays(team, d, st, home, gone):
+    """Убираем привязки и задачи дописывания передач по отменённым голам."""
+    for k in gone:
+        h, a = map(int, k.split(":"))
+        us, them = (h, a) if home else (a, h)
+        _cancel_goal(team, d, us, them)
+        if "pend" in st:
+            st["pend"] = [p for p in st["pend"] if (p["us"], p["them"]) != (us, them)]
+        for key in ("gm", "nat_messages"):
+            st.get(key, {}).pop(k, None)
+
+
+def _score_correction(team, d, st, home, h, a):
+    gone = {k for k in st["goals"] if any(int(n) > end for n, end in zip(k.split(":"), (h, a)))}
+    st["goals"] = [k for k in st["goals"] if k not in gone]
+    # И на резервном табло мог быть повтор без рассылки (играл «Салават»).
+    scores = [s for s in (st.get("last_score"), st.get("reserve_score")) if s]
+    with LOCK:
+        for k in load("goal_notices"):
+            if k.startswith(team + "|" + d + "|"):
+                scores.append(tuple(map(int, k.split("|")[2:])))
+    for us, them in scores:
+        x, y = (us, them) if home else (them, us)
+        if x > h or y > a:
+            gone.add(f"{x}:{y}")
+    _correct_replays(team, d, st, home, gone)
+
+
 def assists_tick(d, g, st, now):
     """Голы, у которых ещё нет передач: раз в 20 секунд спрашиваем Sports.ru и дописываем передачи в уже
     отправленные сообщения (сам гол уходит сразу, не дожидаясь их). Sports.ru иногда пишет о голе с опозданием,
@@ -2160,11 +2376,7 @@ def assists_tick(d, g, st, now):
             continue
         st.setdefault("ast", {})[f"{p['t']}|{p['who']}"] = ast
         text = goal_text(g, p["head"], p["us"], p["them"], p["who"], p["t"], ast)
-        mk = chat_mk(d)  # правка сообщения без reply_markup убрала бы кнопку чата
-        for cid, mid in p["msgs"]:
-            extra = mk.get("gextra", {}) if cid < 0 else {k: v for k, v in mk.items() if k != "gextra"}
-            tg("editMessageText", chat_id=cid, message_id=mid, text=text, **extra)
-            time.sleep(0.03)
+        _edit_goal("sal", d, p["us"], p["them"], p["msgs"], text)
     st["pend"] = keep
 
 
@@ -2738,9 +2950,11 @@ def live_tick(now):
             if gone and se["period"]:
                 st["down"] = st.get("down", 0) + 1
                 if st["down"] >= 2:  # гол пропал со страницы два опроса подряд — его отменили
+                    _correct_replays("sal", d, st, home, gone)
                     st["goals"] = [k for k in st["goals"] if k in keys]
                     st["down"] = 0
                     us, them = (rows[-1][4], rows[-1][5]) if rows else (0, 0)
+                    st["reserve_total"] = min(st.get("reserve_total", 0), us + them)
                     push(f"❌ Гол отменён\n{score_line(g, us, them)}", kind="goal")
             else:
                 st["down"] = 0
@@ -2748,12 +2962,16 @@ def live_tick(now):
                 if k in st["goals"]:
                     continue
                 st["goals"].append(k)
-                if late or us + them <= st.get("reserve_total", 0):
+                if late:
                     continue
                 ot = " В ОВЕРТАЙМЕ" if t > 3600 else ""
                 head = (f"🚨 ГОЛ «САЛАВАТА»{ot}!" if mine else f"Гол {g['o']}{ot.lower()}" if mine is False else f"Гол{ot.lower()}!")
                 # гол уходит сразу; передачи допишем в это же сообщение, когда их опубликуют
-                msgs = push(goal_text(g, head, us, them, who, t, []), silent=mine is False, kind="goal", **chat_mk(d))
+                text = goal_text(g, head, us, them, who, t, [])
+                if us + them <= st.get("reserve_total", 0):
+                    msgs = _score_details("sal", d, us, them, text)
+                else:
+                    msgs = push(text, silent=mine is False, kind="goal", goal=(d, us, them), **chat_mk(d))
                 st["pend"].append({"t": t, "who": who, "head": head, "us": us, "them": them, "msgs": msgs, "t0": now})
         # удаления обеих команд
         ours = our_surnames()
@@ -2838,9 +3056,12 @@ def live_tick(now):
         if sum((us, them)) >= visible.get("us", 0) + visible.get("them", 0) or verification.get("correction"):
             prev_score = st.get("reserve_score", [prior.get("us", 0), prior.get("them", 0)])
             final = fallback["code"] == "finished"
+            if verification.get("correction"):
+                _score_correction("sal", d, st, g["home"], fallback["h"], fallback["a"])
             if not late and [us, them] != prev_score and [us, them] != [visible.get("us"), visible.get("them")] and not final:
                 label = "Исправление счёта" if verification.get("correction") else "Счёт по табло"
-                push("🏒 " + label + "\n" + score_line(g, us, them), kind="goal")
+                push("🏒 " + label + "\n" + score_line(g, us, them), kind="goal",
+                     goal=None if verification.get("correction") else (d, us, them), **chat_mk(d))
             st["reserve_score"] = [us, them]
             st["reserve_total"] = us + them
             st["fin"] = final
@@ -4103,7 +4324,7 @@ def team_tick(key, now):
             push_team(key, f"🏒 {T['title']}: матч начался!\n{team_teams(key, rec)}" + ("" if key == "nat" else off), kind="start",
                       **({} if key == "nat" else {"reply_markup": farm_start_kb(key, d)}))  # в группы уходит только сборная
     if info.get("correction"):
-        st["goals"] = [k for k in st["goals"] if all(int(v) <= end for v, end in zip(k.split(":"), (se["h"], se["a"])))]
+        _score_correction(key, d, st, rec["home"], se["h"], se["a"])
         st["wait"] = {}
         st.pop("seq", None)
         st["board_total"] = se["h"] + se["a"]
@@ -4124,7 +4345,8 @@ def team_tick(key, now):
     if se.get("score_only") and not info.get("correction"):
         previous = st.get("last_score")
         if previous is not None and previous != [us, them] and not late and not st["fin"] and se["code"] != "finished":
-            push_team(key, "🏒 Счёт по табло\n" + team_line(key, rec, se["h"], se["a"]), kind="goal")
+            push_team(key, "🏒 Счёт по табло\n" + team_line(key, rec, se["h"], se["a"]), kind="goal",
+                      goal=(d, us, them), **(chat_farm_mk(key, d) if key in CHAT_FARM else {}))
         st["board_total"] = us + them
     st["last_score"] = [us, them]
     if se["code"] == "finished" and not st["fin"]:
@@ -4151,6 +4373,7 @@ def team_tick(key, now):
 def nat_events(key, rec, se, st, now, late):
     """Сборная: ФХР или СЭ. В ленту все эпизоды, в рассылку только новые голы."""
     T, ours = TEAMS[key], our_surnames()
+    d = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
     feed = []
     for g in se["goals"]:
         mine = g["home"] == rec["home"]
@@ -4169,15 +4392,16 @@ def nat_events(key, rec, se, st, now, late):
         if gk in st["goals"]:
             old = sent_goals.get(gk)
             if old and who and old["text"] != text and now - old["at"] < 1800 and len(f["a"]) >= old["n"]:
-                for cid, mid in old["ids"]:
-                    tg("editMessageText", chat_id=cid, message_id=mid, text=text)
-                    time.sleep(.04)
+                _edit_goal(key, d, f["us"], f["them"], old["ids"], text)
                 old.update(text=text, n=len(f["a"]))
             continue
         st["goals"].append(gk)
-        if late or st["fin"] or g["h"] + g["a"] <= st.get("board_total", 0):
+        if late or st["fin"]:
             continue
-        ids = push_team(key, text, silent=not f["mine"], kind="goal")
+        if g["h"] + g["a"] <= st.get("board_total", 0):
+            ids = _score_details(key, d, f["us"], f["them"], text)
+        else:
+            ids = push_team(key, text, silent=not f["mine"], kind="goal", goal=(d, f["us"], f["them"]))
         if ids:
             sent_goals[gk] = dict(ids=ids, text=text, at=now, n=len(f["a"]))
     pens = [{"t": p["t"], "who": p["who"], "why": p["why"], "min": p.get("min", 0), "served": p.get("served", ""),
@@ -4282,19 +4506,22 @@ def farm_events(key, d, rec, se, on, st, now, late, ko):
         if gk in st["goals"]:
             x = gm.get(gk)
             if not late and x and g["who"] and x["x"] != text:  # автор, передачи или точное время появились позже — дописываем в то же сообщение
-                mk = chat_farm_mk(key, d)  # правка без reply_markup убрала бы кнопку чата
-                for cid, mid in x["m"]:
-                    tg("editMessageText", chat_id=cid, message_id=mid, text=text, **mk)
-                    time.sleep(0.03)
+                _edit_goal(key, d, us, them, x["m"], text)
                 x["x"] = text
             continue
-        if late or st["fin"] or g["p"] == 5 or g["h"] + g["a"] <= st.get("board_total", 0):
+        if late or st["fin"] or g["p"] == 5:
             st["goals"].append(gk)
             continue
-        if not g["who"] and (on is not None or key == "toros" or (T.get("tg") and mine)) and now - st["wait"].setdefault(gk, now) < GOAL_WAIT:
+        if g["h"] + g["a"] <= st.get("board_total", 0):
+            st["goals"].append(gk)
+            gm[gk] = {"m": _score_details(key, d, us, them, text), "x": text, "t0": now}
+            continue
+        if (not g["who"] and (on is not None or key == "toros" or (T.get("tg") and mine))
+                and now - st["wait"].setdefault(gk, now) < GOAL_WAIT and not _goal_file(key, d, us, them)):
             continue
         st["goals"].append(gk)
-        gm[gk] = {"m": push_team(key, text, silent=not mine, kind="goal", **chat_farm_mk(key, d)), "x": text, "t0": now}
+        ids = push_team(key, text, silent=not mine, kind="goal", goal=(d, us, them), **chat_farm_mk(key, d))
+        gm[gk] = {"m": ids, "x": text, "t0": now}
     pens, seen = [], st.setdefault("pens", [])
     newest = max((int(x.split("|", 1)[0]) for x in seen), default=0)
     for p in (on or {}).get("pens", []):
@@ -6220,6 +6447,42 @@ def chat_invite_tick(now):
                   reply_markup=kb(f"Открыть чат {T['gen']}", "#chat-" + room, style="primary"))
 
 
+def with_replays(team, state):
+    """Повтор может прийти между двумя обновлениями счёта. Исходный протокол не меняем."""
+    out = dict(state)
+    day = out.get("d")
+    if not day or not out.get("on"):
+        return out
+    rows = []
+    for goal in out.get("goals") or ():
+        replay = goal_media.public(_THIS, team, day, goal.get("us"), goal.get("them"))
+        rows.append(dict(goal, replay=replay) if replay else goal)
+    # Если табло уже обновилось, а в протоколе гол ещё не появился.
+    us, them = out.get("us"), out.get("them")
+    if type(us) is int and type(them) is int and us + them and not any(
+            (g.get("us"), g.get("them")) == (us, them) for g in rows):
+        replay = goal_media.public(_THIS, team, day, us, them)
+        if replay:
+            out["score_replay"] = replay
+    if rows:
+        out["goals"] = rows
+    return out
+
+
+def recent_sal_replays():
+    matches = calendar()
+    items = []
+    for row in goal_media.recent(_THIS, "sal"):
+        d = row["d"]
+        game = matches.get(d) or {}
+        live = LIVE if LIVE.get("d") == d else load("finals").get(d) or {}
+        goal = next((g for g in live.get("goals") or [] if
+                     (g.get("us"), g.get("them")) == (row["us"], row["them"])), {})
+        items.append(dict(row, o=game.get("o") or live.get("o", ""), home=game.get("home", True),
+                          who=goal.get("who", ""), t=goal.get("t", 0)))
+    return items
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "zvenya"
 
@@ -6256,8 +6519,19 @@ class H(BaseHTTPRequestHandler):
         return [unquote(x) for x in self.path.split("?")[0].strip("/").split("/")]
 
     # ----- чтение
+    def do_HEAD(self):
+        p = self.parts()
+        if len(p) == 4 and p[:3] == ["api", "public", "goal"] and re.fullmatch(r"[a-f0-9]{32}\.mp4", p[3]):
+            return goal_media.handle(_THIS, self, p[3][:-4], head=True)
+        self.send_response(404)
+        self.end_headers()
+
     def do_GET(self):
         p = self.parts()
+        if p[:3] == ["api", "public", "goal"]:
+            if len(p) != 4 or not re.fullmatch(r"[a-f0-9]{32}\.mp4", p[3]):
+                return self.send(404, {})
+            return goal_media.handle(_THIS, self, p[3][:-4])
         if p[:2] == ["api", "owner"]:
             return owner_center.handle(_THIS, self, p)
         if p[:2] == ["api", "health"]:
@@ -6268,11 +6542,11 @@ class H(BaseHTTPRequestHandler):
             mv = load("mvp")
             return self.send(200, (mvp_tally(max(mv)) if mv else None) or {})
         if p[:3] == ["api", "public", "live"]:
-            return self.send(200, dict(LIVE))
+            return self.send(200, with_replays("sal", LIVE))
         if p[:3] == ["api", "public", "nat"]:
-            return self.send(200, dict(NATL))
+            return self.send(200, with_replays("nat", NATL))
         if p[:3] == ["api", "public", "teams"]:
-            return self.send(200, teams_public())
+            return self.send(200, {k: with_replays(k, v) for k, v in teams_public().items()})
         if p[:3] == ["api", "public", "paths"]:
             return self.send(200, paths_public())
         if p[:3] == ["api", "public", "lineup"]:
@@ -6326,6 +6600,18 @@ class H(BaseHTTPRequestHandler):
         u = self.user()
         if not u:
             return self.send(401, {"error": "нет подписи Телеграма"})
+        if p[:2] == ["api", "goal"]:
+            if pro_state(u["id"]) != "yes" or not owner_center.features(_THIS)["board"]:
+                return self.send(403, {"error": "Разбор закрыт"})
+            if p == ["api", "goal", "recent"]:
+                return self.send(200, {"items": recent_sal_replays()})
+            if len(p) == 3 and re.fullmatch(r"[a-f0-9]{32}", p[2]):
+                analysis = goal_media.analysis(_THIS, p[2])
+                if analysis is not None:
+                    return self.send(200, analysis)
+                if goal_media.playable(_THIS, p[2]):
+                    return self.send(200, {"manual": True})
+            return self.send(404, {})
         if p[:2] == ["api", "me"]:
             return self.send(200, dict({"id": u["id"], "name": u["name"], "features": owner_center.features(_THIS), "sub": bool(load("subs").get(u["id"], {}).get("on")), "goals": bool(load("subs").get(u["id"], {}).get("goals", True)), "fav": load("subs").get(u["id"], {}).get("fav") or []}, **pro_info(u["id"])))
         if p[:2] == ["api", "leagues"]:
