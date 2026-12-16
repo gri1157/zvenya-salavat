@@ -514,7 +514,6 @@ class Resilience(unittest.TestCase):
         self.assertEqual(api.read_sources(*key, {"a": lambda: "duplicate"}), {"a": "finished"})
 
     def test_nat_assist_edit(self):
-        api.set_sub("71", True)
         st = {"goals": [], "fin": False}
         rec = {"home": True, "o": "Казахстан"}
         goal = dict(t=704, p=1, who="Егор Сурин", ast=[], home=True, h=1, a=0)

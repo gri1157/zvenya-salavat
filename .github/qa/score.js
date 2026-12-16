@@ -1,98 +1,45 @@
-// Очки «Моей игры» для Telegram. Расчёт берём из scorePick в приложении.
-// Запуск из корня проекта: node .github/qa/score.js [index.html]
-const fs = require('node:fs');
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+// Очки «Моей игры» для Телеграм-версии: берёт закрытые прогнозы с сервера,
+// считает их той же функцией, что и приложение (scorePick), и пишет .github/data/results.json.
+// Сервер забирает этот файл с GitHub и рассылает участникам итоги матча.
+// Запуск: node .github/qa/score.js [index.html]
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
 
-const record = x => x && typeof x === 'object' && !Array.isArray(x);
-
-// public_seal отдаёт лишь 60 дней. Закрытые прогнозы неизменны, /stop отключает
-// уведомления, поэтому пропуск даты или псевдонима не означает удаление.
-async function updateResults(previous, seal, calculate, now = Date.now()) {
-  if (!record(previous) || !record(seal)) throw new Error('Ожидался словарь матчей');
-  const ufaDay = offset => new Date(now + (5 + 24 * offset) * 3600e3).toISOString().slice(0, 10);
-  const today = ufaDay(0), first = ufaDay(-3); // то же окно календарных дней, что в api.announce
-  const pending = {};
-  for (const [d, picks] of Object.entries(seal)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today || !record(picks)) continue;
-    // Пропущенный протокол можно добавить позднее, уже подведённые итоги сохраняем.
-    if (d < first && Object.keys(previous[d]?.s || {}).length) continue;
-    if (Object.keys(picks).length) pending[d] = picks;
-  }
-  if (!Object.keys(pending).length) return previous;
-  const scored = await calculate(pending);
-  const out = { ...previous };
-  for (const d of Object.keys(pending)) {
-    const next = scored[d], old = previous[d];
-    if (!next?.s || !Object.keys(next.s).length) continue;
-    if (old?.s) {
-      // При исправлении счёта нельзя смешивать очки по двум версиям матча.
-      const changed = ['gf', 'ga', 'x', 'o', 'h'].some(k => old[k] !== next[k]);
-      if (changed && Object.keys(old.s).some(pid => !next.s[pid])) {
-        console.warn('Для изменения результата нужен полный список прогнозов за', d);
-        continue;
-      }
-    }
-    out[d] = { ...next, s: { ...old?.s, ...next.s } };
-  }
-  return out;
-}
-
-// Выполняется в контексте самой страницы. В файл попадают только очки,
-// обезличенный код участника (pid_of в api.py) и его прогноз счёта.
-function scoreClosed(seal) {
-  const out = {};
-  const goals = n => (typeof n === 'number' || typeof n === 'string' && /^\d+$/.test(n)) &&
-    Number.isInteger(+n) && +n >= 0 && +n <= 20;
-  for (const [d, picks] of Object.entries(seal)) {
-    const g = GAMES.find(z => z.d === d);
-    if (!g) continue;
-    const m = { o: g.o, h: g.h ? 1 : 0, gf: g.gf, ga: g.ga, x: g.x || '', s: {} };
-    for (const [pid, pk] of Object.entries(picks)) {
-      if (!/^[a-f0-9]{10}$/.test(pid) || !pk || !goals(pk.gf) || !goals(pk.ga) ||
-          +pk.gf === +pk.ga || pk.w !== (+pk.gf > +pk.ga ? 'S' : 'O')) continue;
-      const s = scorePick(d, pk);
-      if (!s || ![s.mgr, s.coach, s.agent, s.tot].every(Number.isFinite)) continue;
-      m.s[pid] = { mgr: s.mgr, coach: s.coach, agent: s.agent, tot: s.tot, gf: +pk.gf, ga: +pk.ga, w: pk.w };
-    }
-    out[d] = m;
-  }
-  return out;
-}
-
-async function calculate(seal) {
-  const { chromium } = require('playwright');
+(async () => {
+  const host = process.env.SCORE_HOST || fs.readFileSync('.github/server/host.txt', 'utf8').trim();
+  const res = await fetch(host + '/api/public/seal');
+  if (!res.ok) throw new Error('сервер ответил ' + res.status);
+  const seal = await res.json(); // {дата: {псевдоним: прогноз}}
   const src = path.resolve(process.argv[2] || 'index.html');
   let html = fs.readFileSync(src, 'utf8');
   if (!/^\s*<!doctype/i.test(html)) html = '<!doctype html><html lang="ru"><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
   const tmp = path.join(path.dirname(src), '.score-page.html');
-  const browser = await chromium.launch();
-  try {
-    fs.writeFileSync(tmp, html);
-    const pg = await browser.newPage();
-    await pg.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
-    await pg.goto(pathToFileURL(tmp).href + '#board');
-    await pg.waitForFunction(() => typeof scorePick === 'function' && typeof GAMES !== 'undefined');
-    return await pg.evaluate(scoreClosed, seal);
-  } finally {
-    await browser.close();
-    fs.rmSync(tmp, { force: true });
-  }
-}
-
-async function main() {
-  const host = process.env.SCORE_HOST || fs.readFileSync('.github/server/host.txt', 'utf8').trim();
-  const res = await fetch(host + '/api/public/seal');
-  if (!res.ok) throw new Error('сервер ответил ' + res.status);
+  fs.writeFileSync(tmp, html);
+  const b = await chromium.launch();
+  const pg = await b.newPage();
+  await pg.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
+  await pg.goto('file://' + tmp + '#board');
+  await pg.waitForTimeout(800);
+  const out = await pg.evaluate(seal => {
+    const r = {};
+    for (const [d, picks] of Object.entries(seal)) {
+      const g = GAMES.find(z => z.d === d);
+      if (!g) continue; // матч ещё не внесён в статистику
+      const m = { o: g.o, h: g.h ? 1 : 0, gf: g.gf, ga: g.ga, x: g.x || '', s: {} };
+      for (const [pid, pk] of Object.entries(picks)) {
+        const s = scorePick(d, pk);
+        if (s) m.s[pid] = { mgr: s.mgr, coach: s.coach, agent: s.agent, tot: s.tot, gf: +pk.gf, ga: +pk.ga, w: pk.w };
+      }
+      r[d] = m;
+    }
+    return r;
+  }, seal);
+  await b.close();
+  fs.unlinkSync(tmp);
   const file = '.github/data/results.json';
-  const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  const out = await updateResults(previous, await res.json(), calculate);
-  const changed = Object.keys(out).filter(d => JSON.stringify(out[d]) !== JSON.stringify(previous[d]));
-  if (!changed.length) return console.log('без изменений');
-  fs.writeFileSync(file + '.tmp', JSON.stringify(out, null, 1) + '\n');
-  fs.renameSync(file + '.tmp', file);
-  console.log('обновлено:', changed.join(', '));
-}
-
-module.exports = { updateResults, scoreClosed };
-if (require.main === module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
+  const prev = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const next = JSON.stringify(out, null, 1) + '\n';
+  if (prev !== next) { fs.writeFileSync(file, next); console.log('обновлено:', Object.keys(out).join(', ') || 'матчей нет'); }
+  else console.log('без изменений');
+})().catch(e => { console.error(e.message); process.exit(1); });

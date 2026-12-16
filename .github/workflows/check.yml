@@ -32,14 +32,7 @@ jobs:
           git show origin/${{ github.base_ref }}:index.html > /tmp/base.html
           python3 .github/qa/version.py /tmp/base.html index.html
       - name: Распознавание картинки состава
-        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil python3-yaml >/dev/null
-      - name: Сбор данных и рассылки на всех этапах матча (без сети)
-        run: |
-          node .github/qa/check-pipelines.cjs
-          node .github/qa/test-score.cjs
-          for suite in pregame match_live parallel_matches postgame match_cycle; do
-            python3 ".github/server/test_$suite.py"
-          done
+        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil >/dev/null
       - name: Бот (без сети)
         run: python3 .github/server/test_live.py
       - name: Доставка Telegram и резервное табло (без сети)
@@ -49,14 +42,6 @@ jobs:
           python3 .github/server/test_goal_analysis.py
           python3 .github/server/test_goal_media.py
           python3 .github/server/test_goal_notify.py
-          python3 .github/server/test_khl_replay.py
-      - name: Заявка на матч и уточнения (без сети)
-        run: |
-          python3 .github/server/test_lineup_match.py
-          python3 .github/server/test_lineup_khl.py
-          python3 .github/server/test_lineup_se.py
-          python3 .github/server/test_lineup_sports.py
-          python3 .github/server/test_lineup_notice.py
       - name: Сборная, Торос и Толпар (без сети)
         run: python3 .github/server/test_teams.py
       - name: Чат болельщиков (без сети)
@@ -69,13 +54,6 @@ jobs:
         run: node .github/data/test_season.js
       - name: Браузер
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - name: Карта бросков КХЛ и интерфейс Pro (без сети)
-        run: |
-          node .github/khl/test_shot_map.js
-          node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html
-          node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html
-          node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
-          node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html
       - name: Чаты трёх клубов в браузере (без сети)
         run: node .github/qa/chat.js
       - name: Проверка

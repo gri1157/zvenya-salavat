@@ -1,17 +1,12 @@
 name: Разбор матча для Telegram
 
-# match и khl-protocols экспортируют разбор вместе с протоколом. Здесь повтор
-# на случай сбоя, ручного уточнения серии буллитов или обычного обновления приложения.
+# Без ИИ: когда в main обновилось приложение (например, сборщик внёс протокол матча), заново берёт текст
+# «Разбора матча» из самого приложения и кладёт в .github/data/razbor.json. Сервер бота читает этот файл
+# и утром после матча один раз рассылает разбор подписчикам «Матча онлайн».
 on:
   push:
     branches: [main]
     paths: ['index.html']
-  workflow_run:
-    workflows: ['Серия буллитов']
-    branches: [main]
-    types: [completed]
-  schedule:
-    - cron: '10 9 * * *'   # 14:10 по Уфе, после дневных повторов
   workflow_dispatch:
 
 permissions:
@@ -21,12 +16,10 @@ concurrency: { group: razbor, cancel-in-progress: false }
 
 jobs:
   razbor:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium

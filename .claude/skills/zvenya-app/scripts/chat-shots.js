@@ -1,10 +1,9 @@
 // node chat-shots.js <каталог> <сценарий> <порт> [user|owner|notg] [ru,en] [dark,light] [menu|vote]
-// Сначала python3 chat-srv.py <сценарий> <порт> <каталог> (в фоне). PNG и init-*.json — в <каталог>.
-// HASH=#chat-tolpar-2026-12-16 открывает чат в Lite. UIM=pro с owner проверяет, что Pro показывает «Матч» без чатов.
+// Сначала python3 chat-srv.py <сценарий> <порт> <каталог> (в фоне). PNG и init-*.json — в <каталог>. UIM=pro — режим Pro.
+// HASH=#chat-tolpar-2026-12-16 — открыть этот чат (иначе — первая карточка «Чаты матчей» в Lite или вход в Pro).
 // menu — долгое нажатие на чужое сообщение, «Ответить» и отправка; vote — голос в опросе.
 const {chromium}=require('playwright');const fs=require('fs');const http=require('http');
-const pro=process.env.UIM==='pro';
-const [DIR,sc,port,who=pro?'owner':'user',langs='ru,en',themes='dark,light',extra='']=process.argv.slice(2);
+const [DIR,sc,port,who='user',langs='ru,en',themes='dark,light',extra='']=process.argv.slice(2);
 const init=JSON.parse(fs.readFileSync(`${DIR}/init-${sc}.json`,'utf8'));
 let h=fs.readFileSync(require('path').join(__dirname,'..','..','..','..','index.html'),'utf8');
 h='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body>'+h+'</body></html>';
@@ -16,30 +15,21 @@ for(const lang of langs.split(','))for(const theme of themes.split(',')){
   const ctx=await b.newContext({viewport:{width:390,height:844},deviceScaleFactor:2});
   const data=who==='notg'?null:(who==='owner'?init.owner:init.user);
   await ctx.addInitScript(([lang,theme,data,UIM])=>{try{localStorage.setItem('zv-onb','1');localStorage.setItem('zv-ui',UIM);localStorage.setItem('zv-lang',lang);localStorage.setItem('zv-theme',theme)}catch(e){}
-    if(UIM==='pro')localStorage.setItem('zv-pro','yes');
     if(data){const noop=()=>{};const base={initData:data,initDataUnsafe:{},colorScheme:theme,themeParams:{},version:"8.0",platform:"ios",ready:noop,expand:noop,onEvent:noop,offEvent:noop,setHeaderColor:noop,setBackgroundColor:noop,
       BackButton:{show:noop,hide:noop,onClick:noop},HapticFeedback:{impactOccurred:noop,selectionChanged:noop,notificationOccurred:noop},MainButton:{show:noop,hide:noop,setText:noop,onClick:noop},isVersionAtLeast:()=>true,openTelegramLink:noop,openLink:noop};
       window.Telegram={WebApp:new Proxy(base,{get:(t,k)=>k in t?t[k]:noop})}}},[lang,theme,data,process.env.UIM||'lite']);
   const p=await ctx.newPage();await p.clock.setFixedTime(new Date(init.now*1000));
   const errs=[];p.on('pageerror',e=>errs.push(e.message));
-  if(pro)p.on('request',r=>{if(/^\/api\/(public\/)?chat/.test(new URL(r.url()).pathname))errs.push('Запрос чата в Pro')});
   await p.route(/fonts\.(googleapis|gstatic)|telegram\.org/,r=>r.abort());
   await p.route('http://zv.test/**',r=>{const u=r.request().url();if(u.includes('/api/'))return proxy(r);return r.fulfill({contentType:'text/html',body:h})});
-  await p.goto('http://zv.test/'+(pro?'#match':'#games'));await p.waitForTimeout(1500);
-  const k=`${sc}-${who}-${lang}-${theme}`+(pro?'-pro':'');
-  if(pro){
-    await p.evaluate(h=>location.hash=h,process.env.HASH||'#chat-sal');
-    await p.waitForFunction(()=>location.hash==='#match'&&UI==='pro',null,{timeout:5000});
-    if(await p.locator('a[href^="#chat"],#zvChat:visible,#zcList:visible').count())errs.push('Чат в Pro');
-    await p.screenshot({path:`${DIR}/${k}.png`});
-    out[k]={w:await p.evaluate(()=>document.documentElement.scrollWidth),errs};
-    await ctx.close();continue
-  }
+  await p.goto('http://zv.test/#games');await p.waitForTimeout(1500);
+  const k=`${sc}-${who}-${lang}-${theme}`;
+  const ent=await p.$('#zcEntry');if(ent&&await ent.isVisible()&&lang==='ru'&&theme==='dark')await ent.screenshot({path:`${DIR}/${k}-entry.png`});
   const ls=await p.$('#zcList');const lsOn=!!(ls&&await ls.isVisible());if(lsOn)await ls.screenshot({path:`${DIR}/${k}-list.png`});
-  out[k]={list:lsOn?(await ls.innerText()).replace(/\n+/g,' | '):''};
+  out[k]={entry:ent&&await ent.isVisible()?await ent.innerText().catch(()=>''):'',list:lsOn?(await ls.innerText()).replace(/\n+/g,' | '):''};
   if(process.env.HASH)await p.evaluate(h=>location.hash=h,process.env.HASH);
   else if(lsOn)await p.click('#zcList .zc-li');
-  else await p.evaluate(()=>location.hash="#chat-2026-12-16");
+  else await p.click('#zcEntry',{timeout:2000}).catch(()=>p.evaluate(()=>location.hash="#chat-2026-12-16"));
   await p.waitForTimeout(1800);
   await p.screenshot({path:`${DIR}/${k}.png`});
   out[k].text=(await p.$eval('#zvChat',e=>e.innerText)).replace(/\n+/g,' | ').slice(0,2200);

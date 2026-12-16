@@ -24,16 +24,10 @@ function simulate() {
       msgs:[{id:1,t:now-20,nm:'Болельщик',tx:cheer,a:'local',rx:{},myrx:[]}],last:1,ev:{},evmy:{},tabs,def:'sal'};
   }
   window.demoGames = games;
-  window.chatRequests = [];
   window.fetch = async (input,opts={}) => {
     const {pathname,searchParams:q} = new URL(input,'https://chats.test');
     const json = x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
-    if(/^\/api\/(public\/)?chat/.test(pathname))window.chatRequests.push(pathname);
-    if(pathname==='/api/me')return json({pro:'yes',id:'123',fav:[]});
-    if(pathname==='/api/public/chats'){
-      if(window.waitList)await new Promise(resolve=>window.releaseList=resolve);
-      return json({tabs,def:'sal'});
-    }
+    if(pathname==='/api/public/chats')return json({tabs,def:'sal'});
     if(pathname==='/api/public/live')return json(games.sal);
     if(pathname==='/api/public/teams')return json(games);
     if(pathname==='/api/public/chat'){
@@ -54,64 +48,8 @@ function simulate() {
 const prefix='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>';
 const demo=prefix+'<script>('+simulate.toString()+')();if(!location.hash)location.hash="games";<\/script>'+
   html.replace(/<link[^>]*fonts.googleapis.com[^>]*>/g,'')+
-  '<script>TG=TG||{initData:"DEMO"};LIVE=demoGames.sal;TMS=demoGames;NATL=TMS.nat;renderNat();renderLive();'+
+  '<script>TG={initData:"DEMO"};LIVE=demoGames.sal;TMS=demoGames;NATL=TMS.nat;renderNat();renderLive();'+
   'document.querySelector("#v-games .teampick").insertAdjacentHTML("beforebegin",\'<p class="note" style="display:block!important;text-align:center" data-notr>Демо · Четыре матча одновременно</p>\');<\/script></body></html>';
-
-async function checkChatModes(page,toros){
-  const noChat=async()=>{
-    await page.waitForFunction(()=>UI==='pro'&&!document.documentElement.classList.contains('zc-open'));
-    assert.equal(await page.locator('a[href^="#chat"],#zvChat:visible,#zcList:visible,#zcFeed > *,#zcTa').count(),0);
-    assert.deepEqual(await page.evaluate(()=>[ZC.interval,ZC.data,ZC.tabs,...window.chatRequests]),[null,null,null]);
-  };
-  await page.clock.install();
-  await page.addInitScript(()=>{
-    const noop=()=>{}, q=new URLSearchParams(location.search);
-    Object.assign(localStorage,{'zv-ui':q.get('mode')||'pro','zv-pro':'yes','zv-lang':'ru','zv-onb':'1','zv-team':'toros'});
-    window.Telegram={WebApp:{initData:'test',initDataUnsafe:{user:{id:123},start_param:q.get('start')},
-      colorScheme:'light',ready:noop,expand:noop,onEvent:noop,setHeaderColor:noop,setBackgroundColor:noop,
-      BackButton:{show:noop,hide:noop,onClick:fn=>window.testBack=fn}}};
-  });
-  await page.setViewportSize({width:390,height:844});
-  await page.goto('https://chats.test/?mode=pro'+toros+'?tgWebAppData=test');
-  await page.locator('#v-plan').waitFor();
-  assert.equal(await page.evaluate(()=>location.hash),'#match');
-  await noChat();
-  await page.click('#subtabs a[href="#match-post"]');
-  await page.locator('section#v-toi').waitFor();
-  await noChat();
-  await page.evaluate(()=>location.hash='#chat-sal');
-  await page.waitForFunction(()=>location.hash==='#match');
-  await page.clock.fastForward(95000);
-  await noChat();
-  await page.goto('https://chats.test/?mode=pro&start=chat-tolpar#team');
-  await page.waitForFunction(()=>location.hash==='#match');
-  await noChat();
-  await page.goto('https://chats.test/?mode=lite&start=chat-toros#games');
-  await page.waitForFunction(()=>ZC.data?.k==='toros');
-  await page.clock.fastForward(4500);
-  await page.waitForFunction(()=>window.chatRequests.filter(x=>x==='/api/public/chat').length>=2);
-  await page.fill('#zcTa','Черновик Тороса');
-  // Оба ответа Lite приходят после перехода в Pro. Они не должны заново открыть чат.
-  await page.evaluate(()=>{window.waitRoom=ZC.d;window.waitList=true;zcTick();zcTabsFetch()});
-  await page.waitForFunction(()=>window.releaseList&&window.releaseRoom);
-  await page.evaluate(()=>{
-    window.chatRequests.length=0;
-    setUIMode('pro',true);
-    window.waitRoom=null;window.waitList=false;window.releaseRoom();window.releaseList();
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await page.clock.fastForward(95000);
-  await noChat();
-  await page.click('[data-uiset="lite"]');
-  await page.locator('#zcList a').click();
-  await page.waitForFunction(()=>ZC.data?.k==='toros');
-  assert.equal(await page.inputValue('#zcTa'),'Черновик Тороса');
-  await page.evaluate(()=>window.testBack());
-  await page.locator('#zvChat').waitFor({state:'hidden'});
-  await page.click('[data-uiset="pro"]');
-  await page.evaluate(()=>{window.chatRequests.length=0;zcEntry();zcTick()});
-  await noChat();
-}
 
 async function checkBroadcasts(page,pick){
   const teams=['sal','toros','tolpar','nat'];
@@ -248,8 +186,7 @@ async function checkBroadcasts(page,pick){
     assert.equal(await page.locator('html').getAttribute('data-zt'),'dark');
     await page.evaluate(()=>{ZC.tabs.tabs.toros=null;zcEntry()});
     assert(!(await card.isVisible()));
-    await checkChatModes(page,toros);
     assert.deepEqual(errors,[]);
-    console.log('OK: Lite chat links, polling, drafts, delayed requests, Pro isolation, Telegram launch, feeds, live indicators, widths, English');
+    console.log('OK: team links, chats, drafts, delayed requests, isolated feeds, live indicators, widths, English');
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

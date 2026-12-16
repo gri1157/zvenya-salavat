@@ -6,14 +6,8 @@ on:
   push:
     branches: [main]
     paths: [index.html]
-  # Коммиты сборщика с GITHUB_TOKEN не запускают push. Сервер прогнозов
-  # опрашивает отдельная задача, чтобы его сбои не задержали запись матча.
-  workflow_run:
-    workflows: ['Сборщик матча']
-    branches: [main]
-    types: [completed]
   schedule:
-    - cron: '20 7,10 * * *'   # 12:20 и 15:20 по Уфе
+    - cron: '20 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,12 +17,10 @@ concurrency: { group: score, cancel-in-progress: false }
 
 jobs:
   score:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Браузер
@@ -42,5 +34,5 @@ jobs:
           git add .github/data/results.json
           if git diff --cached --quiet; then echo "без изменений"; exit 0; fi
           git commit -m "Очки Телеграм-игры $(date -u +%F)"
-          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin main && exit 0; sleep 5; done
           exit 1

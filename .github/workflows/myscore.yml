@@ -5,7 +5,6 @@ name: MyScore
 on:
   workflow_run:
     workflows: ['Сборщик матча']
-    branches: [main]
     types: [completed]
   schedule:
     - cron: '40 9 * * *'   # 14:40 по Уфе
@@ -42,8 +41,7 @@ jobs:
           git add .github/data/myscore.json .github/data/myscore-check.json index.html
           if git diff --cached --quiet; then echo "без изменений"; else
             git commit -qm "MyScore: матчи и сверка $(date -u +%F)"
-            for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
-            exit 1
+            for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
           fi
       - name: Итог сверки
         if: steps.check.outcome == 'failure'

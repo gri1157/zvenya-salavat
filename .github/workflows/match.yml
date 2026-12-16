@@ -6,7 +6,6 @@ name: Сборщик матча
 on:
   workflow_run:
     workflows: ['Статистика клубов КХЛ']
-    branches: [main]
     types: [completed]
   schedule:
     - cron: '5 8 * * *'   # 13:05 по Уфе — повтор, если утром протокола ещё не было
@@ -80,12 +79,7 @@ jobs:
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
-          # GITHUB_TOKEN не запускает razbor.yml по push. Сохраняем разбор вместе с матчем.
-          if ! node .github/data/razbor_export.js index.html; then
-            git restore --worktree -- .github/data/razbor.json .github/data/alerts.json
-            echo "::warning::Разбор не обновлён, повтор в razbor.yml"
-          fi
-          git add index.html .github/data/razbor.json .github/data/alerts.json
+          git add index.html
           if [ "${{ steps.todo.outputs.n }}" != "0" ] && [ "$SKIP" != "1" ]; then
             M="Сборщик матча: $(grep -o 'after:"[^"]*"' index.html | head -1 | cut -d'"' -f2) (${SRC:-khl.ru})"
             [ "$LINEUP" = "1" ] && M="$M + состав клуба"

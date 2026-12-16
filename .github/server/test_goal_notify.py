@@ -194,78 +194,6 @@ class GoalNotification(unittest.TestCase):
             api.live_tick(KO + 240)
             self.assertEqual(self.methods(), ["sendMessage"] * 2)
 
-    def test_opponent_equalizer_late_replay_edits_only_the_original_goal(self):
-        # При 1:1 сторону определяет событие, а не сам счёт. Первый гол уже с видео.
-        equalizer = ("sal", DAY, 1, 1)
-        self.files[GOAL] = dict(file_id=CLIP)
-        se = dict(period=1, goals=[], state={"code": "live"})
-        with patch.object(api, "calendar", return_value={DAY: HOME}), \
-                patch.object(api, "read_sources", return_value={"СЭ": se}):
-            api.live_tick(KO + 10)
-            self.calls.clear()
-            se["goals"].append((89, "Сучков", 1, 0))
-            api.live_tick(KO + 95)
-            se["goals"].append((191, "Подшивалов", 1, 1))
-            api.live_tick(KO + 200)
-            self.assertEqual(self.methods(), ["sendVideo"] * 2 + ["sendMessage"] * 2)
-            self.assertEqual(api.replay_target(101, 1), GOAL)
-            self.assertEqual(api.replay_target(101, 3), equalizer)
-            self.assertEqual([r["mine"] for r in api.LIVE["goals"]], [True, False])
-            recipients = {}
-            for mid, (_, msg) in enumerate(self.calls[2:], 3):
-                self.assertTrue(msg["disable_notification"])
-                self.assertIn("Гол Северсталь", msg["text"])
-                self.assertIn("Салават Юлаев 1:1 Северсталь", msg["text"])
-                recipients[(msg["chat_id"], mid)] = msg["reply_markup"]
-            self.assertEqual(set(recipients), {(101, 3), (-1, 4)})
-            self.files[equalizer] = dict(file_id="opponent-video")
-            self.assertEqual(api.replay_attached(*equalizer), 2)
-            self.assertEqual(api.replay_attached(*equalizer), 0)
-            with patch.object(api, "sr_assists", side_effect=lambda d, g, t, who: ["Веряев"] if t == 191 else []):
-                api.live_tick(KO + 225)
-        self.assertEqual(self.methods()[4:], ["editMessageMedia"] * 2 + ["editMessageCaption"] * 2)
-        for method, msg in self.calls[4:]:
-            self.assertEqual(msg["reply_markup"], recipients[(msg["chat_id"], msg["message_id"])])
-            if method == "editMessageMedia":
-                self.assertEqual(msg["media"]["media"], "opponent-video")
-                self.assertIn("Подшивалов", msg["media"]["caption"])
-            else:
-                self.assertIn("Подшивалов (Веряев)", msg["caption"])
-
-    def test_opponent_away_ready_replay_and_revocation(self):
-        # Хозяева забили «Салавату». На табло 1:0, в команде владельца 0:1.
-        conceded = ("sal", DAY, 0, 1)
-        self.files[GOAL] = dict(file_id=CLIP)
-        self.files[conceded] = dict(file_id="opponent-video")
-        se = dict(period=1, goals=[], state={"code": "live"})
-        with patch.object(api, "calendar", return_value={DAY: dict(HOME, home=False)}), \
-                patch.object(api, "read_sources", return_value={"СЭ": se}):
-            api.live_tick(KO + 10)
-            self.calls.clear()
-            se["goals"].append((90, "Подшивалов", 1, 0))
-            api.live_tick(KO + 100)
-            self.assertEqual(self.methods(), ["sendVideo"] * 2)
-            self.assertEqual([p["chat_id"] for _, p in self.calls], [101, -1])
-            for _, p in self.calls:
-                self.assertTrue(p["disable_notification"])
-                self.assertEqual(p["video"], "opponent-video")
-                self.assertIn("Северсталь 1:0 Салават Юлаев", p["caption"])
-                self.assertIn("Подшивалов", p["caption"])
-            self.assertEqual(api.replay_target(101, 1), conceded)
-            self.assertIn("web_app", self.buttons()[0])
-            self.assertIn("url", self.buttons()[1])
-            se["goals"].clear()
-            api.live_tick(KO + 130)
-            api.live_tick(KO + 180)
-            self.assertNotIn(conceded, self.files)
-            self.assertIn(GOAL, self.files)
-            self.assertIsNone(api.replay_target(101, 1))
-            se["goals"].append((201, "Грегуар", 1, 0))
-            api.live_tick(KO + 220)
-            self.assertEqual(self.methods()[-2:], ["sendMessage"] * 2)
-            self.assertIn("Грегуар", self.calls[-1][1]["text"])
-            self.assertEqual(self.methods().count("sendVideo"), 2)
-
     def test_scoreboard_details_and_sports(self):
         self.files[GOAL] = dict(file_id=CLIP)
         self.notify()
@@ -304,26 +232,6 @@ class GoalNotification(unittest.TestCase):
         self.assertEqual(self.methods(), ["sendMessage", "editMessageMedia", "editMessageCaption"])
         self.assertIn("Алексеев", self.calls[-1][1]["caption"])
         self.assertIn("#chat-toros-" + DAY, self.buttons()[-1]["web_app"]["url"])
-
-    def test_visitor_goal_in_farm_match_does_not_override_salavat_priority(self):
-        score = (DAY, 0, 1)
-        state = dict(goals=[], fin=False, wait={})
-        se = dict(h=0, a=1, period=1)
-        on = dict(goals=[dict(t=89, h=0, a=1, team="Соперник", who="Иванов", ast=[])])
-        api.farm_events("toros", DAY, HOME, se, on, state, KO + 100, False, KO)
-        self.assertEqual(self.methods(), ["sendMessage"])
-        self.assertTrue(self.calls[0][1]["disable_notification"])
-        self.assertEqual(api.replay_target(101, 1), ("toros", *score))
-        self.files[("sal", *score)] = dict(file_id=CLIP)
-        self.files[("toros", *score)] = dict(file_id="toros-opponent")
-        with patch.object(api, "sal_priority", return_value=True):
-            self.assertEqual(api.replay_attached("toros", *score), 0)
-        self.assertEqual(self.methods(), ["sendMessage"])
-        with patch.object(api, "sal_priority", return_value=False):
-            self.assertEqual(api.replay_attached("toros", *score), 1)
-        self.assertEqual(self.methods(), ["sendMessage", "editMessageMedia"])
-        self.assertEqual(self.calls[-1][1]["media"]["media"], "toros-opponent")
-        self.assertEqual(self.buttons()[0], self.buttons()[1])
 
     def test_tolpar_away_video_before_author_and_corrected_score(self):
         self.subs["102"]["m_tolpar"] = "off"
