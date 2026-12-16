@@ -127,6 +127,19 @@ async function inspect(browser, profile, auth) {
     await p.goto('https://zvenya.test/#match-tactics');
     await p.locator('#v-tactics .tb-scene').waitFor();
     await scan(p, profile, 'Pro · Тактика');
+    await p.goto('https://zvenya.test/#match-dynamics');
+    const dyn=p.locator('#v-dynamics');
+    await dyn.locator('.phone[open] .page').waitFor();
+    if(await dyn.locator('[data-a="heat"]').count()){
+      await dyn.locator('[data-a="heat"]').tap();
+      await scan(p,profile,'Pro · Тепловая карта');
+      if(await dyn.locator('.hm-ice').count()){
+        await dyn.locator('.hm-ice').focus();
+        await p.keyboard.press('ArrowRight');
+        await dyn.locator('.hm-detail').waitFor();
+        await scan(p,profile,'Pro · Выбранный бросок');
+      }
+    }
   });
   await testPage(browser, profile, 'owner', auth, async p => {
     await p.goto(auth.url);
@@ -191,7 +204,14 @@ function saveReport() {
       }
       assert(auth && /^http:\/\/127\.0\.0\.1:\d+$/.test(auth.server) && new URL(auth.url).origin==='https://owner.test');
       for (const profile of profiles) await inspect(browser, profile, auth);
-      assert.equal(report.screens.length, profiles.length * 10);
+      // При старте сезона раздел может ожидать протоколы или координаты.
+      const first=report.screens.filter(s=>s.width===profiles[0].width&&s.theme===profiles[0].theme);
+      const heat=first.filter(s=>['Pro · Тепловая карта','Pro · Выбранный бросок'].includes(s.name));
+      assert.equal(first.length,10+heat.length);
+      for(const profile of profiles){
+        const cases=report.screens.filter(s=>s.width===profile.width&&s.theme===profile.theme);
+        assert.deepEqual(cases.map(s=>s.name),first.map(s=>s.name));
+      }
     } finally { svc.stdin.end('\n'); assert.equal((await end)[0],0); }
   } finally { await browser.close(); }
   saveReport();

@@ -202,12 +202,14 @@ expect("кнопка «Обсудить в чате матча · N»", (mk["rep
 expect("в группах — ссылка на приложение", mk["gextra"]["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/zvenya_bot?startapp=chat-" + D)
 
 del sent[:]
+api.load("groups")["-100"] = {"on": True}
 api.sr_assists = lambda d, g, t, who: ["Сучков", "Алалыкин"]
 pst = {"pend": [{"t": 872, "who": "Вадим Шипачев", "head": "🚨 ГОЛ «САЛАВАТА»!", "us": 1, "them": 0, "msgs": [[2, 10], [-100, 11]], "t0": KO + 880}]}
 api.assists_tick(D, api.calendar()[D], pst, KO + 900)
 expect("передачи дописаны, кнопка чата осталась (личные — приложение, группа — ссылка)",
        [(m, kw["chat_id"], "(Сучков, Алалыкин)" in kw["text"], list(kw["reply_markup"]["inline_keyboard"][0][0])[1]) for m, kw in sent],
        [("editMessageText", 2, True, "web_app"), ("editMessageText", -100, True, "url")])
+api.load("groups").pop("-100")
 
 # после матча: «Сообщение матча», разбор
 api.LIVE["fin"] = True

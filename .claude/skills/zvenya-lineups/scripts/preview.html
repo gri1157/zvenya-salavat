@@ -1,0 +1,82 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data: blob:;font-src data:;frame-src blob:;connect-src 'none';base-uri 'none'">
+<title>Звенья Салавата · Проверка уведомлений</title>
+<style>
+*{box-sizing:border-box}html{background:#e8eff3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#132637}
+body{margin:0;min-height:100vh;display:grid;place-items:center}
+main{display:flex;flex-direction:column;position:relative;overflow:hidden;background:white;width:min(100vw,444px);height:min(930px,96vh);height:min(930px,96dvh);border-radius:24px;box-shadow:0 16px 70px #173d5026}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px 10px}
+strong{font-size:16px}small{display:block;font-size:13px;line-height:1.4;color:#596c7b}
+.logo{display:grid;place-items:center;background:#007953;color:white;border-radius:50%;width:40px;height:40px;font-weight:800;font-size:17px;letter-spacing:-1.5px}
+.test{margin-left:auto;border-radius:9px;color:#00694d;background:#dcf4ec;font-size:12px;padding:6px 10px;font-weight:700}
+nav{display:flex;padding:3px;background:#eaf0f5;border-radius:11px;margin:0 12px 10px}
+button{cursor:pointer;font:inherit;text-align:center;line-height:1.25;border:none;background:none;color:#1c618b;min-height:42px;font-weight:600;font-size:14px;flex:1;border-radius:9px}
+button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #243a5021;color:#173b58}
+button:focus-visible{outline:3px solid #005dff;outline-offset:-3px}
+#feed{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px;background-color:#cfe4da;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='155' height='144' fill='none' stroke='%23689488' stroke-width='1.3' opacity='.21'%3E%3Cg transform='translate(20 17) rotate(-21 19 10)'%3E%3Crect width='38' height='20' rx='7'/%3E%3Ccircle cx='19' cy='10' r='4'/%3E%3Cpath d='M19 0v20M11 0v20M27 0v20'/%3E%3C/g%3E%3Cpath d='M84 82l13 3 12-30M29 76l2 5 5 1-4 4 1 6-5-3-6 3 1-6-4-4 6-1zM132 114l7 7 7-7m-14 7 7 7 7-7'/%3E%3Ccircle cx='64' cy='116' r='7'/%3E%3Ccircle cx='126' cy='17' r='3'/%3E%3C/svg%3E"),linear-gradient(145deg,#c6e0f0,#d9ecc7)}
+.day{display:table;margin:0 auto 11px;font-size:12px;text-align:center;font-weight:600;color:white;padding:5px 12px;background:#4b6f71e8;border-radius:99px}
+.message{max-width:96%;margin-bottom:10px}
+article{background:#fff;border-radius:16px 16px 16px 4px;padding:12px 13px;box-shadow:0 1px 2px #18484620;line-height:1.39;font-size:15px;overflow-wrap:anywhere}
+p{white-space:pre-wrap;margin:0 0 10px}
+p:last-child{margin-bottom:0}b{font-weight:650}p:last-child{color:#36645e;font-size:13px}
+time{float:right;font-size:11px;color:#667f88;margin:3px 0 0 8px}
+.open{width:100%;display:block;margin-top:4px;min-height:44px;color:#fff;background:#007959;border-radius:7px 7px 13px 13px}
+.open:hover{background:#006c4e}
+footer{min-height:53px;display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1.35;text-align:center;padding:11px 16px;color:#3d5363}
+[hidden]{display:none!important}#viewer{position:absolute;inset:0;display:flex;flex-direction:column;z-index:3;background:white}
+#back{flex:none;text-align:left;padding:0 16px;color:#116cb3;min-height:48px;border-bottom:1px solid #d7e2e5}
+iframe{height:100%;width:100%;border:0;flex:1}
+@media(max-width:490px),(max-height:620px){main{width:100%;height:100vh;height:100dvh;border-radius:0}article{font-size:14px}nav{margin-bottom:7px}header{padding:8px 12px}footer{min-height:48px;padding:8px 16px}}
+</style></head>
+<body><main>
+<header><div class="logo" aria-hidden="true">СЮ</div><div><strong>Звенья Салавата</strong><small>бот · локальная проверка</small></div><span class="test">Тест</span></header>
+<nav aria-label="Этап проверки"><button id="first" aria-pressed="true">Первая заявка</button><button id="update" aria-pressed="false">После перестановки</button></nav>
+<section id="feed" aria-live="polite" aria-label="Сообщения Telegram"></section>
+<footer id="hint"></footer>
+<section hidden id="viewer"><button id="back">‹ &nbsp; К сообщениям</button><iframe title="Заявка в приложении" sandbox="allow-scripts"></iframe></section>
+</main><script>
+const sample=__PROOF__, appData='__APP__', $=id=>document.getElementById(id);
+const feed=$('feed'), hint=$('hint'),frame=document.querySelector('iframe');
+let step=0,src='';
+function bubble(text,time){
+ const card=document.createElement('div'),body=document.createElement('article');
+ card.className='message';
+ for(const block of text.split('\n\n')){
+   const p=document.createElement('p'), [top,...rest]=block.split('\n');
+   if(block.startsWith('Источни')||block.startsWith('•'))p.textContent=block;
+   else{const b=document.createElement('b');b.textContent=top;p.append(b);if(rest.length)p.append('\n'+rest.join('\n').replace(' по Уфе',' по Уфе'))}
+   body.append(p)
+ }
+ const ts=document.createElement('time');ts.textContent=time;body.lastChild.prepend(ts);
+ const go=document.createElement('button');go.type='button';go.className='open';go.textContent='Открыть состав';go.onclick=()=>openApp(go);
+ card.append(body,go);feed.append(card)
+}
+function draw(n){
+ step=n;feed.innerHTML='<div class="day">Архив · 6 декабря 2026</div>';
+ $('first').setAttribute('aria-pressed',!n);$('update').setAttribute('aria-pressed',!!n);
+ bubble(sample.messages[n],n?'изменено':'15:30');
+ if(n)bubble(sample.messages[2],'15:47');
+ hint.textContent=n?'Тестовая перестановка Сучкова и Маджо. Бот обновил состав выше и прислал уточнение.':'Настоящий состав на матч с «Северсталью». Отправка в Telegram отключена.';
+ feed.scrollTop=n?feed.scrollHeight:0
+}
+function openApp(origin){
+ const data=JSON.stringify(sample.entries[step]).replaceAll('<','\\u003c');
+ const head=`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+ <script>
+ const zvPreviewStorage=new Map([['zv-ui','lite'],['zv-lang','ru'],['zv-onb','1'],['zv-theme','light']]);
+ Object.defineProperty(window,'localStorage',{value:{getItem:k=>zvPreviewStorage.get(k)??null,setItem:(k,v)=>zvPreviewStorage.set(k,v),removeItem:k=>zvPreviewStorage.delete(k)}});
+ window.fetch=async u=>new Response(JSON.stringify(String(u).includes('/api/public/lineup')?${data}:{}),{headers:{'Content-Type':'application/json'}});
+ <\/script></head><body>`;
+ const tail=`<script>
+ window.addEventListener('load',async()=>{await lineupTick();requestAnimationFrame(()=>document.getElementById("lineupInfo").scrollIntoView({block:"start"}))});
+ <\/script></body></html>`;
+ src=URL.createObjectURL(new Blob([head,Uint8Array.from(atob(appData),c=>c.charCodeAt(0)),tail],{type:'text/html;charset=utf-8'}));
+ frame.src=src+'#'+sample.href;
+ $('viewer').hidden=false;$('back').focus();
+ $('back').onclick=()=>{frame.src='about:blank';URL.revokeObjectURL(src);$('viewer').hidden=true;origin.focus({preventScroll:true})}
+}
+$('first').onclick=()=>draw(0);$('update').onclick=()=>draw(1);
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('viewer').hidden)$('back').click()});
+draw(0)
+</script></body></html>

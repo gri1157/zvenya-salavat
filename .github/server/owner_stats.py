@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 
 _LEAGUES = {"sal": "КХЛ", "toros": "ВХЛ", "tolpar": "МХЛ", "nat": "Сборные"}
 _SOURCES = ("ВХЛ", "МХЛ", "ФХР", "КХЛ", "Спорт-Экспресс", "AllHockey", "LiveSport", "Sports.ru")
-_TITLES = {"move": "Вызовы игроков", "farmday": "Сводка фарм-клубов", "news": "Объявление"}
+_TITLES = {"move": "Вызовы игроков", "farmday": "Сводка фарм-клубов", "news": "Объявление",
+           "results": "Очки за матч", "remind": "Напоминание о прогнозе", "forecast": "Предварительные очки"}
 _WARNINGS = ("матч по расписанию без трансляции", "нет свежего табло",
              "расходятся источники", "25 минут без изменений, проверьте эфир")
 
@@ -128,6 +129,7 @@ def _backup(api, monitor, today):
 def _issues(api, monitor):
     allowed = {name + " — " + note for name in api.CLUBS.values() for note in _WARNINGS}
     allowed.add("Есть сообщения без подтверждения Telegram · /delivery")
+    allowed.add("Салават — за 30 минут до матча нет подтверждённой заявки")
     result = []
     for message in monitor.get("issues") or []:
         if isinstance(message, str) and message in allowed:
