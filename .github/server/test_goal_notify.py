@@ -1,0 +1,263 @@
+"""Видео голов в Telegram. Без сетевых вызовов и настоящих подписчиков."""
+import json
+import os
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+_data = tempfile.TemporaryDirectory()
+os.environ.update(ZV_DATA=_data.name, BOT_TOKEN="test", ZV_OWNER_ID="101")
+import api
+
+
+DAY = "2026-12-06"
+KO = api.ko_at(DAY, "16:30")
+HOME = dict(o="Северсталь", home=True, kickoff=KO)
+GOAL = ("sal", DAY, 1, 0)
+CLIP = "private-telegram-file-id"
+
+
+class GoalNotification(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.files, self.calls = {}, []
+        self.subs = {"101": {"on": True}, "102": {"on": True, "events_sal": ["start"], "m_toros": "fin"},
+                     "103": {"on": False}, "104": {"on": True, "goals": False}}
+
+        def send(method, **params):
+            self.calls.append((method, params))
+            return {"ok": True, "result": {"message_id": len(self.calls)}}
+
+        self.send = send
+        for p in (
+            patch.dict(os.environ, ZV_OWNER_ID="101"),
+            patch.object(api, "DATA", tmp.name),
+            patch.object(api, "LIVE", {}),
+            patch.object(api, "_cache", {"subs": self.subs, "groups": {"-1": {"on": True}, "-2": {"on": False}}}),
+            patch.object(api, "tg", side_effect=send),
+            patch.object(api, "bot_name", return_value="test_bot"),
+            patch.object(api, "our_surnames", return_value={"Сучков"}),
+            patch.object(api, "sr_match_id", return_value=None),
+            patch.object(api, "sr_assists", return_value=[]),
+            patch.object(api, "sm_goals", return_value=[]),
+            patch.object(api.time, "sleep"),
+            patch.object(api.urllib.request, "urlopen", side_effect=AssertionError("network")),
+            patch.object(api.goal_media, "lookup", side_effect=lambda _, *k: self.files.get(k, {})),
+            patch.object(api.goal_media, "cancel", side_effect=lambda _, *k: self.files.pop(k, None)),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def notify(self, silent=False):
+        return api.push("Гол 1:0", kind="goal", goal=GOAL[1:], silent=silent, **api.chat_mk(DAY))
+
+    def methods(self):
+        return [name for name, _ in self.calls]
+
+    def buttons(self):
+        return [x["reply_markup"]["inline_keyboard"][0][0] for _, x in self.calls]
+
+    def test_ready_video_groups_prefs_and_assists(self):
+        self.files[GOAL] = dict(file_id=CLIP)
+        ids = self.notify(silent=True)
+        self.assertEqual(ids, [[101, 1], [-1, 2]])
+        self.assertEqual(self.methods(), ["sendVideo"] * 2)
+        for _, x in self.calls:
+            self.assertEqual(x["video"], CLIP)
+            self.assertEqual(x["caption"], "Гол 1:0")
+            self.assertTrue(x["supports_streaming"] and x["disable_notification"])
+        buttons = self.buttons()
+        self.assertIn("web_app", buttons[0])
+        self.assertIn("url", buttons[1])
+        self.assertNotIn(CLIP, json.dumps([api.BOTLOG, api.load("delivery"), api.load("goal_notices")]))
+        self.calls.clear()
+        p = dict(t=89, t0=100, head="Гол", who="Сучков", us=1, them=0, msgs=ids)
+        with patch.object(api, "sr_assists", return_value=["Жаровский"]):
+            api.assists_tick(DAY, HOME, {"pend": [p]}, 130)
+        self.assertEqual(self.methods(), ["editMessageCaption"] * 2)
+        self.assertTrue(all("Жаровский" in x["caption"] for _, x in self.calls))
+        self.assertEqual(self.buttons(), buttons)
+        self.assertEqual(api.replay_attached(*GOAL), 0)
+
+    def test_late_video_after_restart(self):
+        ids = self.notify()
+        api._edit_goal(*GOAL, ids, "Сучков (Жаровский)")
+        buttons = self.buttons()[:2]
+        self.assertEqual(self.methods(), ["sendMessage"] * 2 + ["editMessageText"] * 2)
+        api._cache.pop("goal_notices")
+        self.assertEqual(api.replay_target(101, 1), GOAL)
+        self.assertIsNone(api.replay_target(102, 1))
+        self.assertIsNone(api.replay_target(101, 2))
+        self.assertTrue(api.replay_known(*GOAL))
+        self.assertFalse(api.replay_known("nat", *GOAL[1:]))
+        self.files[GOAL] = dict(file_id=CLIP)
+        self.subs["103"]["on"] = True
+        self.calls.clear()
+        self.assertEqual(api.replay_attached(*GOAL), 2)
+        self.assertEqual(self.methods(), ["editMessageMedia"] * 2)
+        self.assertCountEqual([[x["chat_id"], x["message_id"]] for _, x in self.calls], ids)
+        for _, x in self.calls:
+            self.assertEqual(x["media"], dict(type="video", media=CLIP, caption="Сучков (Жаровский)", supports_streaming=True))
+        self.assertEqual([x["reply_markup"]["inline_keyboard"][0][0] for _, x in
+                          sorted(self.calls, key=lambda c: c[1]["chat_id"] < 0)], buttons)
+        api._cache.pop("goal_notices")
+        self.assertEqual(api.replay_attached(*GOAL), 0)
+        self.subs["101"]["events_sal"] = []
+        self.files[GOAL] = dict(file_id="replacement")
+        self.assertEqual(api.replay_attached(*GOAL), 1)
+        self.assertEqual(self.calls[-1][1]["chat_id"], -1)
+
+    def test_late_video_partial_delivery(self):
+        self.subs.update({str(uid): {"on": True} for uid in range(201, 251)})
+        ids = self.notify()
+        self.files[GOAL] = dict(file_id=CLIP)
+        failed = {203, 220, 246}
+        self.calls.clear()
+
+        def sometimes_unavailable(method, **p):
+            if p["chat_id"] in failed:
+                return {"ok": False, "error_code": 429}
+            return self.send(method, **p)
+
+        with patch.object(api, "tg", side_effect=sometimes_unavailable):
+            self.assertEqual(api.replay_attached(*GOAL), len(ids) - len(failed))
+        api._cache.pop("goal_notices")
+        self.assertEqual(api.replay_attached(*GOAL), len(failed))
+        self.assertEqual(api.replay_attached(*GOAL), 0)
+        self.assertCountEqual([[x["chat_id"], x["message_id"]] for _, x in self.calls], ids)
+        self.assertEqual(set(self.methods()), {"editMessageMedia"})
+
+    def test_owner_responds_before_last_receipt(self):
+        attached = []
+        job = threading.Thread(target=lambda: attached.append(api.replay_attached(*GOAL)), daemon=True)
+
+        def send(method, **params):
+            if method == "sendMessage" and params["chat_id"] == -1:
+                self.assertEqual(api.replay_target(101, 1), GOAL)
+                self.assertTrue(api.replay_known(*GOAL))
+                self.files[GOAL] = dict(file_id=CLIP)
+                job.start()
+            return self.send(method, **params)
+
+        api.tg.side_effect = send
+        self.notify()
+        job.join(2)
+        self.assertEqual(attached, [2])
+        self.assertEqual(self.methods(), ["sendMessage"] * 2 + ["editMessageMedia"] * 2)
+        self.assertFalse(api._GOAL_SENDING)
+
+    def test_explicit_rejection_falls_back_to_text(self):
+        self.files[GOAL] = dict(file_id=CLIP)
+
+        def send(method, **params):
+            if method == "sendVideo" and params["chat_id"] == -1:
+                return {"ok": False, "error_code": 400}
+            return self.send(method, **params)
+
+        api.tg.side_effect = send
+        msgs = self.notify()
+        self.assertEqual(self.methods(), ["sendVideo", "sendMessage"])
+        api._edit_goal(*GOAL, msgs, "Уточнение")
+        self.assertEqual(self.methods()[-2:], ["editMessageCaption", "editMessageText"])
+        self.assertEqual(api.replay_attached(*GOAL), 1)
+
+    def test_timeout_does_not_duplicate_or_leak(self):
+        self.files[GOAL] = dict(file_id=CLIP)
+        api.tg.side_effect = lambda *a, **kw: {"ok": False, "description": "timeout " + CLIP}
+        self.assertFalse(self.notify())
+        self.assertEqual([x[0][0] for x in api.tg.call_args_list], ["sendVideo"] * 2)
+        self.assertFalse(api.replay_known(*GOAL))
+        self.assertNotIn(CLIP, json.dumps([api.BOTLOG, api.load("delivery")]))
+
+    def test_salavat_away_cancellation_and_new_goal(self):
+        self.files[GOAL] = dict(file_id=CLIP)
+        se = dict(period=1, goals=[(89, "Сучков", 0, 1)], state={"code": "live"})
+        with patch.object(api, "calendar", return_value={DAY: dict(HOME, home=False)}), \
+                patch.object(api, "read_sources", return_value={"СЭ": se}):
+            api.live_tick(KO + 100)
+            self.assertEqual(self.methods().count("sendVideo"), 2)
+            api.live_tick(KO + 115)
+            self.assertEqual(self.methods().count("sendVideo"), 2)
+            self.calls.clear()
+            se["goals"] = []
+            api.live_tick(KO + 130)
+            self.assertTrue(api.replay_known(*GOAL))
+            api.live_tick(KO + 180)
+            self.assertNotIn(GOAL, self.files)
+            self.assertFalse(api.replay_known(*GOAL))
+            self.assertFalse(api.load("sent")[DAY + "live"]["pend"])
+            self.assertTrue(any("отменён" in x["text"] for _, x in self.calls))
+            self.calls.clear()
+            se["goals"] = [(190, "Сучков", 0, 1)]
+            api.live_tick(KO + 240)
+            self.assertEqual(self.methods(), ["sendMessage"] * 2)
+
+    def test_scoreboard_details_and_sports(self):
+        self.files[GOAL] = dict(file_id=CLIP)
+        self.notify()
+        api.load("sent")[DAY + "live"] = dict(reserve_total=1)
+        with patch.object(api, "sr_match_id", return_value="1"), patch.object(api, "fetch", return_value=""), \
+                patch.object(api, "parse_goals", return_value=[(89, "Сучков", ["Жаровский"])]):
+            api.sr_goals_tick(DAY, HOME, KO + 110)
+            api.sr_goals_tick(DAY, HOME, KO + 130)
+        self.assertEqual(self.methods(), ["sendVideo"] * 2 + ["editMessageCaption"] * 2)
+        self.assertIn("Жаровский", self.calls[-1][1]["caption"])
+
+    def test_farm_priority_and_national(self):
+        self.files[("nat", DAY, 1, 0)] = dict(file_id=CLIP)
+        self.subs["102"]["m_nat"] = "off"
+        st = dict(goals=[], fin=False)
+        goal = dict(t=89, p=1, who="Сучков", home=True, h=1, a=0, ast=[])
+        se = dict(h=1, a=0, goals=[goal], pens=[])
+        api.nat_events("nat", HOME, se, st, KO + 110, False)
+        goal["ast"] = ["Жаровский"]
+        api.nat_events("nat", HOME, se, st, KO + 130, False)
+        self.assertEqual(self.methods(), ["sendVideo"] * 2 + ["editMessageCaption"] * 2)
+        self.assertTrue(api.replay_known("nat", DAY, 1, 0))
+        self.calls.clear()
+        st = dict(goals=[], fin=False, wait={})
+        on = dict(goals=[dict(goal, team="Торос")])
+        api.farm_events("toros", DAY, HOME, se, on, st, KO + 130, False, KO)
+        self.assertEqual(self.methods(), ["sendMessage"])
+        self.assertEqual(self.calls[0][1]["chat_id"], 101)
+        self.files[("toros", DAY, 1, 0)] = dict(file_id=CLIP)
+        with patch.object(api, "sal_priority", return_value=True):
+            self.assertEqual(api.replay_attached("toros", DAY, 1, 0), 0)
+        with patch.object(api, "sal_priority", return_value=False):
+            self.assertEqual(api.replay_attached("toros", DAY, 1, 0), 1)
+        on["goals"][0]["ast"] = ["Алексеев", "Жаровский"]
+        api.farm_events("toros", DAY, HOME, se, on, st, KO + 150, False, KO)
+        self.assertEqual(self.methods(), ["sendMessage", "editMessageMedia", "editMessageCaption"])
+        self.assertIn("Алексеев", self.calls[-1][1]["caption"])
+        self.assertIn("#chat-toros-" + DAY, self.buttons()[-1]["web_app"]["url"])
+
+    def test_tolpar_away_video_before_author_and_corrected_score(self):
+        self.subs["102"]["m_tolpar"] = "off"
+        target = ("tolpar", DAY, 1, 0)
+        self.files[target] = dict(file_id=CLIP)
+        self.files[GOAL] = dict(file_id="other-team")
+        st = dict(goals=[], fin=False, wait={})
+        se = dict(h=0, a=1, period=1)
+        on = dict(goals=[dict(t=89, h=0, a=1, team="Толпар", who="", ast=[])])
+        rec = dict(HOME, home=False)
+        with patch.object(api, "chan_goals", return_value={}):
+            api.farm_events("tolpar", DAY, rec, se, on, st, KO + 110, False, KO)
+            on["goals"][0]["who"] = "Иванов"
+            api.farm_events("tolpar", DAY, rec, se, on, st, KO + 125, False, KO)
+        self.assertEqual(self.methods(), ["sendVideo", "editMessageCaption"])
+        self.assertIn("Иванов", self.calls[-1][1]["caption"])
+        self.assertEqual(api.replay_target(101, 1), target)
+        api._score_correction("tolpar", DAY, st, False, 0, 0)
+        self.assertNotIn(target, self.files)
+        self.assertIn(GOAL, self.files)
+        self.assertIsNone(api.replay_target(101, 1))
+        self.assertFalse(st["goals"] or st["gm"])
+        self.files[target] = dict(file_id="silent-farm-video")
+        api._score_correction("tolpar", DAY, {"goals": [], "last_score": [1, 0]}, False, 0, 0)
+        self.assertNotIn(target, self.files)
+
+
+if __name__ == "__main__":
+    unittest.main()
