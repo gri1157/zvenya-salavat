@@ -313,27 +313,6 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .lf-ev:last-child{border-bottom:0}
 .lf-t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;padding-top:1px}
 .lf-ic{text-align:center;line-height:1.3}
-/* GOAL_REPLAY_BEGIN */
-.zv-clip,#zvPlayer button{box-sizing:border-box;font:650 14px/1.25 var(--body);display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:44px;padding:9px 14px;cursor:pointer;border:1px solid var(--line);border-radius:14px;background:var(--sunk);color:var(--ink);touch-action:manipulation}
-.zv-clip{max-width:100%;margin-top:8px;background:color-mix(in srgb,var(--solid),var(--accent) 11%);color:color-mix(in srgb,var(--accent),var(--ink) 42%);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
-.zv-clip svg{flex:none;width:19px;height:19px;fill:currentColor}
-.zv-clip:active,#zvPlayer button:active{transform:scale(.98)}
-.zv-clip:focus-visible,#zvPlayer button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-.zv-clip[aria-busy=true]{opacity:.7;cursor:progress}
-.zv-replays{display:flex;gap:6px;flex-wrap:wrap}
-#zvPlayer{box-sizing:border-box;color:var(--ink);border:1px solid var(--glass-b);padding:12px;margin:auto;max-width:94vw;width:460px;background:var(--solid);border-radius:24px;max-height:94vh;max-height:94dvh;overflow:auto;overscroll-behavior:contain}
-#zvPlayer::backdrop{background:rgba(1,17,14,.75);backdrop-filter:blur(5px)}
-html:has(#zvPlayer[open]){overflow:hidden}
-#zvPlayer video{background:#050b09;border-radius:15px;width:100%;display:block;max-height:58vh;max-height:58dvh;object-fit:contain}
-#zvPlayer .zv-ph{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:0 0 10px 4px}
-#zvPlayer h2{margin:0;overflow-wrap:anywhere;font:750 18px/1.3 var(--body)}
-#zvPlayer p{margin:4px 0 0;color:var(--muted);font:500 13px/1.35 var(--body)}
-#zvPlayer .zv-close{padding:0;font:400 25px/1 var(--body);flex:none;border-radius:50%}
-#zvPlayer .zv-rates{display:flex;gap:5px;flex-wrap:wrap;margin-top:10px}
-#zvPlayer .zv-rates button{padding:8px;flex:1}
-#zvPlayer .zv-rates button[aria-pressed=true]{background:var(--ink);color:var(--solid)}
-#zvPlayer .zv-error{padding:16px 8px;text-align:center}#zvPlayer .zv-error button{display:flex;margin:10px auto 0}
-/* GOAL_REPLAY_END */
 .lf-body b{display:block;font-weight:700}
 .lf-body span{display:block;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .lf-ev.ours .lf-body b{color:var(--accent)}
@@ -1662,7 +1641,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.185";
+const APP_VERSION="1.115.186";
 const UPDATED={n:8,date:"7 декабря 2026",table:"16 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -4152,138 +4131,20 @@ function lvPers(l,key="sal"){const p=l.per,en=LANG==="en",name=key==="sal"?(en?"
   return `<div class="lf-per"><h3>${key==="sal"?(en?"By period":"По периодам"):(en?"Team stats":"Показатели команд")}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">${en?"Score":"Счёт"}</th>${PERC.map(([,r,e])=>`<th scope="col">${en?e:r}</th>`).join("")}</tr></thead><tbody>${rows}${tot}</tbody></table>
    <p class="lf-pnote">${esc(name)} / ${en?"opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks.":"соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки."}</p></div>`}
 /* лента трансляции: голы с передачами, удаления, начало периодов — новые сверху */
-/* GOAL_REPLAY_BEGIN */
-// Плеер живёт вне ленты. Опрос табло не прерывает просмотр и не сбрасывает позицию.
-function replayURL(id){return '/api/public/goal/'+id+'.mp4'}
-function replayAllowed(){return UI==="pro"&&PROACC==="yes"&&!GUESTVIEW&&tacticsVerified&&appFeatures.board}
-function replayButton(l,g,k="sal",mode="lite"){
-  const r=g.replay,en=LANG==="en",pro=mode==="pro"||mode==="archive";
-  if(!r||!/^[a-f0-9]{32}$/.test(r.id)||pro&&!replayAllowed())return "";
-  const score=k==="sal"&&l.home===false?g.them+":"+g.us:g.us+":"+g.them;
-  const who=lvName(g.who||""),title=score+" · "+(who||(en?"Goal":"Гол"));
-  const team=TMN[k][en?1:0],opp=lvName(l.o||"");
-  const pair=(!opp?team:k==="sal"&&l.home===false?opp+" — "+team:team+" — "+opp);
-  const when=g.t>0&&g.t<3900?lvClock(g.t):"";
-  const subtitle=[pair,when,(g.a||[]).map(lvName).join(", ")].filter(Boolean).join(" · ");
-  const label=mode==="archive"?[l.d.split("-").reverse().slice(0,2).join("."),opp,title].filter(Boolean).join(" · "):
-    pro?(en?"Breakdown ":"Видеоразбор ")+score:(en?"Watch goal":"Видео гола")+(mode==="score"?" · "+score:"");
-  return '<button type="button" data-notr class="zv-clip" data-clip="'+r.id+'" data-clip-mode="'+mode+'" data-clip-title="'+esc(title)+'" data-clip-info="'+esc(subtitle)+'" aria-haspopup="dialog" aria-label="'+esc(label+" · "+(pro?who:title)+" · "+subtitle)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22M9 6.8l8.2 5.2L9 17.2Z" fill-rule="evenodd"/></svg>'+esc(label)+'</button>'
-}
-function replayGoals(l,onlyPending=false){
-  const pending=l.score_replays||(l.score_replay?[{us:l.us,them:l.them,replay:l.score_replay}]:[]);
-  const known=new Set((l.goals||[]).map(g=>g.us+":"+g.them));
-  const rows=pending.filter(g=>!known.has(g.us+":"+g.them));
-  if(!onlyPending)rows.push(...(l.goals||[]).filter(g=>g.replay));
-  return rows.sort((a,b)=>b.us+b.them-a.us-a.them)
-}
-function scoreReplay(l,k,all=false,mode="score"){
-  const buttons=replayGoals(l,!all).map(g=>replayButton(l,g,k,mode)).join("");
-  return buttons?'<div class="zv-replays">'+buttons+'</div>':""
-}
-function replayBack(active){
-  try{
-    if(!TG?.BackButton)return;
-    if(active||!["","#game","#board"].includes(location.hash))TG.BackButton.show();else TG.BackButton.hide()
-  }catch(_){}
-}
-function closeReplay(){
-  const current=document.getElementById("zvPlayer");
-  if(!current)return false;
-  const v=current.querySelector("video");
-  v.onerror=null;v.pause();v.removeAttribute("src");v.load();
-  current.close?.();current.remove();replayBack(false);
-  return true
-}
-function showReplay({url,title,subtitle}){
-  closeReplay();
-  const en=LANG==="en",dialog=document.createElement("dialog");
-  dialog.id="zvPlayer";dialog.setAttribute("aria-labelledby","zvClipTitle");dialog.setAttribute("data-notr","");
-  dialog.innerHTML='<div class="zv-ph"><div><h2 id="zvClipTitle">'+esc(title)+'</h2><p>'+esc(subtitle)+'</p></div><button type="button" class="zv-close" aria-label="'+(en?"Close":"Закрыть")+'">×</button></div>'+
-    '<video controls playsinline webkit-playsinline aria-label="'+esc(title)+'" preload="metadata"></video>'+
-    '<div hidden class="zv-error" role="status">'+(en?"Could not load this replay.":"Не удалось загрузить повтор.")+'<button type="button">'+(en?"Retry":"Попробовать снова")+'</button></div>'+
-    '<div class="zv-rates" role="group" aria-label="'+(en?"Playback speed":"Скорость воспроизведения")+'">'+[.25,.5,1,1.5].map(n=>'<button type="button" data-rate="'+n+'" aria-pressed="'+(n===1)+'">'+(en?String(n):String(n).replace(".",","))+'×</button>').join("")+'</div>';
-  const v=dialog.querySelector("video"),err=dialog.querySelector(".zv-error"),rates=dialog.querySelector(".zv-rates");
-  const play=()=>{err.hidden=true;v.hidden=false;rates.hidden=false;v.src=url;v.play().catch(()=>{})};
-  v.onerror=()=>{v.hidden=true;err.hidden=false;rates.hidden=true};
-  v.onratechange=()=>rates.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.rate===v.playbackRate));
-  rates.onclick=e=>{if(e.target.dataset.rate)v.playbackRate=+e.target.dataset.rate};
-  err.querySelector("button").onclick=play;
-  dialog.querySelector(".zv-close").onclick=closeReplay;
-  dialog.oncancel=e=>{e.preventDefault();closeReplay()};
-  dialog.onclick=e=>{if(e.target===dialog){
-    const rect=dialog.getBoundingClientRect();
-    if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closeReplay()
-  }};
-  document.body.append(dialog);
-  if(dialog.showModal)dialog.showModal();
-  else{dialog.setAttribute("open","");dialog.style.cssText="position:fixed;inset:0;z-index:15000;display:block;box-shadow:0 0 0 100vmax #001a15ba"}
-  replayBack(true);play()
-}
-let replayRequest=0,replayListRequest=0;
-function disposeReplays(){
-  ++replayRequest;
-  if(closeReplay()||window.closeGoalPro?.(false))replayBack(false)
-}
-async function playGoalClip(button){
-  const {clip:id,clipTitle:title,clipInfo:subtitle,clipMode:mode}=button.dataset;
-  if(!/^[a-f0-9]{32}$/.test(id)||button.hasAttribute("aria-busy"))return;
-  const url=replayURL(id),en=LANG==="en";
-  if(mode==="lite"||mode==="score"){showReplay({title,subtitle,url});return}
-  if(!replayAllowed()||!TG){toast(en?"Open Pro in Telegram":"Откройте Pro в Telegram");return}
-  const req=++replayRequest;
-  button.setAttribute("aria-busy","true");
-  try{
-    const data=await tgApi("GET","/goal/"+id);
-    if(req!==replayRequest||!replayAllowed())return;
-    if(!data.manual&&!Array.isArray(data.frames))throw Error();
-    window.openGoalPro({id,url,title,subtitle,data:data.manual?null:data,userId:String(TG.initDataUnsafe?.user?.id||""),
-      onClose:()=>{replayBack(false);if(button.isConnected)button.focus({preventScroll:true})}});
-    replayBack(true)
-  }catch(e){
-    if(req===replayRequest)toast(e.status===403||e.status===401?(en?"Check Pro access":"Проверьте доступ к Pro"):(en?"Breakdown unavailable. Try again.":"Не удалось открыть разбор. Повторите попытку."))
-  }finally{button.removeAttribute("aria-busy")}
-}
-async function replayLibrary(box,episode){
-  const req=++replayListRequest;
-  if(!box)return;
-  if(!TG||!replayAllowed()||curView()!=="dynamics"){box.hidden=true;return}
-  // Не сбрасываем раскрытый список и фокус при очередном опросе табло.
-  const draw=html=>{
-    if(box.replayMarkup!==html){box.innerHTML=html;box.replayMarkup=html}
-    box.hidden=!html
-  };
-  try{
-    const {items}=await tgApi("GET","/goal/recent");
-    if(req!==replayListRequest||!replayAllowed()||curView()!=="dynamics"||!box.isConnected)return;
-    if(!items?.length)return draw("");
-    if(episode){
-      const {g,q}=episode;
-      const match=items.find(x=>x.d===g.id&&x.us===q.score[0]&&x.them===q.score[1]&&(!x.t||Math.abs(x.t-q.s)<=5));
-      if(!match)return draw("");
-      const goal={...match,t:q.s,who:q.name,a:q.assist,o:g.opp,home:true};
-      return draw(replayButton(goal,goal,"sal","pro"))
-    }
-    const list=items.map(g=>replayButton(g,g,"sal","archive")).join("");
-    draw(list?"<summary>"+(LANG==="en"?"Video breakdowns":"Видеоразборы голов")+" · "+items.length+"</summary>"+list:"")
-  }catch(e){if(req===replayListRequest&&(e.status===401||e.status===403))draw("")}
-}
-document.addEventListener("click",e=>{const b=e.target.closest("button[data-clip]");if(b)playGoalClip(b)});
-addEventListener("hashchange",disposeReplays);
-/* GOAL_REPLAY_END */
 function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   for(const g of l.goals||[]){const sc=l.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;
     const so=g.t>=3900;
     const head=so?(en?"Shootout winner":"Победный буллит")+(g.mine===false?" — "+opp:""):g.mine?(en?"Salavat goal!":"Гол «Салавата»!"):g.mine===false?(en?"Goal — ":"Гол — ")+opp:(en?"Goal":"Гол");
-    ev.push({t:so?3901:g.t,k:"goal",video:replayButton(l,g),so,ours:!!g.mine,ic:so?"🎯":g.mine?"🚨":"🏒",b:so?head:`${head} ${sc}`,s:lvName(g.who)+((g.a||[]).length?` (${g.a.map(lvName).join(", ")})`:"")})}
+    ev.push({t:so?3901:g.t,k:"goal",so,ours:!!g.mine,ic:so?"🎯":g.mine?"🚨":"🏒",b:so?head:`${head} ${sc}`,s:lvName(g.who)+((g.a||[]).length?` (${g.a.map(lvName).join(", ")})`:"")})}
   for(const p of l.pens||[]){const team=p.mine?(en?"Salavat Yulaev":"«Салават Юлаев»"):p.mine===false?opp:"";
     ev.push({t:p.t,k:"pen",ic:"⛔",b:(en?"Penalty":"Удаление")+(team?" · "+team:""),s:lvName(p.who)+(p.why&&!en?" — "+p.why:"")})}
   const np=Math.min(l.period||0,5);
   for(let p=1;p<=np;p++)ev.push({t:p===5?3899.5:(p-1)*1200-.5,k:"per",ic:"▶️",b:p===5?(en?"Shootout":"Серия буллитов"):p===4?(en?"Overtime":"Овертайм"):p===1?(en?"Game on":"Матч начался"):(en?"Period "+p:p+"-й период")});
   ev.sort((a,b)=>b.t-a.t);
-  const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"||e.so?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}${e.video||""}</div></li>`).join("");
+  const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"||e.so?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}</div></li>`).join("");
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${en?"Final whistle":"Матч окончен"} · ${esc(lvRes(l))}</b></div></li>`:"";
   const upd=l.ts?new Date(l.ts*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"}):"";
-  return lvHead(l)+scoreReplay(l,"sal")+(l.score_only?'<p class="lf-note">'+(en?"Waiting for event details.":"Ждём уточнения событий по протоколу.")+'</p>':"")+feedTabs(l,"sal",(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),lvPers(l))
+  return lvHead(l)+(l.score_only?'<p class="lf-note">'+(en?"Waiting for event details.":"Ждём уточнения событий по протоколу.")+'</p>':"")+feedTabs(l,"sal",(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),lvPers(l))
     +`<p class="lf-note">${l.kept?(en?"Result is pinned until the match is added to the stats. ":"Итог закреплён, пока матч не внесён в статистику. "):l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
 function renderLive(){const bar=document.getElementById("zvLive"),fg=document.getElementById("zvFeedGame"),fm=document.getElementById("zvFeedGames");
   const l=LIVE,v=curView(),live=tmOn(l),result=l?.on&&l.fin&&!GAMES.some(g=>g.d===l.d);
@@ -4291,25 +4152,16 @@ function renderLive(){const bar=document.getElementById("zvLive"),fg=document.ge
   const on=live||(v!=="game"&&result),inFeed=UI==="lite"&&(v==="game"||v==="games");
   for(const [el,id] of [[fg,"game"],[fm,"games"]]){if(!el)continue;
     if(on&&v===id&&(id==="game"||ZTEAM==="sal")){el.className="livefeed"+(l.fin?" fin":"");el.innerHTML=lvFeed(l);el.hidden=false}else el.hidden=true}
-  if(fm&&UI==="lite"&&v==="games"&&ZTEAM==="sal"&&l?.on&&l.fin&&!result){
-    const clips=scoreReplay(l,"sal",true);
-    if(clips){
-      fm.className="livefeed fin";
-      fm.innerHTML="<b>"+(LANG==="en"?"Goal replays":"Повторы голов")+" · "+esc(lvName(l.o||""))+"</b>"+clips;
-      fm.hidden=false
-    }
-  }
   if(!bar)return;if(!on||inFeed){bar.hidden=true;return}
   const g=(l.goals||[]).filter(x=>x.t<3900).slice(-1)[0];
   bar.className="livebar"+(l.fin?" fin":"");
   bar.innerHTML=lvHead(l)+(g&&!lvSo(l)?`<div class="lv-last"><span>${LANG==="en"?"Last goal:":"Последний гол:"}</span> <span>${esc(lvName(g.who))}, ${lvClock(g.t)}</span></div>`:"")
-   +(UI==="pro"?scoreReplay(l,"sal",true,"pro"):"")
    +(UI==="lite"?`<a class="lv-more" href="#games" data-team="sal">${LANG==="en"?"Full live feed →":"Вся трансляция →"}</a>`:"");
   bar.hidden=false}
 addEventListener("hashchange",()=>setTimeout(renderLive,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset]"))setTimeout(renderLive,0)});
 function liveTick(){clearTimeout(LIVE_T);if(document.hidden){LIVE_T=setTimeout(liveTick,60000);return}
-  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){const nf=!!(j.fin&&!(LIVE&&LIVE.fin));LIVE=j;renderLive();renderNat();dynamicsApp?.refreshReplays?.();
+  fetch("/api/public/live",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){const nf=!!(j.fin&&!(LIVE&&LIVE.fin));LIVE=j;renderLive();renderNat();
     if(nf&&j.d===todayISO&&typeof render==="function")try{render()}catch(e){}}}).catch(()=>{})
    .finally(()=>{LIVE_T=setTimeout(liveTick,LIVE&&LIVE.on&&!LIVE.fin?20000:120000)})}
 if(TG||location.protocol.startsWith("http")){setTimeout(liveTick,0);document.addEventListener("visibilitychange",()=>{if(!document.hidden)liveTick()})}
@@ -4384,7 +4236,7 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
     const strength=({БОЛ:en?"Power play":"В большинстве",МЕН:en?"Shorthanded":"В меньшинстве",РАВ:en?"Even strength":"В равных составах"})[g.strength];
     const how=[strength,g.empty?(en?"Empty net":"В пустые ворота"):""].filter(Boolean).join(" · ");
     ev.push({t:so?3901+i*.01:at,clk:g.t>0&&!so,mn:g.t>0?0:g.min||0,ic:so?"🎯":"🏒",b:so?head:`${head} ${sc}`,
-      video:replayButton(l,g,k),player:g.who?lvName(g.who):"",s:a?(en?"Assists: ":"Передачи: ")+a:"",how,sy:g.sy,ours:m})});
+      player:g.who?lvName(g.who):"",s:a?(en?"Assists: ":"Передачи: ")+a:"",how,sy:g.sy,ours:m})});
   for(const p of l.pens||[]){const tm=p.mine?(nat?(en?"Russia":"Россия"):TMN[k][en?1:0]):p.mine===false?lvName(n.o):"";
     const who=p.who?lvName(p.who):p.served?(en?`Bench minor (served by ${lvName(p.served)})`:`Командный штраф (отбывал ${p.served})`):"";
     const reason=en?({"подножка":"Tripping","задержка соперника клюшкой":"Hooking","задержка соперника":"Holding","грубость":"Roughing","игра высоко поднятой клюшкой":"High-sticking","толчок клюшкой":"Cross-checking","дисциплинарный штраф":"Misconduct","блокировка":"Interference","удар клюшкой":"Slashing","задержка игры":"Delay of game"})[p.why]||p.why:p.why;
@@ -4397,7 +4249,7 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
     ev.push({t:e.t,clk:true,detail:true,ic:"•",b:[labels[e.kind][en?1:0],team].filter(Boolean).join(" · ")})}
   if(timed)for(let p=1;p<=Math.min(l.period||0,5);p++)ev.push({t:p===5?3899.5:(p-1)*1200-.5,per:1,ic:"▶️",b:p===5?(en?"Shootout":"Серия буллитов"):p===4?(en?"Overtime":"Овертайм"):p===1?(en?"Game on":"Матч начался"):(en?"Period "+p:p+"-й период")});
   ev.sort((a,b)=>b.t-a.t);
-  const rows=ev.map(e=>`<li class="lf-ev${e.per?" per":e.detail?" detail":e.ours?" ours":""}"><span class="lf-t">${e.clk?lvClock(Math.max(0,Math.round(e.t))):e.mn?e.mn+"’":""}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.player?`<span class="lf-player${e.sy?" sy":""}">${esc(e.player)}${e.sy?(en?" (Salavat)":" (СЮ)"):""}</span>`:""}${e.s?`<span>${esc(e.s)}</span>`:""}${e.how?`<span>${esc(e.how)}</span>`:""}${e.video||""}</div></li>`).join("");
+  const rows=ev.map(e=>`<li class="lf-ev${e.per?" per":e.detail?" detail":e.ours?" ours":""}"><span class="lf-t">${e.clk?lvClock(Math.max(0,Math.round(e.t))):e.mn?e.mn+"’":""}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.player?`<span class="lf-player${e.sy?" sy":""}">${esc(e.player)}${e.sy?(en?" (Salavat)":" (СЮ)"):""}</span>`:""}${e.s?`<span>${esc(e.s)}</span>`:""}${e.how?`<span>${esc(e.how)}</span>`:""}</div></li>`).join("");
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${esc(natPer(l,k))}</b></div></li>`:"";
   const per=[1,2,3].map(p=>{const gs=gl.filter(g=>g.t>(p-1)*1200&&g.t<=p*1200);return [gs.filter(g=>tmMine(g)).length,gs.filter(g=>tmMine(g)===false).length]});
   const ot=gl.filter(g=>g.t>3600&&g.t<3900),ab=(en?TMUS[k][1].slice(0,3).toUpperCase():TMUS[k][0].slice(0,3));
@@ -4407,7 +4259,7 @@ function natFeed(n){const l=n.l,en=LANG==="en",k=n.key||"nat",nat=k==="nat",ev=[
   const sy=nat?natSy(l):[],src=nat?"":tmSrc(k,l);
   const upd=l.ts?natTime(l.ts):"";
   const stat=lvPers(l,k);
-  return natHead(n)+natScore(n,l)+scoreReplay(l,k)+`<p class="nat-sub">${natWhen(n)}</p>`
+  return natHead(n)+natScore(n,l)+`<p class="nat-sub">${natWhen(n)}</p>`
     +(sy.length?`<p class="nat-sy">${en?"Salavat players scored":"Голы игроков «Салавата»"}: <b>${esc(sy.map(lvName).join(", "))}</b></p>`:"")
     +(l.wait?`<p class="lf-note">${en?"Updates delayed. Last known score shown.":"Обновление задерживается. Показан последний известный счёт."}</p>`:"")
     +(l.correction?'<p class="lf-note">'+(en?"The score has been corrected.":"Счёт скорректирован по протоколу.")+'</p>':"")
@@ -4538,20 +4390,11 @@ function mergeNatCopy(l){
   if(!c||!l||!l.on||l.fhr||l.d!==c.d||l.o!==c.o||l.kickoff!==c.kickoff||!l.score_only)return;
   const ahead=c.us>=l.us&&c.them>=l.them&&c.period>=l.period&&(!l.fin||c.fin);
   if(!ahead&&(c.us>l.us||c.them>l.them))return;
-  const clips=new Map(replayGoals(l).map(g=>[g.us+":"+g.them,g]));
   if(ahead){
     if(c.period>l.period||c.ts>=l.ts||c.fin)Object.assign(l,{period:c.period,intermission:c.intermission,fin:c.fin,x:c.x});
     Object.assign(l,{us:c.us,ru:c.us,them:c.them,ts:Math.max(c.ts,l.ts),wait:l.wait&&c.ts<l.ts,score_only:false})
   }
-  const goals=c.goals.map(g=>{
-    const key=g.us+":"+g.them,local=clips.get(key),row={...g};
-    delete row.replay;
-    if(local){row.replay=local.replay;clips.delete(key)}
-    return row
-  });
-  delete l.score_replay;
-  l.score_replays=[...clips.values()].filter(g=>g.us+g.them>c.us+c.them);
-  Object.assign(l,{goals,pens:c.pens,events:c.events,fhr:c.fhr,detailTs:c.ts})
+  Object.assign(l,{goals:c.goals,pens:c.pens,events:c.events,fhr:c.fhr,detailTs:c.ts})
 }
 function natBackup(l){
   if(!l.on||!l.score_only||l.fhr)return;
@@ -4589,7 +4432,7 @@ function setAppFeatures(f){
   if(!f||typeof f!=="object")return;
   const previous={...appFeatures};
   for(const key of ["board","vote"])if(typeof f[key]==="boolean")appFeatures[key]=f[key];
-  if(previous.board!==appFeatures.board&&UI==="pro"){if(!appFeatures.board)disposeReplays();route();renderLive()}
+  if(previous.board!==appFeatures.board&&UI==="pro")route();
   if(previous.vote!==appFeatures.vote){
     if(!appFeatures.vote){
       GSLOT=null;
@@ -4599,7 +4442,7 @@ function setAppFeatures(f){
   }
 }
 function proSet(j){if(!j)return;setAppFeatures(j.features);if(!j.pro)return;const openBoard=!tacticsVerified;tacticsVerified=j.pro==="yes";PROACC=j.pro;PROAGAIN=j.again||0;try{localStorage.setItem("zv-pro",PROACC==="yes"?"yes":"")}catch(e){}
-  syncUI();if(UI==="pro")renderLive();if(UI==="pro"&&PROACC!=="yes")setUIMode("lite",true);else if(openBoard&&curView()==="tactics")syncTactics();else if(openBoard&&curView()==="dynamics")syncDynamics()}
+  syncUI();if(UI==="pro"&&PROACC!=="yes")setUIMode("lite",true);else if(openBoard&&curView()==="tactics")syncTactics();else if(openBoard&&curView()==="dynamics")syncDynamics()}
 // окно «Pro — закрытая бета»: запросить доступ, заявка ждёт, отказ
 function guestToggle(){GUESTVIEW=!GUESTVIEW;try{localStorage.setItem("zv-guest",GUESTVIEW?"1":"")}catch(e){}
   if(GUESTVIEW&&UI==="pro")setUIMode("lite",true);syncUI();hap("success");toast(GUESTVIEW?"Режим гостя: Pro закрыт замком. Удерживай «Pro» ещё раз, чтобы вернуться":"Режим гостя выключен")}
@@ -5148,9 +4991,9 @@ function route(){let h=location.hash.replace("#","");
   if(UI==="lite"&&h==="leaders")setTimeout(()=>{const v=document.getElementById("v-leaders");if(v)v.scrollIntoView({block:"start"})},0)}
 window.addEventListener("hashchange",()=>{const h=location.hash.replace("#","");if(/^v-[a-z0-9]{6}$/.test(h)){loadCode(h.slice(2));return}route();window.scrollTo({top:0})});
 const syncUI=()=>document.querySelectorAll("[data-uiset]").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.uiset===UI));if(b.dataset.uiset==="pro")b.classList.toggle("locked",PROACC!=="yes"||GUESTVIEW)});
-function setUIMode(m,quiet){disposeReplays();UI=m;try{localStorage.setItem("zv-ui",UI)}catch(err){}document.documentElement.dataset.ui=UI;syncUI();
+function setUIMode(m,quiet){UI=m;try{localStorage.setItem("zv-ui",UI)}catch(err){}document.documentElement.dataset.ui=UI;syncUI();
   if(!sheet.hidden)closeSheet();const h=location.hash.replace("#","");if(canonHash(h)!==h){try{history.replaceState(null,"","#"+canonHash(h))}catch(err){}}
-  route();render();renderLive();if(!quiet)toast(UI==="lite"?"Lite: самое главное":"Pro beta: все разделы и настройки, версия в доработке")}
+  route();render();if(!quiet)toast(UI==="lite"?"Lite: самое главное":"Pro beta: все разделы и настройки, версия в доработке")}
 document.querySelector(".uisw").addEventListener("click",e=>{const b=e.target.closest("[data-uiset]");if(!b||b.dataset.uiset===UI)return;
   if(b.dataset.uiset==="pro"&&(PROACC!=="yes"||GUESTVIEW)){proGate();return}
   setUIMode(b.dataset.uiset)});
@@ -5227,7 +5070,7 @@ function trRestore(){TR_MO&&TR_MO.disconnect();for(const[n,d]of TR_ORIG)if(n.isC
 {const C=CanvasRenderingContext2D.prototype;["fillText","strokeText","measureText"].forEach(f=>{const o=C[f];C[f]=function(t,...r){return o.call(this,LANG==="en"&&typeof t==="string"?trText(t):t,...r)}})}
 try{if(navigator.clipboard&&navigator.clipboard.writeText){const w=navigator.clipboard.writeText.bind(navigator.clipboard);navigator.clipboard.writeText=t=>w(LANG==="en"?String(t).split("\n").map(trText).join("\n"):t)}}catch(e){}
 const syncLang=()=>{document.querySelectorAll("[data-lang]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.lang===LANG)));document.documentElement.lang=LANG};
-function setLang(l){if(l===LANG)return;LANG=l;try{localStorage.setItem("zv-lang",l)}catch(e){}syncLang();renderLive();if(typeof zcLang==="function")zcLang();
+function setLang(l){if(l===LANG)return;LANG=l;try{localStorage.setItem("zv-lang",l)}catch(e){}syncLang();if(typeof zcLang==="function")zcLang();
   if(l==="ru"){trRestore();render()}else{render();trAll()}if(tacticsApp&&curView()==="tactics")tacticsApp.enter(false);if(curView()==="dynamics")syncDynamics()}
 document.querySelector(".langsw").addEventListener("click",e=>{const b=e.target.closest("[data-lang]");if(b)setLang(b.dataset.lang)});
 // ===== ТЕМА =====
@@ -5392,7 +5235,7 @@ function dragMove(name,from,to){
   new MutationObserver(paint).observe(root,{attributes:true,attributeFilter:["data-zt"]});paint();
   const home=()=>{const h=location.hash.slice(1);return !h||h==="board"||h==="game"};
   const back=()=>{try{home()?TG.BackButton.hide():TG.BackButton.show()}catch(_){}};
-  TG.BackButton.onClick(()=>{if(closeReplay()||window.closeGoalPro?.()||dynamicsApp?.back()||tacticsApp?.back())return;if(/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
+  TG.BackButton.onClick(()=>{if(dynamicsApp?.back()||tacticsApp?.back())return;if(/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
     if(document.querySelector(".sheet:not([hidden]) [data-close]")){document.querySelector(".sheet:not([hidden]) [data-close]").click();return}location.hash=UI==="lite"?"#game":"#board"});
   addEventListener("hashchange",back);back();
 })();
@@ -5819,12 +5662,6 @@ function initDynamics(host){
 .dyb .dyb-controls .dyb-reset{background:var(--card);border:1px solid var(--line)}
 .dyb .dyb-controls button:active,.dyb .dyb-steps button:active{filter:brightness(.93)}
 .dyb .dyb-status{position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}
-#zvClips{border-radius:16px;background:var(--card);color:var(--ink);padding:0 14px;border:1px solid var(--line)}
-#zvClips summary{cursor:pointer;font-weight:700;font-size:14px;padding:13px 0;min-height:44px}
-.zv-clip{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:44px;text-align:left;font-weight:700;font-size:14px;color:var(--accent);border-radius:12px;background:var(--soft);width:100%;margin-bottom:8px}
-.zv-clip svg{width:20px;height:20px;flex:none;fill:currentColor}
-.zv-clip:focus-visible,#zvClips summary:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
-#zvEpisode .zv-clip{margin:0;justify-content:center;background:var(--action);color:var(--on-action)}
 </style>
 <dialog class="phone">
  <div class="top">
@@ -6490,17 +6327,6 @@ function render(y=0){
   clean=mountBoard($('#board'),{opp:g.opp,score:score(q.score),time:tm(q.s),date:date(g.id),us:q.us})
  }
  if(LANG==='en')translateDynamics(scrollbox);
- if(TG&&replayAllowed()){
-  if(!detail&&S.tab==='overview'){
-   const head=$('.apphead')||$('.page').firstElementChild;
-   head.insertAdjacentHTML('afterend','<details id="zvClips" hidden></details>');
-   replayLibrary($('#zvClips'))
-  }else if(S.view==='ep'){
-   const g=game(S.id);
-   $('.page').firstElementChild.insertAdjacentHTML('afterend','<div id="zvEpisode" hidden></div>');
-   replayLibrary($('#zvEpisode'),{g,q:g.goals[S.i]})
-  }
- }
  scrollbox.scrollTop=y;
  $('#announce').textContent=detail?$('.page h1').textContent:dyLocale(names[S.tab][0]+', '+pn[S.p]+', '+venues[S.h]);
 }
@@ -6539,8 +6365,6 @@ if(a==='tab'){S.tab=v;S.view='';historyStack=[];return render()}
  if(['rules','bin','benchmark','list','outcomes','phase'].includes(a))return push(a,{target:v})
 }
 root.addEventListener('click',e=>{
- const replay=e.target.closest('button[data-clip]');
- if(replay){playGoalClip(replay);return}
  const button=e.target.closest('button[data-a]');
  if(button){
   const a=button.dataset.a;act(a);
@@ -6573,15 +6397,7 @@ function enter(){
   else render(scrollbox.scrollTop)
  }
 }
-function refreshReplays(){
- if(!phone.open||!replayAllowed())return;
- if($('#zvClips'))replayLibrary($('#zvClips'));
- else if($('#zvEpisode')){
-  const g=game(S.id);
-  replayLibrary($('#zvEpisode'),{g,q:g.goals[S.i]})
- }
-}
-return {enter,leave,back,paint,refreshReplays}
+return {enter,leave,back,paint}
 }
 
 // ===== Pro · Матч → Тактика =====
@@ -7859,479 +7675,4 @@ function translateTB(node){
 
 return {enter,back}
 }
-/* GOAL_PRO_BEGIN */
-/* Pro goal review. Video time is absolute, board time is bounded to the calibrated shot.
-   Coach routes are separate local sketches on one freeze frame per clip and account. */
-(()=>{
- let dismiss;
- window.closeGoalPro=(notify=true)=>dismiss?dismiss(notify):false;
- window.openGoalPro=({id,url,title,subtitle,data,time,userId,onClose})=>{
-  window.closeGoalPro(false);
-  const html=document.documentElement,en=html.lang==='en',t=(ru,eng)=>en?eng:ru;
-  const clamp=(n,l,h)=>Math.min(h,Math.max(l,n));
-  const clip=data?.frames?.length?data:null, start=clip?clip.start:0,fps=clip?clip.fps:10;
-  const name=t('Разбор гола','Goal analysis'),phases=clip?.phases||[];
-  const dialog=document.createElement('dialog'),host=document.createElement('div'),root=host.attachShadow({mode:'open'});
-  dialog.id='zvGoalPro';
-  dialog.setAttribute('aria-label',name);
-  dialog.setAttribute('data-notr','');
-  dialog.style.cssText='position:fixed;inset:0;z-index:15000;margin:0;width:100%;max-width:none;height:100%;max-height:none;border:0;padding:0;color:inherit;background:var(--solid,#eff8f4);overscroll-behavior:contain;overflow:auto';
-  dialog.appendChild(host);
-  const $=s=>root.getElementById(s),els=s=>Array.from(root.querySelectorAll(s));
-  const icon=(d,size=21)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
-  const btn=(id,label,html)=>`<button id="${id}" title="${label}" aria-label="${label}">${html}</button>`;
-  const playIcon=icon('M6 4 19 12 6 20Z',26),pauseIcon=icon('M8 5V19 M16 5V19',26);
-  const mode=(v,label)=>`<button data-view="${v}">${label}</button>`;
-  const opt=(v,label)=>`<button data-opt="${v}">${label}</button>`;
-  const choice=t('Варианты','Alternatives'),replay=t('По видео','Original'),back=t('Вернуться','Back');
-  root.innerHTML=`
-  <style>
-  :host{--base:#f0f8f5;--panel:#fff;--fg:#082d25;--mut:#46675d;--weak:#e7f2ee;--border:#cde3d8;--active:#006f48;--on:#fff;--ring:#085db9;--blue:#164ad2;--red:#b31650;--shade:0 4px 16px #033e2410;display:block;min-height:100%;background:var(--base);color:var(--fg);font:14px/1.35 var(--body,system-ui);font-variant-numeric:tabular-nums}
-  :host([dark]){--base:#071b18;--panel:#102f29;--fg:#f5fffb;--mut:#b0cbc2;--weak:#1e443a;--border:#2a5146;--active:#58edac;--on:#03251a;--ring:#9ed5ff;--blue:#92bdff;--red:#ff9abd;--shade:none;color-scheme:dark}
-  *{box-sizing:border-box}[hidden]{display:none!important}
-  main{margin:auto;max-width:620px;padding:max(8px,env(safe-area-inset-top)) max(11px,env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(11px,env(safe-area-inset-left))}
-  button{border:0;border-radius:12px;min-width:42px;min-height:42px;display:flex;align-items:center;justify-content:center;gap:5px;background:var(--weak);color:inherit;font:inherit;font-weight:650;font-size:13px;cursor:pointer;padding:5px 9px;touch-action:manipulation}
-  button:active{transform:scale(.97)}:focus-visible{outline:3px solid var(--ring);outline-offset:2px}button:disabled{cursor:default;color:var(--mut);opacity:.68}
-  header,.row,.line,.tools,.tabs{display:flex;gap:8px;align-items:center}.line,.tools{justify-content:space-between}.row{flex-wrap:wrap}
-  header{margin:4px 0 12px}h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.8px;font-weight:750}h2{font-size:16px;letter-spacing:-.3px}
-  .pro{font-size:10px;letter-spacing:.9px;font-weight:850;padding:3px 6px;border-radius:6px;background:var(--active);color:var(--on)}
-  #meta{color:var(--mut);font-size:13px;margin:2px 0 0;overflow-wrap:anywhere}
-  section{padding:10px;border:1px solid var(--border);box-shadow:var(--shade);background:var(--panel);border-radius:21px;margin-bottom:10px}
-  .tabs{background:var(--weak);border-radius:13px;padding:3px;gap:3px}.tabs button{flex:1;min-height:38px;border-radius:10px;padding:5px 2px}
-  [aria-pressed=true],#play,#run{background:var(--active);color:var(--on)}
-  #stage{display:flex;align-items:center;justify-content:center;gap:5px;margin:9px 0;background:#081c19;min-height:90px;border-radius:14px;overflow:hidden}
-  #loading{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;gap:6px;color:#fff;background:#081c19;font-size:13px}
-  #loading::before{content:'';width:12px;height:12px;border:2px solid #5cedaa;border-left-color:transparent;border-radius:50%}
-  @media(prefers-reduced-motion:no-preference){#loading::before{animation:load 1s linear infinite}}
-  @keyframes load{to{transform:rotate(360deg)}}
-  #movie,#ice{position:relative;min-width:0;flex:1;max-width:100%}
-  video,#rink{display:block;width:100%;object-fit:contain;max-height:min(48vh,480px)}
-  #stage.split video,#stage.split #rink{max-height:min(36vh,360px)}
-  #stage.editing video,#stage.editing #rink{max-height:min(44vh,480px)}
-  #pad{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
-  #pad:focus-visible{outline:3px solid #66acf9;outline-offset:-3px}
-  #phase{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;margin-top:10px}
-  #phase button{font-size:12px;flex-wrap:wrap;justify-content:start;line-height:1.22;text-align:left;min-width:0;overflow-wrap:anywhere;padding:5px 8px}
-  #phase small{opacity:.94;font:inherit;font-size:10px}
-  #phase button[aria-pressed=true]{background:var(--weak);color:var(--active);box-shadow:inset 0 0 0 1.5px var(--active)}
-  #facts,.sub,#error,#desc,#disk{color:var(--mut);font-size:12px}.sub{margin:8px 2px 0}.sub b,#facts b{color:var(--fg)}
-  #facts{margin-top:8px}#facts button{padding:4px 8px;min-height:36px}
-  #pstate::before{content:"";display:inline-block;width:8px;height:8px;background:#11232f;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #f12565;margin:0 7px 0 3px;vertical-align:-1px}
-  #pstate.off::before{background:transparent;border-color:transparent;box-shadow:0 0 0 1px var(--mut)}
-  #time{font-size:14px}#seek{width:100%;height:32px;display:block;margin:0;accent-color:var(--active);cursor:pointer}
-  .tools{gap:4px}.tools button{background:none}.tools button[aria-pressed=true]{background:var(--active);color:var(--on)}#speed{background:var(--weak);min-width:50px;padding-inline:5px}
-  #play{border-radius:50%;width:48px;height:48px}#play svg{fill:currentColor}#play.playing svg{stroke-width:4}
-  #options .line{margin:1px 2px 9px}#desc{margin:9px 2px 2px;font-size:13px}#act{margin-top:8px}#act button{flex:1}#act #run{flex:1.5}
-  #opts button[data-opt=A]{color:var(--blue)}#opts button[data-opt=B]{color:var(--red)}
-  #opts button[data-opt=A][aria-pressed=true],#opts button[data-opt=B][aria-pressed=true]{background:var(--panel);box-shadow:inset 0 0 0 2px currentColor}
-  #opts button.saved::after{content:'•'}#disk{margin:9px 2px}#error{padding:6px 0}#error button{display:inline-flex;margin-left:4px}
-  @media(max-width:360px){button,.tabs button{font-size:12px}#phase button{font-size:11px}section{padding:8px}h1{font-size:19px}#phase button{flex-wrap:wrap;gap:2px 5px}}
-  </style>
-  <main>
-   <header>${btn('back',back,icon('M15 5 8 12 15 19',25))}<div><div class="row"><h1>${name}</h1><span class="pro">PRO</span></div><p id="meta"></p></div></header>
-   <section>
-    <div class="tabs" id="views">${mode('both',t('Вместе','Together'))}${mode('video',t('Видео','Video'))}${mode('ice',t('Доска','Board'))}</div>
-    <div id="frameInfo" class="line" hidden><strong></strong><button id="return">${replay}</button></div>
-    <div id="stage">
-     <div id="movie"><video playsinline webkit-playsinline muted preload="auto" aria-label="${t('Повтор гола','Goal replay')}"></video><span role="status" id="loading">${t('Загрузка…','Loading…')}</span></div>
-     <div id="ice">
-      <svg id="rink" viewBox="-1 -1 30 32" role="img" aria-label="${t('Условные позиции на половине льда, ворота внизу','Estimated positions on half the rink, goal at bottom')}">
-       <path d="M0 0H28V22A8 8 0 0 1 20 30H8A8 8 0 0 1 0 22Z" fill="#effaff"/>
-       <path d="M0 .2H28M1.15 26H26.85" stroke="#f08080" stroke-width=".19"/>
-       <path d="M0 7.14H28" stroke="#3096d5" stroke-width=".33"/>
-       <g fill="none" stroke="#d87777" stroke-width=".09">
-        ${[7,21].map(n=>`<g transform="translate(${n} 20)"><circle r="4.5"/><path d="M-1 -4.38v-.6M1 -4.38v-.6M-1 4.38v.6M1 4.38v.6M-.5 .5v.72h-.9M.5 .5v.72h.9M-.5 -.5v-.72h-.9M.5 -.5v-.72h.9"/><circle r=".25" fill="#d87777"/><circle cy="-14.36" r=".22" fill="#d87777"/></g>`).join('')}
-        <path d="M12.78 26V24.78Q14 23.55 15.22 24.78V26Z" fill="#99daf6"/>
-        <path d="M13 26h2v.74q0 .38-1 .38t-1-.38z" fill="#e2e8eb" stroke="#ba3447" stroke-width=".17"/>
-       </g>
-       <path d="M9.5 .2a4.5 4.5 0 0 0 9 0" stroke="#6ab1d5" stroke-width=".11" fill="none"/>
-       <g id="marks"></g>
-      </svg>
-     </div>
-    </div>
-    <div id="error" role="status" hidden><span></span><button id="retry">${t('Повторить','Retry')}</button></div>
-    <div id="facts" class="line"><span id="pstate"></span><div class="row">${btn('trail',t('Следы игроков','Skater trails'),icon('M3 7h8m-5 5h7M3 17h6M17 8l4 4-4 4'))}<button id="numbers"></button></div></div>
-    <div id="player">
-     <div class="line sub"><b id="time"></b><span id="count"></span></div>
-     <input id="seek" type="range" min="0" step="1" value="0" aria-label="${t('Позиция видео','Video position')}">
-     <div class="tools">
-      ${btn('speed',t('Изменить скорость','Change speed'),'1×')}
-      ${btn('prev',clip?t('Предыдущий кадр','Previous frame'):t('Назад на 0,1 с','Back 0.1 seconds'),icon('M5 5v14M19 5 9 12l10 7Z'))}
-      ${btn('play',t('Смотреть','Play'),playIcon)}
-      ${btn('next',clip?t('Следующий кадр','Next frame'):t('Вперёд на 0,1 с','Forward 0.1 seconds'),icon('M19 5v14M5 5l10 7-10 7Z'))}
-      ${btn('sound',t('Звук','Sound'),icon('M3 9h4l5-4v14l-5-4H3zM16 10l5 5 M21 10l-5 5'))}
-     </div>
-     <div id="phase"></div>
-    </div>
-   </section>
-   <section id="options">
-    <div class="line"><h2>${choice}</h2><span id="anchor" class="sub"></span></div>
-    <div id="opts" class="tabs">${opt('real',replay)}${opt('A',t('План A','Plan A'))}${opt('B',t('План B','Plan B'))}${opt('AB','A + B')}</div>
-    <p id="desc" role="status"></p>
-    <div id="act" class="row" hidden><button id="undo">${t('Отменить','Undo')}</button><button id="clear">${t('Сбросить','Reset')}</button><button id="run">${t('Разыграть','Simulate')}</button></div>
-   </section>
-   <p id="notes" class="sub"></p><p id="disk"></p>
-  </main>`;
-  const dark=html.dataset.zt||html.dataset.theme;
-  host.toggleAttribute('dark',dark?dark==='dark':matchMedia('(prefers-color-scheme:dark)').matches);
-  $('meta').textContent=[title,subtitle].filter(Boolean).join(' · ');
-  $('notes').textContent=clip?t('На схеме позиции примерные, ворота внизу. Знак «?» рядом с номером означает, что он не подтверждён.','Positions are approximate. Goal at bottom. A question mark indicates an uncertain jersey number.'):t('Для этой записи пока нет треков. Вы можете рисовать на стоп-кадре.','No player tracks yet. Sketch on the paused video.');
-  const video=root.querySelector('video'),seek=$('seek'),stage=$('stage');
-  const clock=n=>{const c=Math.round(n*100);return String(Math.floor(c/6000)).padStart(2,'0')+':'+String(Math.floor(c/100)%60).padStart(2,'0')+(en?'.':',')+String(c%100).padStart(2,'0')};
-  const indexAt=sec=>Math.round((sec-start)*fps);
-  let last=clip?clip.frames.length-1:0,frame=0,view=clip?'both':'video',optKey='real',oldView=view;
-  let loaded=false,dead=false,closed=false,playing=false,rate=1,jersey=true,trails=true;
-  let raf=0,sim=0,painted=-1,started=0,from=0;
-  const phaseNames={'Вбрасывание':'Face-off','К синей линии':'To the blue line','Передача':'Pass','Бросок':'Shot'};
-  const phaseFrames=phases.map(p=>clamp(indexAt(p.t),0,last));
-  $('phase').hidden=!phases.length;
-  phases.forEach((p,i)=>{
-   const b=document.createElement('button'), stamp=document.createElement('small');
-   stamp.textContent=clock(p.t);
-   b.append(stamp,document.createTextNode(en?phaseNames[p.label]||p.label:p.label));
-   b.onclick=()=>jump(phaseFrames[i]);
-   $('phase').append(b);
-  });
-  function label(b,txt){b.setAttribute('aria-label',txt);b.title=txt}
-  function press(b,v){b.setAttribute('aria-pressed',String(v))}
-  function board(){
-   if(!clip||$('ice').hidden)return;
-   const puck=clip.puck?.[frame],row=clip.frames[frame],placed=[];
-   let lines='',chips='';
-   for(const [num,team,x,y] of row){
-    const color=team==='g'?'#2af0bc':'#ffcf47',n=jersey?String(clip.numbers?.[num]||'?'):String(num);
-    if(trails){
-     let d='M'+y+' '+(30-x);
-     for(let k=frame-1;k>=0&&k>frame-fps*.6;k--){
-      const a=clip.frames[k].find(v=>v[0]===num);if(!a)break;
-      d+='L'+a[3]+' '+(30-a[2]);
-     }
-     lines+=`<path d="${d}" fill="none" stroke="${team==='g'?'#118b70':'#bb7400'}" stroke-width=".28" opacity=".73"/>`;
-    }
-    // Separate neighbouring labels while keeping a leader at the measured point.
-    let a=y,b=30-x;
-    const r=view==='both'&&optKey==='real'?1.17:.86;
-    for(let i=0;i<12;i++){
-     for(const [u,v] of placed){
-      let dx=a-u,dy=b-v,l=Math.hypot(dx,dy);
-      if(l<2*r){if(!l){dx=1;l=1}a+=dx*(2*r-l)/l;b+=dy*(2*r-l)/l}
-     }
-     a=clamp(a,.3,27.7);b=clamp(b,.3,29.7);
-    }
-    placed.push([a,b]);
-    if(Math.hypot(a-y,b-30+x)>r)lines+=`<path d="M${a} ${b}L${y} ${30-x}" stroke="#102f29" stroke-width=".12"/>`;
-    const safe=/^\d{1,4}\??$/.test(n)?n:'?';
-    chips+=`<g transform="translate(${a} ${b})"><circle r="${r}" stroke="#09231f" stroke-width=".13" fill="${color}"/><text text-anchor="middle" y="${r*.37}" font-size="${r*(safe.length>3 ? .66 : safe.length>2 ? .87 : 1.15)}" font-weight="750" fill="#04251a">${safe}</text></g>`;
-   }
-   if(puck){
-    let d='M'+puck[1]+' '+(30-puck[0]);
-    for(let k=frame-1;k>=0&&k>frame-fps*.3&&clip.puck[k];k--)d+='L'+clip.puck[k][1]+' '+(30-clip.puck[k][0]);
-    chips+=`<path d="${d}" fill="none" stroke="#ed1262" stroke-width=".24"/><circle cx="${puck[1]}" cy="${30-puck[0]}" r=".56" fill="white" stroke="#e30050" stroke-width=".25"/><circle cx="${puck[1]}" cy="${30-puck[0]}" r=".31" fill="#131c27"/>`;
-   }
-   $('marks').innerHTML=lines+chips;
-   $('pstate').textContent=puck?t('Шайба видна','Puck visible'):t('Шайба скрыта','Puck hidden');
-   $('pstate').classList.toggle('off',!puck);
-   $('numbers').textContent=jersey?t('Майки','Jerseys'):'ID';
-   label($('numbers'),jersey?t('Показать ID треков','Show track IDs'):t('Показать номера на майках','Show jersey numbers'));
-   press($('trail'),trails);
-  }
-  function paint(force=false){
-   if(!force&&painted===frame)return;
-   painted=frame;
-   seek.max=last;seek.value=frame;
-   $('time').textContent=clock(start+frame/fps);
-   $('count').textContent=clip?t('Кадр ','Frame ')+(frame+1)+' / '+(last+1):clock(video.duration||0);
-   $('prev').disabled=!frame;$('next').disabled=frame===last;
-   const ph=phaseFrames.reduce((idx,f,i)=>f<=frame?i:idx,-1);
-   [...$('phase').children].forEach((b,i)=>press(b,ph===i));
-   board();
-  }
-  function setView(next){
-   view=next;
-   const edit=optKey!=='real';
-   $('views').hidden=!clip||edit||dead;
-   $('movie').hidden=next==='ice';
-   $('ice').hidden=next==='video';
-   $('facts').hidden=$('ice').hidden;
-   stage.classList.toggle('split',next==='both');
-   stage.classList.toggle('editing',edit);
-   els('[data-view]').forEach(b=>press(b,b.dataset.view===next));
-   paint(true);
-  }
-  function playState(run){
-   playing=run;
-   $('play').innerHTML=run?pauseIcon:playIcon;
-   $('play').classList.toggle('playing',run);
-   label($('play'),run?t('Пауза','Pause'):t('Смотреть','Play'));
-  }
-  function pause(){
-   cancelAnimationFrame(raf);
-   if(!video.paused)video.pause();
-   playState(false);
-  }
-  function jump(n){
-   pause();
-   frame=clamp(n,0,last);
-   // Stay inside the requested frame despite rounding to a media timebase.
-   if(loaded&&!dead)video.currentTime=Math.min(video.duration-.0001,start+frame/fps+(clip ? .002 : 0));
-   paint(true);
-  }
-  function tick(){
-   if(!playing||closed)return;
-   const n=dead?from+Math.floor((performance.now()-started)*rate*fps/1000):Math.floor((video.currentTime-start)*fps+.001);
-   frame=clamp(n,0,last);paint();
-   if(n>last){jump(last);return}
-   raf=requestAnimationFrame(tick);
-  }
-  function play(){
-   if(playing){pause();return}
-   if(!loaded&&!dead){video.play().catch(()=>{});return}
-   if(frame===last)jump(0);
-   started=performance.now();from=frame;
-   playState(true);
-   if(!dead)video.play().catch(()=>{if(!closed&&video.paused&&!dead)pause()});
-   raf=requestAnimationFrame(tick);
-  }
-  $('play').onclick=play;
-  $('prev').onclick=()=>jump(frame-1);$('next').onclick=()=>jump(frame+1);
-  seek.oninput=()=>jump(+seek.value);
-  $('speed').onclick=()=>{
-   if(dead&&playing){from=frame;started=performance.now()}
-   rate=rate===1 ? .5 : rate===.5 ? .25 : 1;video.playbackRate=rate;
-   $('speed').textContent=(en?String(rate):String(rate).replace('.',','))+'×';
-  };
-  $('sound').onclick=()=>{
-   video.muted=!video.muted;
-   $('sound').innerHTML=icon(video.muted?'M3 9h4l5-4v14l-5-4H3zM16 10l5 5 M21 10l-5 5':'M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6 M19 6q6 6 0 12');
-   press($('sound'),!video.muted);
-  };
-  $('trail').onclick=()=>{trails=!trails;board()};
-  $('numbers').onclick=()=>{jersey=!jersey;board()};
-  els('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
-  video.onpause=()=>{if(playing&&!dead&&video.paused)pause()};
-  video.onended=()=>jump(last);
-
-  // Two alternative sets of routes, sharing a single still. Coordinates are normalized
-  // to the actual picture, excluding letterboxing in both orientations.
-  const pad=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  pad.id='pad';pad.setAttribute('role','application');
-  pad.setAttribute('aria-label',t('План. Стрелки перемещают курсор, Enter ставит точку','Plan. Move with arrow keys, press Enter to place a point'));
-  const key='zv-goal-'+JSON.stringify([userId||'web',id,clip?[start,last,fps]:'video']);
-  const empty=()=>({at:null,A:[],B:[]});
-  let routes=empty(),saved=false,reset=false,origin=null,down=null,ghost=null,cursor=null;
-  const allowed=!!id&&(!!userId||!window.Telegram?.WebApp?.initData);
-  const valid=a=>Array.isArray(a)&&a.length<=8&&a.every(p=>Array.isArray(p)&&p.length===4&&p.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
-  if(allowed)try{
-   const r=JSON.parse(localStorage.getItem(key));
-   if(r&&Number.isInteger(r.at)&&r.at>=0&&valid(r.A)&&valid(r.B)&&(r.A.length||r.B.length)){routes=r;saved=true}
-  }catch{}
-  function save(){
-   if(!routes.A.length&&!routes.B.length)routes.at=null;
-   saved=false;
-   if(allowed)try{
-    if(routes.at===null)localStorage.removeItem(key);
-    else{localStorage.setItem(key,JSON.stringify(routes));saved=true}
-   }catch{}
-  }
-  const palette={A:'#1355df',B:'#c71b56'};
-  function draw(progress=1){
-   if(!pad.isConnected)return;
-   const w=300,h=Math.max(1,w*pad.clientHeight/(pad.clientWidth||w));
-   pad.setAttribute('viewBox','0 0 '+w+' '+h);
-   let s='';
-   const line=(k,[x,y,X,Y],tmp=false)=>{
-    const c=palette[k],a=x*w,b=y*h,dx=(X-x)*w,dy=(Y-y)*h;
-    const ang=Math.atan2(dy,dx)*180/Math.PI,len=Math.hypot(dx,dy)*progress;
-    s+=`<g transform="translate(${a} ${b}) rotate(${ang})" opacity="${tmp ? .62 : 1}">
-     <circle r="4.2" fill="${c}" stroke="white" stroke-width="1.6"/>
-     <path d="M0 0H${len}" stroke="white" stroke-width="5.6" stroke-linecap="round"/>
-     <path d="M0 0H${len}" stroke="${c}" stroke-width="3.1" stroke-linecap="round" ${k==='B'?'stroke-dasharray="6 5"':''}/>
-     <path d="M${len+3} 0l-12 -7 1 7-1 7z" stroke="#fff" stroke-width="1.3" fill="${c}"/></g>`;
-    if(progress<1){
-     s+=`<circle cx="${a+dx*progress}" cy="${b+dy*progress}" r="6.5" fill="${c}" stroke="white" stroke-width="2"/>`;
-    }
-   };
-   for(const k of ['A','B'])if(optKey.includes(k))routes[k].forEach(p=>line(k,p));
-   if(origin&&ghost)line(optKey,origin.concat(ghost),true);
-   if(origin)s+=`<circle cx="${origin[0]*w}" cy="${origin[1]*h}" r="7" stroke="white" stroke-width="2" fill="${palette[optKey]}"/>`;
-   if(cursor)s+=`<g transform="translate(${cursor[0]*w} ${cursor[1]*h})"><circle r="10" stroke-width="2" stroke="#03251a" fill="white" opacity=".85"/><path stroke="black" d="M-7 0H7M0 -7V7"/></g>`;
-   pad.innerHTML=s;
-  }
-  function locate(){
-   if(!pad.isConnected)return;
-   const box=pad.parentElement,r=clip?30/32:(video.videoWidth/video.videoHeight||1);
-   const w=Math.min(box.clientWidth,box.clientHeight*r),h=w/r;
-   Object.assign(pad.style,{width:w+'px',height:h+'px',left:(box.clientWidth-w)/2+'px',top:(box.clientHeight-h)/2+'px'});
-   draw();
-  }
-  const watch=typeof ResizeObserver==='function'?new ResizeObserver(locate):null;
-  watch?.observe($('movie'));watch?.observe($('ice'));
-  window.addEventListener('resize',locate);
-  function stopSim(){
-   cancelAnimationFrame(sim);sim=0;
-   $('run').textContent=t('Разыграть','Simulate');
-  }
-  const editable=()=>optKey==='A'||optKey==='B';
-  function controls(){
-   const real=optKey==='real',count=editable()?routes[optKey].length:0,any=routes.at!==null;
-   els('[data-opt]').forEach(b=>{
-    const k=b.dataset.opt;
-    press(b,k===optKey);
-    b.disabled=k==='AB'?!(routes.A.length&&routes.B.length):!clip&&!loaded;
-    b.classList.toggle('saved',!!routes[k]?.length);
-   });
-   $('act').hidden=real;
-   $('clear').disabled=!any;
-   $('clear').textContent=reset?t('Стереть оба?','Clear both?'):t('Сбросить','Reset');
-   $('undo').hidden=!editable();$('undo').disabled=!origin&&!count;
-   $('run').disabled=editable()&&!count;
-   $('anchor').textContent=any?t('Стоп-кадр ','Still at ')+clock(start+routes.at/fps):'';
-   $('desc').textContent=real?(any?
-    t('Откройте план для разбора на сохранённом кадре.','Choose a plan to return to your saved frame.'):
-    t('Выберите момент и откройте план A или B. Сравните два варианта на одном стоп-кадре.','Find a moment and open plan A or B to compare two plays on one still.')):
-    optKey==='AB'?t('A — синяя линия. B — розовый пунктир. Оба плана показаны на одном кадре.','A is solid blue. B is dashed pink. Both plans share the same still.'):
-    origin?t('Теперь укажите конец стрелки.','Now mark the end of the arrow.'):
-    count>=8?t('В этом плане уже 8 стрелок. Последнюю можно отменить.','This plan has 8 arrows. You can undo the last one.'):
-    t('Коснитесь начала и конца маршрута или проведите пальцем. Это ваша версия эпизода.','Tap a start and end point or drag. These are your own routes.');
-   $('disk').textContent=any?(saved?t('Планы сохранены на этом устройстве.','Plans saved on this device.'):t('Планы доступны до закрытия окна.','Plans are available until you close this window.')):'';
-  }
-  function plan(next){
-   if(next===optKey)return;
-   pause();stopSim();reset=false;
-   origin=down=ghost=cursor=null;
-   if(optKey==='real')oldView=view;
-   optKey=next;
-   const real=next==='real';
-   $('player').hidden=!real;
-   $('frameInfo').hidden=real;
-   pad.remove();
-   if(real)setView(dead?'ice':oldView);
-   else{
-    jump(routes.at??frame);
-    $('frameInfo').firstElementChild.textContent=t('Стоп-кадр ','Still at ')+clock(start+frame/fps);
-    setView(clip?'ice':'video');
-    (clip?$('ice'):$('movie')).append(pad);
-    pad.setAttribute('tabindex',editable()?'0':'-1');
-    pad.style.pointerEvents=editable()?'auto':'none';
-    locate();
-   }
-   controls();
-   if(!real)dialog.scrollTop=0;
-  }
-  els('[data-opt]').forEach(b=>b.onclick=()=>plan(b.dataset.opt));
-  $('return').onclick=()=>plan('real');
-  function commit(p){
-   if(origin&&Math.hypot(p[0]-origin[0],p[1]-origin[1])>.025){
-    routes.at=frame;routes[optKey].push(origin.concat(p));origin=null;save();
-   }else origin=p;
-   ghost=null;reset=false;draw();controls();
-  }
-  const point=e=>{
-   const r=pad.getBoundingClientRect();
-   return [clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)];
-  };
-  pad.onpointerdown=e=>{
-   if(!editable()||!e.isPrimary||e.button!==0||routes[optKey].length>=8)return;
-   stopSim();cursor=null;
-   pad.setPointerCapture(e.pointerId);
-   down=point(e);
-   if(!origin)origin=down;
-   draw();
-  };
-  pad.onpointermove=e=>{if(down&&e.isPrimary){ghost=point(e);draw()}};
-  pad.onpointercancel=()=>{origin=down=ghost=null;draw();controls()};
-  pad.onpointerup=e=>{
-   if(!down||!e.isPrimary)return;
-   down=null;commit(point(e));
-  };
-  pad.onkeydown=e=>{
-   if(!editable()||routes[optKey].length>=8||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;
-   e.preventDefault();stopSim();
-   cursor=cursor||[.5,.5];
-   const axis=['ArrowLeft','ArrowRight'].includes(e.key)?0:1;
-   if(e.key==='Enter'||e.key===' ')commit(cursor.slice());
-   else{
-    cursor[axis]=clamp(cursor[axis]+(['ArrowLeft','ArrowUp'].includes(e.key)?-1:1)*(e.shiftKey ? .01 : .04),0,1);
-    if(origin)ghost=cursor;
-    draw();
-   }
-  };
-  pad.onblur=()=>{cursor=ghost=null;draw()};
-  $('undo').onclick=()=>{
-   stopSim();reset=false;
-   if(origin)origin=ghost=null;
-   else{routes[optKey].pop();save()}
-   draw();controls();
-  };
-  $('clear').onclick=()=>{
-   if(!reset){reset=true;controls();return}
-   routes=empty();save();plan('real');
-  };
-  $('run').onclick=()=>{
-   if(sim){stopSim();draw();return}
-   reset=false;origin=ghost=cursor=null;controls();
-   const ts=performance.now();
-   $('run').textContent=t('Стоп','Stop');
-   const step=ms=>{
-    const u=clamp((ms-ts)/1600,0,1);
-    draw(u*u*(3-2*u));
-    if(u<1)sim=requestAnimationFrame(step);
-    else stopSim();
-   };
-   sim=requestAnimationFrame(step);
-  };
-
-  function failure(){
-   if(closed)return;
-   pause();dead=true;loaded=false;
-   $('error').hidden=false;
-   $('error').firstElementChild.textContent=clip?t('Видео недоступно. Можно смотреть схему.','Video unavailable. Board playback still works.'):t('Не удалось загрузить видео.','Video could not be loaded.');
-   $('sound').disabled=true;
-   if(clip)setView('ice');
-   else{$('player').hidden=true;$('options').hidden=true;stage.hidden=true}
-  }
-  video.onerror=failure;
-  video.onloadeddata=video.onseeked=video.onplaying=()=>{if(loaded&&!video.seeking)$('loading').hidden=true};
-  video.onloadedmetadata=()=>{
-   if(closed)return;
-   if(!Number.isFinite(video.duration)||video.duration<=0||(clip&&start+last/fps>video.duration)){failure();return}
-   const resume=!video.paused;
-   loaded=true;dead=false;
-   if(!clip)last=Math.max(0,Math.ceil(video.duration*fps)-1);
-   if(routes.at>last)routes=empty();
-   $('error').hidden=true;$('sound').disabled=false;$('options').hidden=false;stage.hidden=false;
-   $('player').hidden=optKey!=='real';
-   jump(frame);setView(view);controls();if(resume)play();
-  };
-  $('retry').onclick=()=>{pause();if(optKey!=='real')plan('real');view=clip?'both':'video';$('loading').hidden=false;video.load()};
-  const oldOverflow=html.style.overflow;
-  html.style.overflow='hidden';
-  function background(){if(document.hidden){pause();stopSim();draw()}}
-  document.addEventListener('visibilitychange',background);
-  dismiss=notify=>{
-   const pos=loaded?video.currentTime:start+frame/fps;
-   closed=true;dismiss=null;
-   pause();stopSim();watch?.disconnect();
-   document.removeEventListener('visibilitychange',background);
-   window.removeEventListener('resize',locate);
-   video.removeAttribute('src');video.load();
-   if(dialog.open)dialog.close();
-   dialog.remove();html.style.overflow=oldOverflow;
-   if(notify!==false)onClose?.(pos);
-   return true;
-  };
-  dialog.oncancel=e=>{e.preventDefault();window.closeGoalPro()};
-  $('back').onclick=()=>window.closeGoalPro();
-  document.body.appendChild(dialog);
-  if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');
-  $('back').focus({preventScroll:true});
-  frame=time>0?Math.max(0,indexAt(time)):0;
-  if(clip)frame=clamp(frame,0,last);
-  $('movie').onclick=e=>{if(e.target!==pad&&optKey==='real')play()};
-  setView(view);controls();
-  $('player').hidden=!clip;
-  video.src=url;
- };
-})();
-/* GOAL_PRO_END */
 </script>

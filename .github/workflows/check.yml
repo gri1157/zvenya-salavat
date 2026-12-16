@@ -37,11 +37,6 @@ jobs:
         run: python3 .github/server/test_live.py
       - name: Доставка Telegram и резервное табло (без сети)
         run: python3 .github/server/test_delivery.py
-      - name: Видео голов, уведомления и разметка Pro (без сети)
-        run: |
-          python3 .github/server/test_goal_analysis.py
-          python3 .github/server/test_goal_media.py
-          python3 .github/server/test_goal_notify.py
       - name: Сборная, Торос и Толпар (без сети)
         run: python3 .github/server/test_teams.py
       - name: Чат болельщиков (без сети)
