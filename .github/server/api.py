@@ -7372,7 +7372,12 @@ def tell_updated():
             save("owner")
     o = owner_id()
     if v and was and was != v and o:
-        tg("sendMessage", chat_id=int(o), text=f"🔄 Бот обновился сам: версия {v}.", disable_notification=True)
+        # Однократный вход в готовый разбор из обычной служебной строки владельцу.
+        # Права на Pro и доступность доски проверяются при открытии Mini App.
+        options = {}
+        if v == "1.115.192" and APP:
+            options["reply_markup"] = kb("Разбор 11 голов · Ак Барс — Салават", "?review=derby-20261216-5")
+        tg("sendMessage", chat_id=int(o), text=f"🔄 Бот обновился сам: версия {v}.", disable_notification=True, **options)
 
 
 if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--probe-se":

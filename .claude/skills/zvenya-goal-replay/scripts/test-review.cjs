@@ -79,8 +79,16 @@ const row={...g,who:'Галимов Артём',quote:123,src:'https://api-video
   await page.waitForFunction(()=>{const v=document.querySelector('#zvGoalPro div').shadowRoot.querySelector('video');return v.paused&&!v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-.082)<.003});
   await click('#prev');await click('#speed');
   assert.equal(await panel('video').evaluate(v=>v.playbackRate),.5);
+  assert(await panel('#ice').isVisible()&&await panel('video').isVisible());
   await shot('frames');
   await click('[data-opt="A"]');await scheme('movie-plans');
+  // На кадре и на льду разные координаты. Переключение не переносит фишки.
+  await click('[data-view="video"]');
+  assert.equal(await pad.locator('[data-marker]').count(),0);
+  await click('[data-pin="g"]');await tap(65,55);
+  assert.equal(await pad.locator('[data-marker]').count(),1);
+  await click('[data-view="both"]');
+  assert.equal(await pad.locator('[data-marker]').count(),3);
   await back();await openMovie();await click('[data-opt="AB"]');
   assert.equal(await pad.locator('[data-marker]').count(),3);
   await back();grid=false;await openMovie();await panel('#next').waitFor();
@@ -92,6 +100,10 @@ const row={...g,who:'Галимов Артём',quote:123,src:'https://api-video
   await sketch.click();await panel('#pad').waitFor();
   assert(await panel('video').isHidden());assert(await panel('#player').isHidden());
   assert.equal(await pad.locator('[data-marker]').count(),0);
+  assert(await panel('iframe').isVisible()&&await panel('#ice').isVisible());
+  await click('[data-view="ice"]');assert(await panel('iframe').isHidden());
+  await click('[data-view="video"]');assert(await panel('#ice').isHidden());
+  await click('[data-view="both"]');assert(await panel('iframe').isVisible());
   await scheme('khl-plans');
   await click('#return');
   assert(await page.evaluate(()=>window.initialFrame===document.querySelector('#zvPlayer iframe')));
@@ -103,6 +115,12 @@ const row={...g,who:'Галимов Артём',quote:123,src:'https://api-video
   await page.evaluate(()=>proSet({pro:'no'}));assert.equal(await pro.count(),0);
   assert.equal(await page.locator('#zvPlayer').count(),0);
   assert.equal(frameLoads,2);
+  await page.goto(site+'/?link#replay-'+day+'-1-1');
+  await sketch.click();
+  await panel('#next').waitFor();
+  assert(await panel('video').evaluate(v=>v.readyState>=1&&v.videoWidth>0));
+  assert(await panel('#ice').isVisible()&&await panel('video').isVisible());
+  await back();
   assert.deepEqual(errors,[]);
   console.log('OK Pro, '+(mp4?'MP4':'VP8')+', 25 fps, планы и фишки, сохранение, доска КХЛ, возврат без перезагрузки, отзыв Pro');
  } finally{await b.close()}

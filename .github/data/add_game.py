@@ -282,6 +282,11 @@ def build(h, raw, D, today):
         if gback:
             notes.append('вратари сыграли и убраны из травмированных/«Тороса»: ' + ', '.join(gback))
             out = out[:gs] + jdump(GINJ) + out[ge:]
+    # Устаревшая дата восстановления не должна примениться к новой травме.
+    if 'const RET=' in out:
+        ret, start, end = const(out, 'RET')
+        if played.intersection(ret):
+            out = out[:start] + jdump({n: v for n, v in ret.items() if n not in played}) + out[end:]
     # TEAMS по LTS, если там уже этот матч
     LTS, _, _ = const(out, 'LTS')
     TEAMS, ts, te = const(out, 'TEAMS')

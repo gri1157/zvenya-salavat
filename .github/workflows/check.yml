@@ -68,7 +68,9 @@ jobs:
       - name: Протоколы КХЛ (без сети)
         run: node .github/khl/test_todo.js
       - name: Сборщик матча (без сети)
-        run: python3 .github/data/test_add_game.py index.html
+        run: |
+          python3 .github/data/test_add_game.py index.html
+          python3 .github/data/test_availability.py
       - name: Календарь сезона (без сети)
         run: node .github/data/test_season.js
       - name: Браузер
@@ -78,9 +80,11 @@ jobs:
           node .github/khl/test_shot_map.js
           node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html /tmp/live-tabs
           node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-status.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html
       - name: Чаты трёх клубов в браузере (без сети)
