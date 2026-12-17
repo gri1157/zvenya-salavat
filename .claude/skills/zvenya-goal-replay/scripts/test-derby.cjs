@@ -102,8 +102,11 @@ async function session(browser, mode) {
     if (mode==='lite') assert.equal(await p.evaluate(()=>UI),'lite');
     assert.equal(await host.count(),0,'Разбор до проверки /me');
     assert.deepEqual(frames,[]);
+    // Ставим метку в исходном документе до ответа /me. Не держим evaluate
+    // открытым при смене маршрута. После перезагрузки метки уже не будет.
+    await p.evaluate(()=>{initialProfile.then(()=>{window.qaProfileDone=true})});
     release();
-    await p.evaluate(()=>initialProfile);
+    await p.waitForFunction(()=>window.qaProfileDone===true);
     if (mode!=='yes' && mode!=='lite') {
       await p.evaluate(()=>{location.hash='match-dynamics'});
       await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
