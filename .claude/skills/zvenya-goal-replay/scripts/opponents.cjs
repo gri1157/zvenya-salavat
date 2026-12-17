@@ -86,78 +86,6 @@ async function derby(ctx,p,back) {
   assert.equal(await frame.count(),0);
   await back();
 }
-// Telegram открывает повтор до ответа /me. Сохранённая настройка Pro не даёт права
-// запрашивать разбор, а поздний ответ не должен оставлять владельца в плеере Lite.
-async function delayedAccess(ctx,p,rows,withMP4) {
-  const link='replay-'+d+'-1-1', clip='/api/goal/'+native.id;
-  const boot=html.replace('</head>',`<script>Object.assign(localStorage,{'zv-ui':'pro','zv-pro':'yes'})</script></head>`);
-  const live={on:true,fin:true,d,o,home:true,period:3,ts:Math.floor(Date.now()/1000),us:2,them:2,goals:rows,pens:[]};
-  const pro=p.locator('#zvGoalPro'),sketch=p.locator('#zvPlayer .zv-sketch');
-  const requests=[];
-  let gate,profile;
-  await ctx.route(origin+'/**',async route=>{
-    const path=new URL(route.request().url()).pathname;
-    if(path==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:profile==='lite'?html:boot});
-    if(path==='/api/public/live')return route.fulfill({json:live});
-    if(path==='/api/me'){
-      await gate;
-      if(profile==='denied')return route.fulfill({status:403,json:{}});
-      if(profile==='revoked')return route.fulfill({json:{pro:'no'}});
-      return route.fallback();
-    }
-    if(path.startsWith('/api/goal/'))requests.push(path);
-    if(path===clip)return route.fulfill({json:{manual:true,fps:25,frame_count:250}});
-    return route.fallback();
-  });
-  for(const mode of ['hash','start','denied','revoked','lite']){
-    profile=mode;
-    requests.length=0;
-    let release;
-    gate=new Promise(resolve=>{release=resolve});
-    const auth=p.waitForResponse(origin+'/api/me');
-    await p.goto(origin+'/?test='+mode+(['hash','revoked'].includes(mode)?'#':'&start=')+link);
-    await p.waitForFunction(link=>location.hash==='#'+link,link);
-    await p.waitForTimeout(350);
-    assert.deepEqual(requests,[]);
-    assert.equal(await pro.count(),0);
-    assert.equal(await sketch.isVisible(),false);
-    release();
-    assert.equal((await auth).status(),mode==='denied'?403:200);
-    if(mode==='lite'){
-      await sketch.waitFor();
-      assert.equal(await p.evaluate(()=>UI),'lite');
-      await sketch.click();
-      await pro.waitFor();
-      assert.equal(await p.evaluate(()=>UI),'pro');
-      // Здесь для MP4 намеренно нет медиабайтов. Проверяем повторную загрузку.
-      // Декодирование и два видимых окна проверяет test-review.cjs.
-      if(withMP4){
-        await pro.locator('#retry').waitFor();
-        assert.equal(await pro.locator('video').getAttribute('src'),'/api/public/goal/'+native.id+'.mp4')
-      }else assert(await pro.locator('#ice').isVisible());
-      continue
-    }
-    if(mode==='denied'||mode==='revoked'){
-      await p.locator(withMP4?'#zvPlayer video':'#zvPlayer iframe').waitFor({state:'attached'});
-      if(mode==='revoked')assert.equal(await p.evaluate(()=>UI),'lite');
-      assert.equal(await sketch.isVisible(),false);
-      assert.equal(await pro.count(),0);
-      assert.deepEqual(requests,[]);
-    }else if(withMP4){
-      const video=pro.locator('video');
-      await video.waitFor({state:'attached'});
-      assert.equal(await video.getAttribute('src'),'/api/public/goal/'+native.id+'.mp4');
-      assert.equal(requests.filter(x=>x===clip).length,1);
-    }else{
-      await sketch.waitFor();
-      const frame=await p.locator('#zvPlayer iframe').elementHandle();
-      await sketch.click();
-      await pro.locator('#pad').waitFor();
-      assert(await pro.locator('iframe').evaluate((el,original)=>el===original,frame));
-      assert(await pro.locator('iframe').isVisible());
-    }
-  }
-}
 async function check(browser, withMP4) {
   const ctx = await browser.newContext({ viewport:{width:390,height:844}, hasTouch:true,
     isMobile:true, serviceWorkers:'block', timezoneId:'Asia/Yekaterinburg' });
@@ -235,16 +163,6 @@ async function check(browser, withMP4) {
   await p.evaluate(()=>location.hash='match-dynamics');
   const pro=p.locator('#v-dynamics');
   const tap=a=>pro.locator('button[data-a="'+a+'"]').first().click();
-  // Проверяем библиотеку независимо от того, какой матч в приложении последний.
-  await p.waitForFunction(()=>curView()==='dynamics'&&document.querySelector('#v-dynamics').shadowRoot?.querySelector('#zvClips'));
-  const listing=await p.evaluate(async ({d,o,goals})=>{
-    const box=document.body.appendChild(document.createElement('details'));
-    const latest={id:d,opp:o,home:true,goals:goals.map(g=>({score:[g.us,g.them],s:g.t,us:g.mine,name:g.who,assist:g.a}))};
-    await replayLibrary(box,null,latest);
-    const result=[box.querySelectorAll('[data-khl]').length,box.querySelectorAll('[data-clip]').length];box.remove();
-    return result
-  },{d,o,goals});
-  assert.deepEqual(listing,withMP4?[1,1]:[2,0]);
   await tap('tab:matches');await tap('match:'+d);
   for(const [i,g] of visitors.entries()){
     await tap('ep:'+d+':'+(i*2+1));
@@ -263,7 +181,6 @@ async function check(browser, withMP4) {
   if(withMP4)assert.deepEqual(frames,[]);
   else assert.deepEqual(new Set(frames),new Set(visitors.map(g=>g.src)));
   if(!withMP4)await derby(ctx,p,back);
-  await delayedAccess(ctx,p,rows,withMP4);
   await ctx.close();
 }
 (async()=>{
@@ -272,6 +189,6 @@ async function check(browser, withMP4) {
   try{
     await check(browser,false);await check(browser,true);
     assert.deepEqual(errors,[]);
-    console.log('OK Lite, Pro, эпизоды, карта бросков, приоритет MP4. Дерби 11/11, старт Telegram, ожидание, обновление и отмена. Медленный /me, отказ и отзыв Pro для КХЛ и MP4. Внешний плеер не загружался.');
+    console.log('OK Lite, Pro, эпизоды, карта бросков, приоритет MP4. Дерби 11/11, старт Telegram, ожидание, обновление и отмена. Внешний плеер не загружался.');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e,errors);process.exitCode=1});

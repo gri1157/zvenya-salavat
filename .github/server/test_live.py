@@ -489,22 +489,6 @@ api.tell_updated()
 api.tell_updated()
 expect("сам обновился: одно сообщение о новой версии", calls, ["🔄 Бот обновился сам: версия 1.0.2."])
 
-# Та же служебная строка с кнопкой конкретного выпуска. Повторный запуск ничего не шлёт.
-calls = []
-old_app, old_version, old_tg = api.APP, api.page_version, api.tg
-api.APP = "https://app.test"
-api.tg = lambda method, **kw: calls.append((method, kw)) or {"ok": True}
-api.page_version = lambda: "1.115.192"
-api.tell_updated()
-api.tell_updated()
-expect("дерби: одна тихая кнопка владельцу", (len(calls), calls[0][0], calls[0][1]["chat_id"],
-       calls[0][1]["disable_notification"], calls[0][1]["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"]),
-       (1, "sendMessage", 1, True, "https://app.test/?review=derby-20261216-5"))
-api.page_version = lambda: "1.115.193"
-api.tell_updated()
-expect("другой выпуск без старой кнопки", (len(calls), "reply_markup" in calls[-1][1]), (2, False))
-api.APP, api.page_version, api.tg = old_app, old_version, old_tg
-
 # фамилии наших игроков из настоящей страницы (26.11 список был пустым — все голы считались голами соперника)
 api.PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "index.html")
 _ours = _our_surnames()

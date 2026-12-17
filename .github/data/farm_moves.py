@@ -36,35 +36,10 @@ def note(x, key='toros'):
     return 'в составе %s на матч %d.%d (%s)' % (FARM[key][1], int(d), int(m), 'картинка состава в канале клуба' if x.get('src') == 'tg' else FARM[key][2])
 
 
-def latest_moves(teams):
-    """На игрока оставляем одну заявку. При равной дате берём первую, как tmFromSal."""
-    latest = {}
-    for key in FARM:
-        for row in ((teams or {}).get(key) or {}).get('from_sal') or []:
-            name, day = row.get('name'), row.get('d')
-            if not name or not isinstance(day, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
-                continue
-            if name not in latest or day > latest[name][1]['d']:
-                latest[name] = (key, row)
-    by_team = {key: [] for key in FARM}
-    for key, row in latest.values():
-        by_team[key].append(row)
-    return by_team
-
-
 def apply(h, from_sal, key='toros'):
     """Новый текст index.html и список изменений (from_sal — заявка команды key)."""
     mark = FARM[key][0]
-    rows = const(h, 'RAW')[0]
-    raw = {r[1] for r in rows if r[1]}
-    # Старый ответ сервера не отменяет свежую сверку или возвращение с игровым временем.
-    checked = const(h, 'ROSTER_AS_OF')[0] if 'const ROSTER_AS_OF=' in h else ''
-    last = {}
-    for day, _, _, keepers, skaters, *_ in const(h, 'AH')[0]:
-        if day >= checked:
-            for name, sec, *_ in list(keepers) + [(rows[i][1], t) for i, t, *_ in skaters]:
-                if sec and sec > 0:
-                    last[name] = max(day, last.get(name, ''))
+    raw = {r[1] for r in const(h, 'RAW')[0] if r[1]}
     gk = goalies(h)
     done = []
     for c, names in (('INJ', raw - gk), ('GINJ', gk)):
@@ -72,9 +47,7 @@ def apply(h, from_sal, key='toros'):
         ch = False
         for x in from_sal:
             n = x.get('name')
-            day = x.get('d') or ''
-            if (n not in names or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day)
-                    or day < checked or day <= last.get(n, '') or (m.get(n) or [''])[0] in (mark, 'не в команде')):
+            if n not in names or (m.get(n) or [''])[0] == mark:
                 continue
             m[n] = [mark, note(x, key)]
             ch = True
@@ -98,11 +71,12 @@ def main():
         return
     h = open(path, encoding='utf-8').read()
     out, done = h, []
-    for key, fs in latest_moves(j).items():
+    for key in FARM:
+        fs = ((j or {}).get(key) or {}).get('from_sal') or []
         out, dn = apply(out, fs, key)
         done += dn
         if not dn:
-            print('новых игроков «Салавата» в заявке %s нет (после сверки: %d)' % (FARM[key][1], len(fs)))
+            print('новых игроков «Салавата» в заявке %s нет (сервер: %d)' % (FARM[key][1], len(fs)))
     if done:
         print('\n'.join(done))
     if done and '--dry' not in sys.argv:
