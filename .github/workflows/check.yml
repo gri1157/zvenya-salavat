@@ -38,8 +38,6 @@ jobs:
           node .github/qa/check-pipelines.cjs
           node .github/qa/test-score.cjs
           node .github/data/test_league_games.js
-          node .github/data/test_postgame_recovery.cjs
-          python3 .github/data/test_diff_report.py
           for suite in pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto; do
             python3 ".github/server/test_$suite.py"
           done

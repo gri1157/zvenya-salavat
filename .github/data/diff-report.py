@@ -23,31 +23,6 @@ def load(path):
     return out
 
 
-def returned_players(old, new):
-    """Снятие отметки об отсутствии проверяем только по новым матчам и времени на льду."""
-    previous = {g['d'] for g in old.get('GAMES') or []}
-    previous.update(row[0] for row in old.get('AH') or [])
-    last = max(previous, default='')
-    added = {g['d']: g for g in new.get('GAMES') or [] if g['d'] > last}
-    raw, players = new.get('RAW') or [], set()
-    before = {r[1]: r for r in old.get('RAW') or []}
-    for day, _, _, goalies, skaters in new.get('AH') or []:
-        if day not in added:
-            continue
-        dressed = added[day].get('dr') or []
-        for i, seconds, *_ in skaters:
-            if not (type(i) is int and 0 <= i < len(raw) and i in dressed and seconds > 0):
-                continue
-            number, name, _, games = raw[i][:4]
-            prior = before.get(name)
-            if prior and prior[0] in (0, number) and games > prior[3]:
-                players.add(name)
-        for name, seconds, *_ in goalies:
-            if seconds > 0 and name not in before:
-                players.add(name)
-    return players
-
-
 old, new = load(sys.argv[1]), load(sys.argv[2])
 bad, info = [], []
 
@@ -62,12 +37,6 @@ for k in new:
         dele = [x for x in o if x not in n]
         chg = [x for x in n if x in o and n[x] != o[x]]
         info.append('%s: добавлено %d, изменено %d, удалено %d' % (k, len(add), len(chg), len(dele)))
-        if k == 'INJ' and dele:
-            verified = returned_players(old, new)
-            back = [name for name in dele if name in verified]
-            if back:
-                info.append('INJ: вышли на лёд в новом матче — ' + ', '.join(back))
-            dele = [name for name in dele if name not in verified]
         if dele:
             bad.append('%s: пропали записи %s' % (k, dele[:5]))
     else:

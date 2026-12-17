@@ -1396,25 +1396,9 @@ def bot_status(now=None):
 
     past = sorted(d for d, g in cal.items() if g["kickoff"] + 3 * 3600 < now and not awaiting_finish(d, g))
     last = past[-1] if past else None
-    out["forecast"] = None
     if last:
         g, live = cal[last], sent.get(last + "live") or {}
         age = (t.date() - datetime.strptime(last, "%Y-%m-%d").date()).days
-        # В статусе только счётчики. Даже при утрате псевдонима учитываем сам
-        # прогноз, но не создаём новый pid и не засчитываем чужой результат.
-        with LOCK:
-            pids = load("pids")
-            expected = [pids.get(uid) for uid, game in load("game").items()
-                        if now >= g.get("deadline", g["kickoff"]) and last in game.get("picks", {})]
-        scores = results().get(last, {}).get("s") or {}
-        scored = sum(1 for pid in set(expected) if pid and isinstance(scores.get(pid), dict)
-                     and type(scores[pid].get("tot")) in (int, float))
-        missing = len(expected) - scored
-        out["forecast"] = dict(d=last, closed=len(expected), scored=scored, missing=missing,
-                               sent=bool(sent.get(last + "res")))
-        if expected and (age > 1 or (age == 1 and (t.hour, t.minute) >= (15, 40))):
-            chk(f"{last}: очки за все закрытые прогнозы", missing == 0,
-                f"Начислено {scored} из {len(expected)}, пропущено {missing}")
         after = [r for r in rows if g["kickoff"] <= r["t"] < g["kickoff"] + 12 * 3600]
         has = lambda w: any(w in r["text"] for r in after)
         log_from = min([r["t"] for r in rows] or [now])
