@@ -133,16 +133,25 @@ _, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) 
 import farm_moves as F
 GK = sorted(F.goalies(h))
 _, g1, g2 = A.const(x, 'GINJ'); x = x[:g1] + A.jdump({n: ['в Торосе', 'проверка'] for n in GK}) + x[g2:]
+_, r1, r2 = A.const(x, 'RET')
+x = x[:r1] + A.jdump({n: ['2026-12-01', 'оценка'] for n in GK}) + x[r2:]
 out, summary, notes = A.build(x, raw, D, '2026-11-28')
 left = A.const(out, 'GINJ')[0]
-ok = 0 < len(left) < len(GK) and any('вратари сыграли' in n for n in notes)
+ok = set(A.const(out, 'RET')[0]) == set(left) and 0 < len(left) < len(GK) and any('вратари сыграли' in n for n in notes)
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'вратари, сыгравшие 26.11, убраны из GINJ; остальные (%d из %d) на месте' % (len(left), len(GK)))
 # farm_moves: кого сервер видел в составе «Тороса» — «в Торосе» у «Салавата»; уже отмеченных и чужих не трогает
 INJ0 = A.const(h, 'INJ')[0]; GINJ0 = A.const(h, 'GINJ')[0]
 sk = [r[1] for r in A.const(h, 'RAW')[0] if r[1] and r[1] not in INJ0 and r[1] not in GK][0]
 gk = [n for n in GK if n not in GINJ0][0]
 fs = [{'name': sk, 'd': '2026-12-11', 'o': 'Динамо СПб'}, {'name': gk, 'd': '2026-12-11', 'o': 'Динамо СПб'}, {'name': 'Нет Такого', 'd': '2026-12-11', 'o': 'Динамо СПб'}]
-out, done = F.apply(h, fs)
+ok = F.apply(h, fs)[1] == []
+bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'сверку не перезаписывает устаревшая заявка фарма')
+# Воспроизводим состояние до этой заявки для положительного сценария.
+_, i1, i2 = F.const(h, 'ROSTER_AS_OF')
+early = h[:i1] + '"2026-12-10"' + h[i2:]
+_, i1, i2 = F.const(early, 'AH')
+early = early[:i1] + A.jdump([a for a in AH if a[0] < '2026-12-11']) + early[i2:]
+out, done = F.apply(early, fs)
 I2, G2 = A.const(out, 'INJ')[0], A.const(out, 'GINJ')[0]
 ok = (I2.get(sk) == ['в Торосе', 'в составе «Тороса» на матч 11.12 (онлайн-трансляция ВХЛ)'] and G2.get(gk, [''])[0] == 'в Торосе'
       and gk not in I2 and len(done) == 2 and 'Нет Такого' not in out and F.apply(out, fs)[1] == []

@@ -34,6 +34,8 @@ node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html "$out/lineup-u
 node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html > "$out/midnight.txt" 2>&1; echo "midnight exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html "$out/periods" > "$out/periods.txt" 2>&1; echo "periods exit=$?" >> "$out/summary.txt"
 node .github/khl/test_todo.js > "$out/khl.txt" 2>&1; echo "khl exit=$?" >> "$out/summary.txt"
+python3 .github/data/test_availability.py > "$out/availability.txt" 2>&1; echo "availability exit=$?" >> "$out/summary.txt"
+node .claude/skills/zvenya-app/scripts/test-status.cjs index.html "$out/status-ui" > "$out/status-ui.txt" 2>&1; echo "status-ui exit=$?" >> "$out/summary.txt"
 python3 .github/data/test_add_game.py index.html > "$out/addgame.txt" 2>&1; echo "addgame exit=$?" >> "$out/summary.txt"
 cmp -s index.html "$out/before.html" || echo "WARN index.html changed by test_add_game" >> "$out/summary.txt"
 node .github/data/test_season.js > "$out/season.txt" 2>&1; echo "season exit=$?" >> "$out/summary.txt"

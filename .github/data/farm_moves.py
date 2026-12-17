@@ -39,7 +39,16 @@ def note(x, key='toros'):
 def apply(h, from_sal, key='toros'):
     """Новый текст index.html и список изменений (from_sal — заявка команды key)."""
     mark = FARM[key][0]
-    raw = {r[1] for r in const(h, 'RAW')[0] if r[1]}
+    rows = const(h, 'RAW')[0]
+    raw = {r[1] for r in rows if r[1]}
+    # Старый ответ сервера не отменяет свежую сверку или возвращение с игровым временем.
+    checked = const(h, 'ROSTER_AS_OF')[0] if 'const ROSTER_AS_OF=' in h else ''
+    last = {}
+    for day, _, _, keepers, skaters, *_ in const(h, 'AH')[0]:
+        if day >= checked:
+            for name, sec, *_ in list(keepers) + [(rows[i][1], t) for i, t, *_ in skaters]:
+                if sec and sec > 0:
+                    last[name] = max(day, last.get(name, ''))
     gk = goalies(h)
     done = []
     for c, names in (('INJ', raw - gk), ('GINJ', gk)):
@@ -47,7 +56,9 @@ def apply(h, from_sal, key='toros'):
         ch = False
         for x in from_sal:
             n = x.get('name')
-            if n not in names or (m.get(n) or [''])[0] == mark:
+            day = x.get('d') or ''
+            if (n not in names or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day)
+                    or day < checked or day <= last.get(n, '') or (m.get(n) or [''])[0] in (mark, 'не в команде')):
                 continue
             m[n] = [mark, note(x, key)]
             ch = True
