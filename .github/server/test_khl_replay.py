@@ -1,5 +1,6 @@
 """Повторы КХЛ для голов обеих команд. Подменяем календарь и ответ КХЛ, сеть отключена."""
 import json
+import os
 import tempfile
 import unittest
 import threading
@@ -118,14 +119,29 @@ class Replay(unittest.TestCase):
     def test_new_goal_while_offline_keeps_verified_replays_until_expiry(self):
         with patch.object(khl.time, "monotonic", return_value=1):
             original = self.get()
+        stamp = self.file.stat().st_mtime_ns
         self.archive["gl"].append([2700, 0, "Сучков"])
         self.store()
+        # Записи могли попасть на одну отметку часов файловой системы.
+        os.utime(self.file, ns=(stamp, stamp))
         with patch.object(khl, "_get", side_effect=TimeoutError):
             for now in (2, 35, 178, 182):
                 with patch.object(khl.time, "monotonic", return_value=now):
                     self.assertEqual(self.get(), original if now < 181 else [])
         self.goals.append(goal(2700, "2:1", "Сучков Егор", 32, 2924902))
-        self.assertEqual(len(self.get()), 3)
+        # Остаёмся на той же шкале времени, не зависим от uptime машины.
+        with patch.object(khl.time, "monotonic", return_value=191):
+            self.assertEqual(len(self.get()), 3)
+
+    def test_same_size_same_timestamp_still_rechecks_author(self):
+        first = self.get()
+        self.assertEqual(len(first), 2)
+        before = self.file.stat()
+        self.archive["gl"][0][2] = "А" * len(self.archive["gl"][0][2])
+        self.store()
+        os.utime(self.file, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(before.st_size, self.file.stat().st_size)
+        self.assertEqual(self.get(), first[1:])
 
     def test_review_and_revoked_video_invalidate_only_affected_goal(self):
         original = self.get()
