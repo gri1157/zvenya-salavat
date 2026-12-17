@@ -2,6 +2,7 @@
 import unittest
 
 from availability import FIELDS, const, fingerprint, jdump, reconcile, snapshot
+from farm_moves import apply, latest_moves
 
 
 class Availability(unittest.TestCase):
@@ -55,6 +56,21 @@ class Availability(unittest.TestCase):
         result = reconcile(self.page(), self.data)
         self.assertIn('Александр Комаров', const(result, 'INJ')[0])
         self.assertIn('Иван Бочаров', const(result, 'GINJ')[0])
+
+    def test_latest_farm_lineup_wins(self):
+        skater, goalie = 'Егор Сучков', 'Иван Бочаров'
+        teams = {
+            'toros': {'from_sal': [{'name': skater, 'd': '2026-12-20'}, {'name': goalie, 'd': '2026-12-18'}]},
+            'tolpar': {'from_sal': [{'name': skater, 'd': '2026-12-18'}, {'name': goalie, 'd': '2026-12-20'}]},
+        }
+        page = reconcile(self.page(), self.data)
+        for club, rows in latest_moves(teams).items():
+            page, changes = apply(page, rows, club)
+            self.assertEqual(len(changes), 1)
+        self.assertEqual(const(page, 'INJ')[0][skater][0], 'в Торосе')
+        self.assertEqual(const(page, 'GINJ')[0][goalie][0], 'в Толпаре')
+        teams['tolpar']['from_sal'][0]['d'] = '2026-12-20'
+        self.assertEqual(latest_moves(teams)['toros'][0]['name'], skater)
 
     def test_newer_data(self):
         with self.assertRaisesRegex(ValueError, 'последнему матчу'):

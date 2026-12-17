@@ -80,6 +80,7 @@ jobs:
           node .github/khl/test_shot_map.js
           node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html /tmp/live-tabs
           node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html

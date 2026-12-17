@@ -27,6 +27,7 @@ node .github/qa/check-engine.cjs index.html > "$out/dynamics-engine.txt" 2>&1; e
 node .claude/skills/zvenya-app/scripts/test-dynamics.cjs index.html "$out/dynamics" > "$out/dynamics-ui.txt" 2>&1; echo "dynamics-ui exit=$?" >> "$out/summary.txt"
 node .github/khl/test_shot_map.js > "$out/shot-map.txt" 2>&1; echo "shot-map exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html "$out/heat-ui" > "$out/heat-ui.txt" 2>&1; echo "heat-ui exit=$?" >> "$out/summary.txt"
+node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html > "$out/derby-ui.txt" 2>&1; echo "derby-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html "$out/opponents" > "$out/opponents.txt" 2>&1; echo "opponents exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html "$out/live-tabs" > "$out/live-tabs.txt" 2>&1; echo "live-tabs exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html > "$out/video-review.txt" 2>&1; echo "video-review exit=$?" >> "$out/summary.txt"
