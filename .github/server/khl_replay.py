@@ -38,9 +38,10 @@ def _get(path):
 
 
 @lru_cache(maxsize=1)
-def _league(path, mtime):
-    with path.open(encoding="utf-8") as file:
-        rows = json.load(file)["g"]
+def _league(content):
+    # Два обновления подряд могут совпасть по времени и размеру, в том числе при правке автора.
+    # Один снимок небольшого архива служит и ключом, и исходником для разбора.
+    rows = json.loads(content)["g"]
     return {g["d"]: g for g in rows.values() if SAL in (g["h"], g["a"]) and g.get("gl")}
 
 
@@ -51,7 +52,7 @@ def _source(api, day):
     if current and live.get("cancelled"):
         return None
     path = Path(api.PAGE).parent / ".github" / "data" / "league-games.json"
-    game = _league(path, path.stat().st_mtime_ns).get(day) if path.is_file() else None
+    game = _league(path.read_bytes()).get(day) if path.is_file() else None
     goals = []
     if current and (not live.get("fin") or not game):
         home = live["home"]

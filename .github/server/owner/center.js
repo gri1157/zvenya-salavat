@@ -352,8 +352,10 @@ function run(a){
  if(k==='mailFilter'){filter=v;render(true);return}
  if(k==='github'){
   const target=s.rollback,version=/^1\.115\.(\d+)$/.exec(s.version);
-  const previous=version?Number(version[1])-1:0;
-  if(previous>0&&target?.version===s.version&&target.base==='1.115.'+previous&&
+  // При пропущенном выпуске возвращаемся к последней рабочей версии.
+  const base=/^1\.115\.([1-9]\d*)$/.exec(target?.base||'');
+  const previous=base?Number(base[1]):0;
+  if(version&&previous>0&&previous<Number(version[1])&&target?.version===s.version&&target.base==='1.115.'+previous&&
      target.url==='https://github.com/gri1157/zvenya-salavat/compare/main...rollback/'+s.version+'-to-'+previous+'?expand=1'){
    try{tg.openLink(s.rollback.url)}catch{window.open(s.rollback.url,'_blank','noopener,noreferrer')}
   }return
