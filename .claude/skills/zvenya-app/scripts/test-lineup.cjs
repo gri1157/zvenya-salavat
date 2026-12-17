@@ -5,9 +5,11 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const [file='index.html',out]=process.argv.slice(2),origin='https://lineup.test';
 const source=fs.readFileSync(file,'utf8');
-const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+source+'</body></html>';
-const calendar=JSON.parse(source.match(/^const CAL=(.*);/m)[1]);
-const [day,,opp]=calendar.find(row=>row[0]==='2026-12-16')||calendar.at(-1);
+// В тестовой странице воспроизводим утро до игры. В рабочем архиве матч уже может быть сыгран.
+const day='2026-12-16',opp='Ак Барс';
+const fixture=source.replace(/^const GAMES=(.*);/m,(_,json)=>'const GAMES='+JSON.stringify(JSON.parse(json).filter(g=>g.d<day))+';')
+ .replace(/^const CAL=(.*);/m,'const CAL='+JSON.stringify([[day,'19:30',opp,0]])+';');
+const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+fixture+'</body></html>';
 const time=new Date(day+'T10:00:00+05:00'),at=time.getTime()/1000;
 const dateText=d=>d.split('-').reverse().join('.');
 const earlier=new Date(time.getTime()-86400000).toISOString().slice(0,10);
@@ -60,6 +62,7 @@ async function run(b,{width,lang,theme,mode}){
  await p.goto(origin+'/'+(pro?'#match':hash+'?tgWebAppData=demo'));
  await p.waitForFunction(d=>location.hash==='#lineup-'+d&&LINEUP?.date===d,day);
  await box.waitFor();
+ assert.equal(await p.evaluate(()=>nextDate()),day,'Заявка должна относиться к предстоящей игре');
  assert.equal(await p.locator('html').getAttribute('data-ui'),mode);
  assert.match(await box.innerText(),en?/Lines not announced/:/Без распределения по звеньям/);
  assert.match(await box.innerText(),en?/Starters/:/В старте/);
