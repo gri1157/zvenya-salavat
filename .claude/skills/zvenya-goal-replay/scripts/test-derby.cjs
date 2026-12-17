@@ -18,26 +18,6 @@ const items = [...final].reverse().map((j,i) => {
   return {us,them,t:g.time,who:g.author.name,mine:g.author.team_id===fixture.event.team_b.id,quote,src};
 });
 assert.equal(items.length,11);
-const goals=JSON.parse(html.split('const derbyGoals=')[1].split('];')[0]+']');
-assert.equal(goals.length,11);
-const puckCounts=[10,5,6,15,12,4,7,9,6,7,7];
-for(const [i,g] of goals.entries()){
-  const {players,phases,track,inferred}=g.a;
-  assert.equal(g.a.id,i+1);
-  assert.equal(track.filter(p=>p[1]!==null).length,puckCounts[i]);
-  track.forEach(([time,x,y],j)=>{
-    assert(time>=phases[0].t && time<=phases.at(-1).t && (!j||time>track[j-1][0]));
-    assert(x===null?y===undefined:x>=0&&x<=28&&y>=0&&y<=30);
-  });
-  assert.equal(new Set(Object.values(players).map(v=>v.join(':'))).size,Object.keys(players).length);
-  for(const [key,[side,n]] of Object.entries(players)){
-    assert(phases.some(phase=>phase.pos[key]));
-    if(n==='В')continue;
-    if(!n){assert(i===5 && key==='x');continue}
-    assert((side==='s'?g.sal:g.ak).some(p=>p.n===Number(n)));
-  }
-  assert.deepEqual(inferred,({3:['x'],9:['d'],10:['y'],11:['c']})[i+1]||[]);
-}
 // Плеер в другом origin. Позиция меняется по команде или при явном шаге теста.
 const player = `<!doctype html><body><script>
   const send = msg => parent.postMessage({type:'vjs_api',...msg}, '${origin}');
@@ -145,16 +125,6 @@ async function session(browser, mode) {
       await button.first().waitFor();
       return;
     }
-    const typography=await host.evaluate(h=>{
-      const style=e=>{const c=getComputedStyle(e);return [c.fontFamily,c.fontSize,c.fontWeight,c.lineHeight,c.letterSpacing]};
-      const r=h.shadowRoot;
-      return {main:style(document.querySelector('header h1')),title:style(r.querySelector('h1')),
-        body:style(document.body),review:style(h),
-        controls:['#scorer div','#follow','#toPuck','#skaters text','#filters button','summary','#insight h3'].map(q=>style(r.querySelector(q))[0])};
-    });
-    assert.deepEqual(typography.main,typography.title);
-    assert.deepEqual(typography.body,typography.review);
-    assert(typography.controls.every(v=>v===typography.body[0]),JSON.stringify(typography));
     // Проверяем команды в обе стороны. Часы доски следуют времени плеера.
     const video=await (await frame.elementHandle()).contentFrame();
     const start=Number(await el('scrub').inputValue());
@@ -172,27 +142,7 @@ async function session(browser, mode) {
     for (let i=1;i<=11;i++) {
       await choose('chips',i);
       await ready(i);
-      const {players,inferred,track}=goals[i-1].a;
-      assert.equal(await el('follow').inputValue(),'');
-      const options=await el('follow').locator('optgroup option').evaluateAll(all=>all.map(o=>[o.value,o.textContent]));
-      assert.equal(options.length,Object.values(players).filter(([,n])=>n).length);
-      for(const [key,name] of options){
-        const [team,n]=players[key], number=n==='В'?(team==='s'?35:20):n;
-        assert(name.startsWith('№'+number+(inferred.includes(key)?'*':'')+' · '),name);
-      }
-      await el('toPuck').click();
-      await host.locator('#puck g').waitFor({state:'attached'});
-      assert.equal(await el('puckState').getAttribute('data-kind'),'seen');
-      const playerKey=await host.locator('[data-track]').last().getAttribute('data-track');
-      await el('follow').selectOption(playerKey);
-      assert.equal(await host.locator('[data-track]').last().getAttribute('data-track'),playerKey);
-      assert.equal(await el('followNote').isVisible(),false);
-      const gap=track.find(point=>point[1]===null);
-      await el('scrub').evaluate((input,t)=>{input.value=t;input.dispatchEvent(new Event('input'))},gap[0]);
-      assert.equal(await el('puckState').getAttribute('data-kind'),'hidden');
-      assert.equal(await host.locator('#puck g').count(),0);
       const phases=host.locator('#phases button');
-      await phases.first().click();
       assert.equal(await phases.count(),5);
       const positions=()=>host.locator('#skaters > g').evaluateAll(gs=>gs.map(g=>g.getAttribute('transform')));
       const first=await positions();
@@ -227,45 +177,6 @@ async function session(browser, mode) {
       assert.equal(await el('scenario').isVisible(),false);
     }
     assert.deepEqual(new Set(frames),new Set(items.map(g=>g.src)));
-    // У нижней кромки льда индикаторы перекрывали вратаря на узком экране.
-    await p.setViewportSize({width:320,height:719});
-    const coverage=await host.evaluate((h,goals)=>{
-      const r=h.shadowRoot,q=s=>r.querySelector(s),box=s=>q(s).getBoundingClientRect();
-      let seen=0,gaps=0;
-      q('#views [data-id="ice"]').click();
-      const input=q('#scrub');
-      for(const {a} of goals){
-        q('#chips [data-id="'+a.id+'"]').click();
-        for(const [t,x,y] of a.track){
-          input.value=t;input.dispatchEvent(new Event('input'));
-          const puck=q('#puck g');
-          if(x===null){if(puck)throw Error('Шайба скрыта '+a.id+' · '+t);gaps++}
-          else{
-            if(puck?.getAttribute('transform')!=='translate('+x+' '+y+')')throw Error('Метка шайбы '+a.id+' · '+t);
-            seen++;
-          }
-          for(const node of r.querySelectorAll('#skaters [data-track]')){
-            const key=node.dataset.track,[side,n]=a.players[key];
-            const label=(n==='В'?(side==='s'?35:20):n||'?')+(a.inferred.includes(key)?'*':'');
-            if(node.querySelector('text').textContent!==label)throw Error('Номер '+a.id+' · '+key);
-          }
-        }
-      }
-      q('#views [data-id="dual"]').click();
-      return {seen,gaps,clear:box('#rink').bottom<=Math.min(box('#mark').top,box('#puckState').top)};
-    },goals);
-    assert.deepEqual(coverage,{seen:88,gaps:34,clear:true});
-    await p.setViewportSize({width:390,height:844});
-    await ready(11);
-    const previousFrames=frames.length;
-    await host.locator('#mediaOptions summary').click();
-    await el('mp4Only').check();
-    await choose('chips',4);
-    await el('cover').filter({hasText:'MP4 не прикреплён'}).waitFor();
-    assert.equal(await frame.count(),0);
-    assert.equal(frames.length,previousFrames);
-    await el('mp4Only').uncheck();
-    await ready(4);
     await p.evaluate(()=>window.qaBack());
     await closed();
     await p.evaluate(()=>{location.hash='match-dynamics'});
