@@ -269,7 +269,7 @@ def build(h, raw, D, today):
         out = out[:mm.start()] + new + out[mm.end():]
     # INJ: кто сыграл — уже в строю
     INJ, is_, ie = const(out, 'INJ')
-    played = {RAW[s['i']][1] for s in skaters} | {g['app'] for g in goalies}
+    played = {RAW[s['i']][1] for s in skaters if s['toi'] > 0} | {g['app'] for g in goalies if g['toi'] > 0}
     back = [n for n in INJ if n in played]
     for n in back: INJ.pop(n)
     if back: notes.append('сыграли и убраны из травмированных/«Тороса»: ' + ', '.join(back))

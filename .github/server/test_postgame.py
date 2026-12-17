@@ -109,6 +109,51 @@ class Postgame(unittest.TestCase):
         self.assertFalse(api.shootout_tick(MORNING + 60))
         self.assertFalse(api.razbor_tick(MORNING + 60))
 
+    def forecast_status(self, stamp):
+        def readonly(*args, **kwargs):
+            raise AssertionError("Чтение статуса не должно менять данные")
+
+        with patch.multiple(api, pid_of=readonly, save=readonly,
+                            calendar=lambda: {DAY: dict(GAME, deadline=KICK - 600)},
+                            ftg=dict, farm_img_list=list, ko_file=dict, season_info=dict,
+                            ocr_status=dict, teams_public=lambda now: {}, nat_calendar=dict,
+                            live_warnings=lambda now: []), patch.object(api.subprocess, "run", side_effect=OSError):
+            result = api.bot_status(stamp)
+        checks = [c["ok"] for c in result["checks"] if "закрытые прогнозы" in c["name"]]
+        return result["forecast"], checks
+
+    def test_forecast_coverage_and_cutoff(self):
+        cutoff = datetime(2026, 12, 5, 15, 40, tzinfo=api.UFA).timestamp()
+        pids = api.load("pids")
+        pids.update({"1": "first", "2": "second", "4": "extra"})
+        for uid in ("1", "2", "3", "4"):
+            day = DAY if uid != "4" else "2026-12-03"
+            api.load("game")[uid] = {"picks": {day: {"gf": 2, "ga": 1}}}
+        scores = {"first": {"tot": 0}, "second": {}, "extra": {"tot": 33}, "other": {"tot": 5}}
+        Path(api.RESULTS).write_text(json.dumps({DAY: {"s": scores}}), encoding="utf8")
+        before = dict(d=DAY, closed=3, scored=1, missing=2, sent=False)
+        self.assertEqual(self.forecast_status(cutoff - 1), (before, []))
+        self.assertEqual(self.forecast_status(cutoff), (before, [False]))
+        self.assertNotIn("3", pids)
+        api.load("sent")[DAY + "res"] = int(cutoff)
+        self.assertEqual(self.forecast_status(cutoff + 60), (dict(before, sent=True), [False]))
+        pids["3"] = "third"
+        scores.update(second={"tot": 8}, third={"tot": 2})
+        Path(api.RESULTS).write_text(json.dumps({DAY: {"s": scores}}), encoding="utf8")
+        api._res["mtime"] = 0
+        complete = dict(d=DAY, closed=3, scored=3, missing=0, sent=True)
+        self.assertEqual(self.forecast_status(cutoff + 120), (complete, [True]))
+        self.assertFalse(self.sent)
+
+    def test_forecast_without_picks_or_results(self):
+        self.assertEqual(self.forecast_status(KICK), (None, []))
+        later = KICK + 2 * 86400
+        empty = dict(d=DAY, closed=0, scored=0, missing=0, sent=False)
+        self.assertEqual(self.forecast_status(later), (empty, []))
+        api.load("game")["1"] = {"picks": {DAY: {"gf": 2, "ga": 1}}}
+        self.assertEqual(self.forecast_status(later), (dict(empty, closed=1, missing=1), [False]))
+        self.assertFalse(self.sent)
+
     def test_missing_intermission_and_stat(self):
         for snaps in ({"1": {"sog": [7, 9], "blk": [4, 2]}}, {}):
             with self.subTest(snaps=snaps):
