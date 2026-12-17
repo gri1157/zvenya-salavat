@@ -16,7 +16,7 @@ VIDEO_MAX, JSON_MAX = 20 * 1024 ** 2, 2 * 1024 ** 2
 CACHE_MAX, PER_TEAM = 512 * 1024 ** 2, 20
 ID = re.compile("[0-9a-f]{32}")
 SCORE = re.compile(r"/goal(?:@\w+)?\s+(sal|toros|tolpar|nat)\s+(\d{4}-\d\d-\d\d)\s+(\d{1,2}):(\d{1,2})", re.ASCII)
-HELP = ("Ответьте на уведомление о любом голе, включая гол соперника, одним видео MP4 (H.264, до 20 МБ). "
+HELP = ("Ответьте на уведомление о любом голе, включая гол соперника, одним MP4 (H.264, до 20 МБ) как видео или файлом. "
         "Оно появится в трансляции и в самом уведомлении. Присылайте только разрешённые для показа ролики.\n\n"
         "Можно отправить видео с подписью, например\n/goal sal 2026-12-06 2:1\n"
         "Коды команд — sal, toros, tolpar, nat. Сначала голы выбранной команды, даже в гостях.\n\n"
@@ -165,9 +165,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _telegram = urllib.request.build_opener(_NoRedirect)
 
 
-def _download(api, media, is_video, dest):
+def _download(api, media, is_video, dest, document=False):
     # Только getFile. URL из подписи и имя файла от отправителя никогда не используются.
-    folder, limit = ("videos", VIDEO_MAX) if is_video else ("documents", JSON_MAX)
+    folder = "videos" if is_video and not document else "documents"
+    limit = VIDEO_MAX if is_video else JSON_MAX
     if not media.get("file_id") or not api.TOKEN or (media.get("file_size") or 0) > limit:
         raise ValueError()
     reply = api.tg("getFile", file_id=media["file_id"]) or {}
@@ -246,6 +247,108 @@ def _duration(f, size):
     return duration
 
 
+def _frame_grid(f, size):
+    """Только равномерные кадры MP4 с первой видимой картинкой на 0 с."""
+    def children(parent, tag):
+        for i, (kind, a, b) in enumerate(_boxes(f, *parent)):
+            if i > 256:
+                raise ValueError()
+            if kind == tag:
+                yield a, b
+
+    def single(parent, tag, optional=False):
+        boxes = list(children(parent, tag))
+        if optional and not boxes:
+            return None
+        if len(boxes) != 1:
+            raise ValueError()
+        return boxes[0]
+
+    def number(box, offset, length=4, signed=False):
+        pos = box[0] + offset
+        if pos + length > box[1]:
+            raise ValueError()
+        f.seek(pos)
+        data = f.read(length)
+        if len(data) != length:
+            raise ValueError()
+        return int.from_bytes(data, "big", signed=signed)
+
+    moov = single((0, size), b"moov")
+    if single(moov, b"mvex", True):
+        return None  # У фрагментированного MP4 время может задаваться в moof.
+    tracks = []
+    for track in children(moov, b"trak"):
+        media = single(track, b"mdia")
+        if number(single(media, b"hdlr"), 8) == int.from_bytes(b"vide", "big"):
+            tracks.append((track, media))
+    if len(tracks) != 1:
+        return None
+    track, media = tracks[0]
+    header = single(media, b"mdhd")
+    scale = number(header, {0: 12, 1: 20}[number(header, 0, 1)])
+    table = single(single(media, b"minf"), b"stbl")
+    timing = single(table, b"stts")
+    if number(timing, 0) or number(timing, 4) != 1:
+        return None
+    n, delta = number(timing, 8), number(timing, 12)
+    if not (2 <= n <= 100000 and delta and 1 <= scale/delta <= 240):
+        return None
+    if n != number(single(table, b"stsz"), 8):
+        return None
+    # Порядок декодирования и показа B-кадров различается. Проверяем
+    # равномерность после правок времени дорожки и смещений композиции.
+    shift = 0
+    edits = single(track, b"edts", True)
+    if edits:
+        edit = single(edits, b"elst")
+        length = {0: 4, 1: 8}[number(edit, 0, 1)]
+        if number(edit, 4) != 1 or number(edit, 8 + 2*length) != 65536:
+            return None
+        shift = number(edit, 8 + length, length, signed=True)
+        if shift < 0:
+            return None
+    ctts = single(table, b"ctts", True)
+    if ctts:
+        version, runs = number(ctts, 0, 1), number(ctts, 4)
+        if version > 1 or runs > n:
+            return None
+        seen, total = bytearray(n), 0
+        for i in range(runs):
+            count = number(ctts, 8 + i*8)
+            offset = number(ctts, 12 + i*8, signed=version == 1) - shift
+            at = total + offset//delta
+            if not count or offset % delta or at < 0 or at + count > n or total + count > n:
+                return None
+            if any(seen[at:at+count]):
+                return None
+            seen[at:at+count] = bytes([1]) * count
+            total += count
+        if total != n:
+            return None
+    elif shift:
+        return None
+    return scale/delta, n
+
+
+def manual_review(api, clip):
+    """После проверки Pro. При неизвестной частоте оставляем переходы по времени."""
+    out = {"manual": True}
+    item = _by_id(api, clip)
+    if not _available(api, item):
+        return out
+    try:
+        with (_dir(api) / (clip + ".mp4")).open("rb") as source:
+            grid = _frame_grid(source, item["size"])
+        if grid:
+            fps, count = grid
+            if abs(count/fps - item["duration"]) <= 0.5/fps:
+                out.update(fps=fps, frame_count=count)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return out
+
+
 def _tell(api, owner, text):
     if api.configured_owner() == owner:
         api.tg("sendMessage", chat_id=int(owner), text=text, protect_content=True, disable_notification=True)
@@ -271,10 +374,19 @@ def _tracks(tmp, duration):
         return len(encoded)
 
 
+def _video_key(message):
+    if message.get("video"):
+        return "file_id"
+    doc = message.get("document") or {}
+    if doc.get("mime_type") == "video/mp4" and (doc.get("file_name") or "").lower().endswith(".mp4"):
+        # Telegram не разрешает менять тип файла при повторном использовании file_id.
+        return "doc_id"
+
+
 def _upload(api, owner, target, message, ticket, prior):
-    key, video = _key(*target), bool(message.get("video"))
+    key, video = _key(*target), _video_key(message)
     media = message.get("video") or message["document"]
-    result = ("Видео не добавлено. Пришлите один MP4 с H.264 до 20 МБ как видео." if video else
+    result = ("Видео не добавлено. Пришлите один MP4 с H.264 до 20 МБ как видео или файлом." if video else
               "Разметка не добавлена. Проверьте формат JSON, размер до 2 МБ и время эпизода.")
     saved = False
     try:
@@ -283,9 +395,10 @@ def _upload(api, owner, target, message, ticket, prior):
         ident = secrets.token_hex(16)
         dest = root / (ident + (".mp4" if video else ".json"))
         with tempfile.NamedTemporaryFile(dir=root) as tmp:
-            size = _download(api, media, video, tmp)
+            size = _download(api, media, bool(video), tmp, document=bool(message.get("document")))
             if video:
-                item = dict(id=ident, file_id=media["file_id"], duration=_duration(tmp, size), size=size)
+                item = dict(id=ident, duration=_duration(tmp, size), size=size)
+                item[video] = media["file_id"]
             else:
                 item = dict(prior, aid=ident, json_size=_tracks(tmp, prior["duration"]))
             item.update(owner=owner, message=message["message_id"])
@@ -344,7 +457,8 @@ def bot_message(api, m):
         return reject(HELP)
     if video and video.get("mime_type", "video/mp4") != "video/mp4":
         return reject(HELP)
-    if doc and not doc.get("file_name", "").lower().endswith(".json"):
+    video_key = _video_key(m)
+    if doc and (video or (not video_key and not (doc.get("file_name") or "").lower().endswith(".json"))):
         return reject(HELP)
     target = api.replay_target(chat["id"], reply) if reply else None
     if command:
@@ -365,9 +479,9 @@ def bot_message(api, m):
             return True
         if key in _pending or len(_pending) >= 3:
             return reject("Загрузка ещё идёт. Дождитесь подтверждения и пришлите файл снова.")
-        if doc and not public(api, *target):
+        if not video_key and not public(api, *target):
             return reject("Сначала прикрепите видео гола и дождитесь подтверждения.")
-        if video and _available(api, prior) and prior.get("file_id") == video.get("file_id"):
+        if video_key and _available(api, prior) and prior.get(video_key) and prior[video_key] == (video or doc).get("file_id"):
             _persist(api, key, dict(prior, owner=owner, message=mid))
             _start(_publish, api, owner, target, "Это видео уже прикреплено к голу.")
             return True

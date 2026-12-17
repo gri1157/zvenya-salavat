@@ -478,7 +478,8 @@ class Resilience(unittest.TestCase):
         ko = api.ko_at(day, "17:00")
         game = dict(o="Ак Барс", home=True, kickoff=ko)
         board = api.board_state("1-й период", 1, 0)
-        with patch.object(api, "calendar", return_value={day: game}), patch.object(api, "se_match_id", return_value=None), \
+        with patch.object(api.khl_live, "read", return_value=None), \
+                patch.object(api, "calendar", return_value={day: game}), patch.object(api, "se_match_id", return_value=None), \
                 patch.object(api, "extra_sources", return_value={"AllHockey": lambda: board}), \
                 patch.object(api, "push", return_value=[]) as push, patch.object(api, "chat_mk", return_value={}):
             api.live_tick(ko+100)

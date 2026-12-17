@@ -188,7 +188,10 @@ class GoalNotification(unittest.TestCase):
             self.assertNotIn(GOAL, self.files)
             self.assertFalse(api.replay_known(*GOAL))
             self.assertFalse(api.load("sent")[DAY + "live"]["pend"])
-            self.assertTrue(any("отменён" in x["text"] for _, x in self.calls))
+            self.assertTrue(any("отменён" in x.get("text", "") for _, x in self.calls))
+            edits = [x for name, x in self.calls if name == "editMessageReplyMarkup"]
+            self.assertEqual([x["chat_id"] for x in edits], [101])
+            self.assertNotIn("#replay-", str(edits[0]["reply_markup"]))
             self.calls.clear()
             se["goals"] = [(190, "Сучков", 0, 1)]
             api.live_tick(KO + 240)
@@ -252,6 +255,8 @@ class GoalNotification(unittest.TestCase):
                 self.assertIn("Северсталь 1:0 Салават Юлаев", p["caption"])
                 self.assertIn("Подшивалов", p["caption"])
             self.assertEqual(api.replay_target(101, 1), conceded)
+            self.assertIn("#replay-" + DAY + "-0-1", str(self.calls[0][1]["reply_markup"]))
+            self.assertNotIn("web_app", str(self.calls[1][1]["reply_markup"]))
             self.assertIn("web_app", self.buttons()[0])
             self.assertIn("url", self.buttons()[1])
             se["goals"].clear()

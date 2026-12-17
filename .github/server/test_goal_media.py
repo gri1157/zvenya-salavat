@@ -106,8 +106,46 @@ class GoalMedia(unittest.TestCase):
         self.assertIsNone(self.upload(media_group_id=4))
         self.assertIsNone(self.upload(has_protected_content=True))
         self.assertFalse(self.files)
-        api.bot_update({"message": {"chat": {"type": "private", "id": OWNER}, "from": {"id": OWNER}, "text": "/goal"}})
-        self.assertIn(COMMAND, self.messages[-1][1]["text"])
+        reply = api.bot_update({"message": {"chat": {"type": "private", "id": OWNER}, "from": {"id": OWNER}, "text": "/goal"}})
+        self.assertIn(COMMAND, reply["text"])
+
+    def test_mp4_document_is_cached_as_video_but_never_reuses_document_as_video_id(self):
+        doc = dict(file_id="private-doc", file_name="Гол.MP4", mime_type="video/mp4", file_size=len(MP4))
+        self.path = "documents/file_76.mp4"
+        api.load("subs")[str(OWNER)] = {"on": True}
+        api.push("Гол!", groups=False, kind="goal", goal=GOAL[1:])
+        self.messages.clear()
+        with patch.object(clips, "JSON_MAX", 20), patch.object(api, "APP", "https://review.test"):
+            replay = self.upload(doc=True, document=doc)
+            self.assertEqual(self.upload(112, doc=True, document=doc), replay)
+        edits = [params for method, params in self.messages if method == "editMessageMedia"]
+        self.assertEqual(len(edits), 1)
+        self.assertEqual(edits[0]["message_id"], 17)
+        self.assertEqual(edits[0]["media"]["media"], "https://review.test/api/public/goal/" + replay["id"] + ".mp4")
+        self.assertNotIn("private-doc", str(edits))
+        record = clips.lookup(api, *GOAL)
+        self.assertEqual(record["doc_id"], doc["file_id"])
+        self.assertNotIn("file_id", record)
+        self.assertNotIn("private-doc", str(replay))
+        self.assertEqual(request("/api/public/goal/" + replay["id"] + ".mp4")[2], MP4)
+        self.assertEqual(len(self.files), 1)
+        self.path = None
+        self.assertTrue(self.upload(113, doc=True)["analysis"])
+        self.assertTrue(self.upload(114, doc=True, document=doc)["analysis"])
+        self.assertEqual(len(self.files), 2)
+
+    def test_invalid_document_rejected_before_publication(self):
+        doc = dict(file_id="private-doc", file_name="goal.mp4", mime_type="video/mp4")
+        for overrides in (dict(file_name="goal.mov"), dict(mime_type="video/webm"), dict(mime_type=None),
+                          dict(file_size=clips.VIDEO_MAX+1)):
+            self.assertIsNone(self.upload(doc=True, document=dict(doc, **overrides)))
+        self.path = "videos/file_77.mp4"
+        self.assertIsNone(self.upload(doc=True, document=doc))
+        self.assertFalse(self.files)
+        self.path = "documents/file_77.mp4"
+        self.video = MP4.replace(b"avc1", b"hvc1")
+        self.assertIsNone(self.upload(doc=True, document=doc))
+        self.assertEqual(len(self.files), 1)
 
     def test_reply_and_late_video_edit_only_original(self):
         api.load("subs")[str(OWNER)] = {"on": True}
