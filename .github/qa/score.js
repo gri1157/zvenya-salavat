@@ -20,7 +20,7 @@ async function updateResults(previous, seal, calculate, now = Date.now()) {
     if (Object.keys(picks).length) pending[d] = picks;
   }
   if (!Object.keys(pending).length) return previous;
-  const scored = await calculate(pending, now);
+  const scored = await calculate(pending);
   const out = { ...previous };
   for (const d of Object.keys(pending)) {
     const next = scored[d], old = previous[d];
@@ -40,22 +40,13 @@ async function updateResults(previous, seal, calculate, now = Date.now()) {
 
 // Выполняется в контексте самой страницы. В файл попадают только очки,
 // обезличенный код участника (pid_of в api.py) и его прогноз счёта.
-function scoreClosed({ seal, now }) {
+function scoreClosed(seal) {
   const out = {};
   const goals = n => (typeof n === 'number' || typeof n === 'string' && /^\d+$/.test(n)) &&
     Number.isInteger(+n) && +n >= 0 && +n <= 20;
   for (const [d, picks] of Object.entries(seal)) {
     const g = GAMES.find(z => z.d === d);
     if (!g) continue;
-    // Сборщик пишет GAMES раньше KP. Первое уведомление с очками не повторяется.
-    // Ждём тройку по средней скорости, но не дольше 15:20 Уфы следующего дня.
-    const deadline = Date.parse(d + 'T15:20:00+05:00') + 86400e3;
-    if (now < deadline) {
-      const rows = typeof KP !== 'undefined' && KP?.[d];
-      if (!Array.isArray(rows)) continue;
-      const ranked = new Set(rows.filter(r => r[8] > 0 && r[10] > 0).map(r => r[0]));
-      if (ranked.size < 3 || g.dr?.some(id => !rows.some(r => r[0] === id))) continue;
-    }
     const m = { o: g.o, h: g.h ? 1 : 0, gf: g.gf, ga: g.ga, x: g.x || '', s: {} };
     for (const [pid, pk] of Object.entries(picks)) {
       if (!/^[a-f0-9]{10}$/.test(pid) || !pk || !goals(pk.gf) || !goals(pk.ga) ||
@@ -69,7 +60,7 @@ function scoreClosed({ seal, now }) {
   return out;
 }
 
-async function calculate(seal, now) {
+async function calculate(seal) {
   const { chromium } = require('playwright');
   const src = path.resolve(process.argv[2] || 'index.html');
   let html = fs.readFileSync(src, 'utf8');
@@ -82,7 +73,7 @@ async function calculate(seal, now) {
     await pg.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
     await pg.goto(pathToFileURL(tmp).href + '#board');
     await pg.waitForFunction(() => typeof scorePick === 'function' && typeof GAMES !== 'undefined');
-    return await pg.evaluate(scoreClosed, { seal, now });
+    return await pg.evaluate(scoreClosed, seal);
   } finally {
     await browser.close();
     fs.rmSync(tmp, { force: true });
