@@ -33,7 +33,6 @@ from urllib.parse import parse_qsl, unquote
 import urllib.request
 
 import goal_media
-import group_delivery
 import goal_auto
 import khl_replay
 import khl_live
@@ -553,7 +552,6 @@ def delivery_begin(key, targets):
         for name in [k for k, r in runs.items() if now - r["at"] > 7 * 86400]:
             del runs[name]
         runs[key] = dict(at=now, targets=list(targets), attempts={})
-        group_delivery.snapshot(_THIS, runs[key])
         save("delivery_runs")
         return runs[key]
 
@@ -563,7 +561,6 @@ def delivery_end(job):
         with LOCK:
             job.pop("attempts", None)
             job.pop("targets", None)
-            job.pop("group_access", None)
             job["done"] = True
             save("delivery_runs")
 
@@ -599,18 +596,15 @@ def group_push(text, silent=False, log=True, video=None, job=None, delivery_key=
             job = delivery_begin(delivery_key, [cid for cid, gr in load("groups").items() if gr.get("on")])
             if job.get("done"):
                 return []
-    with LOCK:
-        candidates = list(load("groups"))
-    for cid in candidates:
-        with LOCK:
-            gr = load("groups").get(cid, {})
-            if not group_delivery.eligible(cid, gr, job) or (job is not None and cid not in job["targets"]):
-                continue
-            before = gr.get("event")
+    for cid, gr in list(load("groups").items()):
+        if not gr.get("on") or (job is not None and cid not in job["targets"]):
+            continue
         n += 1
         r = deliver_once(job, int(cid), text, silent, video, extra)
         if r and r.get("error_code") == 403:
-            group_delivery.forbidden(_THIS, cid, before)
+            with LOCK:
+                load("groups")[cid]["on"] = False
+                save("groups")
         mid = ((r or {}).get("result") or {}).get("message_id")
         receipts[cid] = "" if mid else send_error(r)[:96]
         if mid:
@@ -827,7 +821,15 @@ def bot_update(u):
         set_sub(str(cm["chat"]["id"]), st == "member")
         return None
     if cm and cm.get("chat", {}).get("type") in ("group", "supergroup"):
-        if group_delivery.membership(_THIS, cm, u.get("update_id")):
+        st = cm.get("new_chat_member", {}).get("status")
+        cid = str(cm["chat"]["id"])
+        on = st in ("member", "administrator")
+        with LOCK:
+            gr = load("groups")
+            was = gr.get(cid, {}).get("on")
+            gr[cid] = {"on": on, "title": (cm["chat"].get("title") or "")[:80], "ts": int(time.time())}
+            save("groups")
+        if on and not was:
             return {"method": "sendMessage", "chat_id": cm["chat"]["id"],
                     "text": ("🏒 Привет, болельщики! Я «Звенья Салавата».\n"
                              "Буду вести здесь матчи «Салавата»: начало, голы, периоды, итог и лучшие прогнозы.\n"
@@ -1002,7 +1004,6 @@ def reminder_tick(now):
                 groups = [cid for cid, gr in load("groups").items() if gr.get("on")] if kind == "day" else []
                 jobs.clear()
                 jobs[key] = {"targets": users + groups, "receipts": {}}
-                group_delivery.snapshot(_THIS, jobs[key])
                 save("reminder_jobs")
             job = jobs[key]
         k = datetime.fromtimestamp(g["kickoff"], UFA).strftime("%H:%M")
@@ -1023,10 +1024,8 @@ def reminder_tick(now):
             with LOCK:
                 has = False
                 if group:
-                    gr = load("groups").get(uid, {})
-                    if not group_delivery.eligible(uid, gr, job):
+                    if not load("groups").get(uid, {}).get("on"):
                         continue
-                    before = gr.get("event")
                 else:
                     targets = remind_targets({uid: load("subs").get(uid, {})}, load("game"), d, owner_id())
                     if not targets:
@@ -1041,7 +1040,8 @@ def reminder_tick(now):
             with LOCK:
                 if r.get("error_code") == 403:
                     if group:
-                        group_delivery.forbidden(_THIS, uid, before)
+                        load("groups")[uid]["on"] = False
+                        save("groups")
                     else:
                         set_sub(uid, False)
                 receipts[uid] = "" if (r.get("result") or {}).get("message_id") else send_error(r)[:96]
@@ -1377,7 +1377,6 @@ def bot_status(now=None):
     with LOCK:
         rows = list(BOTLOG) or list(load("botlog").get("rows", []))
     out["sent"] = rows[-60:]
-    out["group_delivery"] = group_delivery.summary(_THIS)
     out["farm_lineup"] = {k: {"post": v.get("post"), "n": len(v.get("names") or []), "err": v.get("err")} for k, v in ftg().items() if v.get("post")}
     out["farm_img"] = farm_img_list()[-20:]
     out["farm_ko"] = {"found": load("fko"), "file": ko_file()}
@@ -2260,18 +2259,6 @@ def monitor_tick(now):
         save("monitor")
     if alert:
         tg("sendMessage", chat_id=int(owner), text="⚠️ Проверка бота\n" + "\n".join(issues))
-
-
-def group_access_loop():
-    # Отдельный поток: запросы прав не блокируют табло, рассылку или мониторинг.
-    if not TOKEN:
-        return
-    while True:
-        try:
-            group_delivery.refresh(_THIS)
-        except Exception as e:
-            print("проверка прав в группах:", type(e).__name__, file=sys.stderr)
-        time.sleep(600)
 
 
 def monitor_loop():
@@ -7399,7 +7386,6 @@ if __name__ == "__main__":
     threading.Thread(target=watch_self, daemon=True).start()
     threading.Thread(target=tell_updated, daemon=True).start()
     threading.Thread(target=bot_setup, daemon=True).start()
-    threading.Thread(target=group_access_loop, daemon=True).start()
     threading.Thread(target=reminders, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
     threading.Thread(target=nat_loop, daemon=True).start()
