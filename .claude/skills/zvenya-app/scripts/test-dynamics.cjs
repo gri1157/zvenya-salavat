@@ -67,6 +67,31 @@ async function approved(b,opts){
   const text=await q('.phone').innerText();
   assert.doesNotMatch(text,/\b(NaN|Infinity|undefined)\b|\[object Object\]/);
   if(opts.lang==='en')assert.doesNotMatch(text,/[а-яё]/i,label);
+  // Сопоставляем вычисленные стили в теневом дереве и обычном интерфейсе Pro.
+  const mismatches=await q('.phone').evaluate(phone=>{
+   const result=[];
+   const compare=(elements,reference,fields)=>{
+    const target=getComputedStyle(document.querySelector(reference));
+    for(const element of elements){
+     const style=getComputedStyle(element);
+     for(const key of fields)if(style[key]!==target[key])
+      result.push([element.localName,element.getAttribute('class'),reference,key,style[key],target[key]])
+    }
+   };
+   const font=['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','fontVariantNumeric'];
+   compare([phone],'body',font);
+   for(const [selector,reference] of [['h1','.brand h1'],['h2','h2'],['h3','h3'],
+    ['.back,.site,.zv-clip,.menurow','.btn'],['.periods button','.seg button'],['.tabs button','nav a'],
+    ['.split b,.tallies b,.hm-metrics b','#v-board .tile b'],['button.gline,.line','table'],['.glabel,div.line:first-child>small','th']]){
+    const elements=phone.querySelectorAll(selector);
+    if(elements.length)compare(elements,reference,font)
+   }
+   compare(phone.querySelectorAll('.range, .note, .tag, .ticks, .gline span, .event, .goalrow, .dyb, select, option, svg, svg text'),'body',['fontFamily']);
+   compare(phone.querySelectorAll('.bigstat b, .bigstat strong, .ephero .huge, .dyb-score, .goalrow strong, .periodsummary b'),'.brand h1',['fontFamily']);
+   return result.slice(0,8)
+  });
+  assert.deepEqual(mismatches,[],label+' — отличаются шрифты Pro');
+  if(label==='heat')assert(await q('.hm-switch .seg button').evaluateAll(nodes=>nodes.length===2&&nodes.every(n=>n.scrollWidth<=n.clientWidth+1&&n.offsetHeight<40)),'Подписи переключателя площадки должны помещаться в одну строку');
   for(const s of ['.phone','.scroll']){
    assert(await q(s).evaluate(el=>el.scrollWidth<=el.clientWidth+1),label+' '+s+' horizontal overflow')
   }
@@ -75,6 +100,37 @@ async function approved(b,opts){
  const enter=async()=>{
   await p.locator('#subtabs a[href="#match-dynamics"]').tap();
   await q('dialog.phone[open] .page').waitFor()
+ };
+ const checkTheme=async theme=>{
+  assert.equal(await action('back').innerText(),opts.lang==='en'?'Back to match':'Назад к матчу');
+  const ui=await q('dialog.phone[open]').evaluate(phone=>{
+   const base=document.documentElement,root=getComputedStyle(base),panel=getComputedStyle(phone);
+   const probe=document.createElement('span');
+   probe.style.cssText='display:none;background:var(--accent);color:var(--accent-ink);border-color:var(--surface)';
+   base.append(probe);
+   const pro=getComputedStyle(probe),active=[pro.backgroundColor,pro.color],surface=pro.borderTopColor;
+   probe.remove();
+   const back=phone.querySelector('.back');
+   const roles=['.back','.periods [aria-pressed=true]','.tabs [aria-current]'];
+   const colors=roles.map(selector=>{
+    const node=getComputedStyle(phone.querySelector(selector));
+    return [node.backgroundColor,node.color]
+   });
+   return {theme:base.dataset.zt,expected:[root.backgroundColor,root.backgroundImage],actual:[panel.backgroundColor,panel.backgroundImage],
+    surface,card:getComputedStyle(phone.querySelector('.card')).backgroundColor,active,colors,
+    fits:back.offsetHeight>=44&&back.scrollWidth<=back.clientWidth+1&&phone.querySelector('.top').scrollWidth<=phone.clientWidth+1}
+  });
+  assert.equal(ui.theme,theme);
+  assert.deepEqual(ui.actual,ui.expected,'Фон должен совпадать с основной темой Pro');
+  assert.equal(ui.card,ui.surface);
+  for(const pair of ui.colors)assert.deepEqual(pair,ui.active,'Кнопки должны использовать цвета темы Pro');
+  assert(ui.fits,'Кнопка возврата должна целиком помещаться в шапке');
+  const luminance=rgb=>rgb.match(/\d+/g).reduce((sum,n,i)=>{
+   const c=n/255;
+   return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  },0);
+  const [a,b]=ui.active.map(luminance);
+  assert((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,'Контраст кнопки возврата ниже 4.5');
  };
  if(!opts.direct){
   await p.click('[data-uiset=pro]:not(.locked)');await p.click('nav a[href="#match"]');await enter()
@@ -89,7 +145,9 @@ async function approved(b,opts){
  }
  const theme=opts.theme==='light'?'dark':'light';
  assert.equal(await q('.phone').getAttribute('data-theme'),opts.theme);
+ await checkTheme(opts.theme);
  await tap('theme');await q('.phone[data-theme='+theme+']').waitFor();await check(theme);
+ await checkTheme(theme);
  await tap('rules');await q('.explanation').first().waitFor();await check('rules');await tgBack();
  await pressed('p:0');
  const n=await sum('.split button b');
@@ -98,7 +156,8 @@ async function approved(b,opts){
  assert.equal(await q('.bars .pair').count(),13);
  await tap('seg:0');await pressed('seg:0');await tap('bin:0');await check();await tgBack();await pressed('seg:0');
  if(await action('benchmark').count()){await tap('benchmark');await check('comparison');await tap('back')}
- await tap('venue');await q('#modal[open]').waitFor();await tgBack();await q('#modal[open]').waitFor({state:'hidden'});
+ await tap('venue');await q('#modal[open]').waitFor();await check('venue');await tgBack();await q('#modal[open]').waitFor({state:'hidden'});
+ if(await action('heat').count()){await tap('heat');await q('.hm-pick select').first().waitFor();await check('heat');await tgBack()}
  let places=0;
  for(const k of ['home','away','all']){
   await tap('venue');await tap('h:'+k);
