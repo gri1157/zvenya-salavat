@@ -92,6 +92,70 @@ class GoalMedia(unittest.TestCase):
         api.bot_update({"message": message(*args, **kwargs)})
         return clips.public(api, *GOAL)
 
+    def finished_game(self):
+        api.calendar.return_value[DAY].update(o="Соперник")
+        goals = [dict(t=90, mine=False, us=0, them=1), dict(t=160, mine=True, us=1, them=1),
+                 dict(t=740, mine=True, us=2, them=1)]
+        api.LIVE.update(o="Соперник", goals=goals, fin=True)
+        final = dict(api.LIVE, goals=[dict(g) for g in goals])
+        api.load("finals")[DAY] = final
+        return final
+
+    def test_public_final_replays(self):
+        path = "/api/public/goal-replays/" + DAY
+        self.finished_game()
+        self.upload()
+        ours = self.upload(112, doc=True)
+        self.assertTrue(ours["analysis"])
+        self.upload(113, caption=f"/goal toros {DAY} 2:1")
+        # Загрузка второго файла уже после снятия трансляции. В ответе порядок голов, а не загрузок.
+        api.LIVE.clear()
+        self.upload(114, caption=f"/goal sal {DAY} 0:1")
+        away = clips.public(api, "sal", DAY, 0, 1)
+        self.messages.clear()
+        code, headers, body = request(path)
+        self.assertEqual((code, headers["Cache-Control"]), (200, "no-store"))
+        rows = [dict(d=DAY, us=0, them=1, t=90, mine=False, replay={"id": away["id"]}),
+                dict(d=DAY, us=2, them=1, t=740, mine=True, replay={"id": ours["id"]})]
+        self.assertEqual(json.loads(body), {"items": rows})
+        self.assertEqual(request("/api/goal/recent")[0], 401)
+        self.assertEqual(request("/api/goal/" + ours["id"])[0], 401)
+        clips.cancel(api, *GOAL)
+        self.assertEqual(json.loads(request(path)[2]), {"items": rows[:1]})
+        (clips._dir(api) / (away["id"] + ".mp4")).unlink()
+        self.assertEqual(json.loads(request(path)[2]), {"items": []})
+        self.assertFalse(self.messages)
+
+    def test_public_final_replays_reject_unverified(self):
+        path = "/api/public/goal-replays/"
+        self.upload()
+        self.assertFalse(json.loads(request(path + DAY)[2])["items"])
+        final = self.finished_game()
+        self.assertEqual(len(json.loads(request(path + DAY)[2])["items"]), 1)
+        for day in ("2026-12-07", "2026-12-32", "20261206", "..", "%2F"):
+            self.assertEqual(json.loads(request(path + day)[2]), {"items": []})
+        for change in ({"cancelled": True}, {"fin": False}, {"goals": []}):
+            with patch.dict(api.LIVE, change):
+                self.assertEqual(json.loads(request(path + DAY)[2]), {"items": []})
+        api.LIVE.clear()
+        goals = final["goals"]
+        for change in ({"d": "2026-12-05"}, {"fin": False}, {"cancelled": True}, {"o": "Другая команда"},
+                       {"home": True}, {"sync": "conflict"}, {"us": 1}, {"goals": goals + goals[-1:]},
+                       {"goals": goals[1:]}, {"goals": goals * 12}):
+            with patch.dict(final, change):
+                self.assertEqual(json.loads(request(path + DAY)[2]), {"items": []})
+        for change in ({"mine": 1}, {"us": 3}, {"t": 160}, {"t": -1}, {"cancelled": True}):
+            with patch.dict(goals[-1], change):
+                self.assertEqual(json.loads(request(path + DAY)[2]), {"items": []})
+
+    def test_public_final_shootout_does_not_invent_last_goal(self):
+        final = self.finished_game()
+        self.upload()
+        self.upload(115, caption=f"/goal sal {DAY} 1:1")
+        api.LIVE.clear()
+        final.update(x="Б", goals=final["goals"][:2])
+        self.assertEqual([(g["us"], g["them"]) for g in api.public_sal_replays(DAY)], [(1, 1)])
+
     def test_owner_private_and_known_score(self):
         for extra in [{"from": {}}, {"from": {"id": 2}}, {"from": {"id": OWNER, "is_bot": True}},
                       {"chat": dict(type="private", id=2)}, {"chat": dict(type="group", id=OWNER)}]:

@@ -27,7 +27,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait as wait_sources
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote
 import urllib.request
@@ -6968,6 +6968,56 @@ def with_replays(team, state):
     return out
 
 
+def public_sal_replays(day):
+    """Lite. Только доступные MP4 из подтверждённого итога, без метаданных Pro и Telegram."""
+    try:
+        if date.fromisoformat(day).isoformat() != day:
+            return []
+    except ValueError:
+        return []
+    game = calendar().get(day)
+    if not game:
+        return []
+    with LOCK:
+        final = load("finals").get(day)
+        if (not final or final.get("d") != day or final.get("fin") is not True
+                or final.get("cancelled") or final.get("sync") == "conflict"
+                or final.get("home") is not game.get("home") or final.get("o") != game.get("o")):
+            return []
+        current = LIVE.copy()
+        if current.get("d") == day and (current.get("cancelled") or current.get("on") and (
+                not current.get("fin") or any(current.get(k) != final.get(k)
+                                              for k in ("us", "them", "home", "o", "goals")))):
+            return []
+        goals = final.get("goals")
+        if not isinstance(goals, list) or not 1 <= len(goals) <= 30:
+            return []
+        # От счёта 0:0 проверяем весь протокол, включая голы без видео.
+        # При дубле или исправлении не привязываем файл к непроверенному событию.
+        us = them = last = 0
+        items = []
+        for goal in goals:
+            if not isinstance(goal, dict) or goal.get("cancelled") or type(goal.get("mine")) is not bool:
+                return []
+            t, mine = goal.get("t"), goal["mine"]
+            if type(t) is not int or not last < t <= 3900:
+                return []
+            last = t
+            us += int(mine)
+            them += int(not mine)
+            if (goal.get("us"), goal.get("them")) != (us, them):
+                return []
+            media = goal_media.public(_THIS, "sal", day, us, them)
+            if media and goal_media.ID.fullmatch(media["id"]):
+                items.append(dict(d=day, us=us, them=them, t=t, mine=mine, replay={"id": media["id"]}))
+        score = final.get("us"), final.get("them")
+        # Победный буллит может входить только в итог. Не добавляем его по разности счёта.
+        shootout = final.get("x") == "Б" and us == them and score in ((us + 1, them), (us, them + 1))
+        if not shootout and (us == them or score != (us, them)):
+            return []
+        return items
+
+
 def recent_sal_replays():
     matches = calendar()
     items = []
@@ -7032,6 +7082,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.parts()
+        if len(p) == 4 and p[:3] == ["api", "public", "goal-replays"]:
+            return self.send(200, {"items": public_sal_replays(p[3])})
         if len(p) == 4 and p[:3] == ["api", "public", "khl-replays"]:
             return self.send(200, {"items": khl_replay.items(_THIS, p[3])})
         if p[:3] == ["api", "public", "goal"]:
