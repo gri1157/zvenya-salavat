@@ -15,6 +15,8 @@ python3 .github/server/test_delivery.py > "$out/delivery.txt" 2>&1; echo "delive
 node .github/qa/check-pipelines.cjs > "$out/pipelines.txt" 2>&1; echo "pipelines exit=$?" >> "$out/summary.txt"
 node .github/qa/test-score.cjs > "$out/score.txt" 2>&1; echo "score exit=$?" >> "$out/summary.txt"
 node .github/data/test_league_games.js > "$out/league-games.txt" 2>&1; echo "league-games exit=$?" >> "$out/summary.txt"
+node .github/data/test_postgame_recovery.cjs > "$out/recovery.txt" 2>&1; echo "recovery exit=$?" >> "$out/summary.txt"
+python3 .github/data/test_diff_report.py > "$out/diff-report.txt" 2>&1; echo "diff-report exit=$?" >> "$out/summary.txt"
 for suite in pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto goal_analysis goal_media goal_notify khl_replay lineup_match lineup_khl lineup_se lineup_sports lineup_notice; do
   python3 ".github/server/test_$suite.py" > "$out/$suite.txt" 2>&1; echo "$suite exit=$?" >> "$out/summary.txt"
 done

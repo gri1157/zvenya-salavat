@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const cwd = path.join(__dirname, '..', 'workflows');
-const ids = ['league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check'];
+const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check'];
 const parse = `import json, sys, yaml
 print(json.dumps({k: yaml.load(open(k + '.yml', encoding='utf8'), Loader=yaml.BaseLoader)
                   for k in sys.argv[1:]}))`;
@@ -34,6 +34,40 @@ function follows(id, parent) {
     assert.equal(job.steps.find(s => s.uses?.startsWith('actions/checkout@')).with.ref, 'main');
   }
 }
+const { plan, dispatch } = files.gate.jobs;
+assert.equal(plan.needs, 'gate');
+assert.equal(dispatch.needs, 'plan');
+for (const job of [plan, dispatch]) {
+  assert.match(job.if, /github.event_name == 'schedule'/);
+  assert.match(job.if, /github.ref == 'refs\/heads\/main'/);
+}
+assert.deepEqual(plan.permissions, { contents: 'read', actions: 'read' });
+assert.deepEqual(plan.outputs, { jobs: '${{ steps.plan.outputs.jobs }}' });
+assert.deepEqual(plan.steps[0].with, { ref: 'main', 'persist-credentials': 'false' });
+assert.equal(plan.steps.at(-1).env, undefined);
+assert.match(scripts.gate, /actions\/runs\?branch=main&per_page=100[\s\S]+postgame_recovery\.cjs/);
+assert.deepEqual(dispatch.permissions, { actions: 'write' });
+assert.equal(dispatch.steps.length, 1);
+assert.equal(dispatch.steps[0].uses, undefined);
+assert.match(dispatch.if, /needs.plan.outputs.jobs != '\[\]'/);
+assert.equal(dispatch.steps[0].env.JOBS, '${{ needs.plan.outputs.jobs }}');
+assert.match(files.league.jobs.league.steps[0].with.ref, /github.ref == 'refs\/heads\/main' && 'main' \|\| github.sha/);
+// Исполняем только фильтр разрешённых задач, без команды обращения к GitHub.
+const command = dispatch.steps[0].run;
+assert.match(command, /gh api --method POST "repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/\$job\.yml\/dispatches" -f ref=main/);
+const filter = command.match(/jq -es '([^']+)' <<< "\$JOBS"/)[1];
+function allowed(input) {
+  return spawnSync('jq', ['-es', filter], { input, encoding: 'utf8' }).status === 0;
+}
+for (const task of ['league','match','khl-protocols','score','razbor']) {
+  assert.ok(allowed(JSON.stringify([task])), task);
+  assert.ok('workflow_dispatch' in files[task].on);
+}
+for (const jobs of [[], ['khl-protocols','score'], ['razbor','score']]) assert.ok(allowed(JSON.stringify(jobs)));
+for (const jobs of [['other'], ['../league'], ['match','league'], ['score','score'], ['score\nleague'], [1]]) {
+  assert.ok(!allowed(JSON.stringify(jobs)));
+}
+assert.ok(!allowed('["other"] ["match"]'));
 follows('match', 'league');
 for (const child of ['khl-protocols', 'myscore', 'score']) follows(child, 'match');
 follows('score', 'khl-protocols');
@@ -53,4 +87,4 @@ for (const id of ['score', 'razbor']) {
   assert.match(files[id].jobs[id].if, /workflow_run\.conclusion == 'success'/);
 }
 assert.match(scripts.score, /qa\/score\.js index\.html[\s\S]+git add \.github\/data\/results.json/);
-console.log('Проверены YAML, синтаксис Bash и связи восьми задач. Задачи не запускались.');
+console.log('Проверены YAML, синтаксис Bash и связи девяти задач. Задачи не запускались.');
