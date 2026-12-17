@@ -33,8 +33,10 @@ jobs:
           node .github/data/league_games.js index.html || echo "GAMES_FAIL=1" >> "$GITHUB_ENV"
           # Новые карты берём только для готовых протоколов. Если карту ещё не опубликовали, повторим с очередным сбором.
           node .github/khl/shot_map.js index.html || echo "::warning::Карты бросков не обновлены"
+          # При недоступном источнике оставляем проверенный рейтинг. Сбор матча продолжится.
+          python3 .github/data/league_leaders.py index.html || echo "::warning::Не удалось обновить лидеров КХЛ"
           # Разбор соберём после добавления GAMES и статистики игроков в match.yml.
-          if git diff --quiet -- index.html .github/data/league-games.json; then
+          if git diff --quiet -- index.html .github/data/league-games.json .github/data/league-leader-actions.json; then
             echo "без изменений"
             echo "SKIP=1" >> "$GITHUB_ENV"
           fi
@@ -49,7 +51,7 @@ jobs:
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
-          git add index.html .github/data/league-games.json
+          git add index.html .github/data/league-games.json .github/data/league-leader-actions.json
           git commit -m "Статистика клубов КХЛ (khl.ru) на $(TZ=Asia/Yekaterinburg date +%F)"
           for i in 1 2 3; do git pull --rebase -q origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep 5; done
           exit 1

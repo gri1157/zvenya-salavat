@@ -22,7 +22,7 @@ description: Проверка сбора данных и уведомлений 
 
 ```bash
 unset BOT_TOKEN ZV_OWNER_ID ZV_DATA ZV_PAGE
-for suite in pregame match_live parallel_matches postgame match_cycle khl_live sal_feed derby delivery goal_notify lineup_notice live teams chat
+for suite in group_delivery pregame match_live parallel_matches postgame match_cycle khl_live sal_feed derby delivery goal_notify lineup_notice live teams chat
 do
   python3 -B ".github/server/test_$suite.py" || exit 1
 done
