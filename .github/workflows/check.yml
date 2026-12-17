@@ -37,7 +37,8 @@ jobs:
         run: |
           node .github/qa/check-pipelines.cjs
           node .github/qa/test-score.cjs
-          for suite in pregame match_live parallel_matches postgame match_cycle; do
+          node .github/data/test_league_games.js
+          for suite in pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto; do
             python3 ".github/server/test_$suite.py"
           done
       - name: Бот (без сети)
@@ -74,6 +75,8 @@ jobs:
           node .github/khl/test_shot_map.js
           node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html /tmp/live-tabs
+          node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html
       - name: Чаты трёх клубов в браузере (без сети)

@@ -14,11 +14,12 @@ const row = { ...game, s: { [a]: point, [b]: point } };
 const previous = { [ancient]: row, [old]: row, [recent]: row };
 const snapshot = JSON.stringify(previous);
 
-function fixture(matches, received = []) {
-  return seal => {
+const speed = id => [id, 0, 0, 0, 0, 0, 0, 18, 16, 33, 4];
+function fixture(matches, received = [], KP = { [today]: [1, 2, 3].map(speed) }) {
+  return (seal, now) => {
     received.push(...Object.keys(seal));
-    const scored = vm.runInNewContext('(' + scoreClosed.toString() + ')(seal)', {
-      seal, GAMES: matches,
+    const scored = vm.runInNewContext('(' + scoreClosed.toString() + ')({seal, now})', {
+      seal, now, KP, GAMES: matches,
       scorePick: (d, pk) => ({ mgr: 150, coach: 10, agent: -5, tot: 155, private: pk.name }),
     });
     return JSON.parse(JSON.stringify(scored));
@@ -53,6 +54,21 @@ function fixture(matches, received = []) {
   assert.doesNotMatch(JSON.stringify(updated), /PRIVATE|private_user/);
   assert.equal(JSON.stringify(previous), snapshot);
   assert.deepEqual(await updateResults(updated, seal, fixture(games), now), updated);
+
+  const derby = [{ ...game, d: today, dr: [1, 2, 3, 4] }];
+  const picks = { [today]: { [a]: pick } };
+  const deadline = Date.parse('2026-12-17T10:20:00Z'); // 15:20 Уфы после повтора протоколов в 13:30
+  const run = (kp, at, old = {}) => updateResults(old, picks, fixture(derby, [], kp), at);
+  const maxOnly = id => Object.assign(speed(id), { 8: 0 });
+  for (const kp of [{}, { [today]: [] }, { [today]: [1, 2, 3].map(speed) },
+                    { [today]: [1, 2, 3, 4].map(maxOnly) }]) {
+    assert.deepEqual(await run(kp, deadline - 1), {});
+    assert.deepEqual(await run(kp, deadline - 1, previous), previous);
+  }
+  const ready = await run({ [today]: [1, 2, 3, 4].map(speed) }, now);
+  assert.equal(ready[today].s[a].tot, 155);
+  assert.deepEqual(await run({}, deadline - 1, ready), ready);
+  assert.deepEqual(await run({}, deadline), ready);
 
   // Минута до полуночи Уфы. На том же матче после полуночи перестаём менять очки.
   const before = await updateResults(previous, { [old]: { [a]: pick } }, fixture(games), now - 60_000);

@@ -9,7 +9,7 @@ on:
   # Коммиты сборщика с GITHUB_TOKEN не запускают push. Сервер прогнозов
   # опрашивает отдельная задача, чтобы его сбои не задержали запись матча.
   workflow_run:
-    workflows: ['Сборщик матча']
+    workflows: ['Сборщик матча', 'Протоколы КХЛ']
     branches: [main]
     types: [completed]
   schedule:
