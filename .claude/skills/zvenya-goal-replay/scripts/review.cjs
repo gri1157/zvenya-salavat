@@ -2,7 +2,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
 const out=process.argv[2]+'/',cfg=JSON.parse(fs.readFileSync(0, 'utf8')),origin='http://127.0.0.1:'+cfg.port
 const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>'+fs.readFileSync('index.html','utf8').replace(/<link[^>]*fonts.googleapis.com[^>]*>/g,'')+'</body></html>';
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined}), errors=[];
+ const browser=await chromium.launch(), errors=[];
  try{
  const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  p.on('pageerror',e=>{errors.push(e.message);console.log('ERR',e.message)})
@@ -66,7 +66,6 @@ const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta nam
  await p.evaluate(()=>{ZTEAM='sal';renderLive();renderNat()})
  await p.locator('nav a.lite-only[href="#game"]').click();await p.locator('#zvFeedGame button[data-clip]').waitFor()
  await p.locator('.uisw [data-uiset="pro"]').click()
- await p.locator('#subtabs a[href="#match"]').click()
  const open=p.locator('#zvLive button[data-clip-mode="pro"]')
  await open.waitFor()
  await open.click()

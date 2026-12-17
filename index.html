@@ -292,7 +292,18 @@ select,input[type=text]{font:500 14px var(--body);padding:8px 10px;border-radius
 .swap button small{color:var(--muted);white-space:nowrap}
 .status-line{font-size:13px;font-weight:600;color:var(--bad)}
 .pm-pos{color:var(--good)} .pm-neg{color:var(--bad)}
+.livebar{margin:10px 0 14px;padding:12px 14px;border-radius:18px;background:var(--surface);border:1px solid var(--glass-b);box-shadow:var(--glass-sh)}
+.livebar .lv-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.livebar .lv-dot{width:8px;height:8px;border-radius:50%;background:var(--red);flex:none;animation:lvPulse 1.4s ease-in-out infinite}
+.livebar.fin .lv-dot{background:var(--muted);animation:none}
+.livebar .lv-per{margin-left:auto;color:var(--ink);text-transform:none;letter-spacing:0}
+.livebar .lv-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin-top:8px}
+.livebar .lv-team{font-size:14px;font-weight:700;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.livebar .lv-team:last-child{text-align:right}
+.livebar .lv-num{font-family:var(--display);font-size:30px;font-weight:800;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.livebar .lv-last{margin-top:8px;font-size:13px;color:var(--muted)}
 @keyframes lvPulse{50%{opacity:.25}}
+.livebar .lv-more{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:var(--accent);text-decoration:none}
 .livefeed{margin:0 0 14px;padding:14px;border-radius:18px;background:var(--surface);border:1px solid var(--glass-b);box-shadow:var(--glass-sh)}
 .livefeed .lv-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .livefeed .lv-dot{width:8px;height:8px;border-radius:50%;background:var(--red);flex:none;animation:lvPulse 1.4s ease-in-out infinite}
@@ -323,8 +334,6 @@ html:has(#zvPlayer[open]){overflow:hidden}
 #zvPlayer .zv-embed iframe{display:block;width:100%;aspect-ratio:640/397;border:0;border-radius:14px;background:#061314}
 #zvPlayer .zv-source{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px}
 #zvPlayer .zv-source button{font-size:13px}
-#zvPlayer .zv-sketch{width:100%;background:var(--ink);color:var(--solid);margin-top:10px}
-#zvPlayer .zv-sketch[hidden]{display:none}
 #zvPlayer video{background:#050b09;border-radius:15px;width:100%;display:block;max-height:58vh;max-height:58dvh;object-fit:contain}
 #zvPlayer .zv-ph{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:0 0 10px 4px}
 #zvPlayer h2{margin:0;overflow-wrap:anywhere;font:750 18px/1.3 var(--body)}
@@ -353,7 +362,7 @@ html:has(#zvPlayer[open]){overflow:hidden}
 @media (max-width:340px){.lf-pt{font-size:10.5px}.lf-pt th{font-size:10px}.lf-pt th:first-child,.lf-pt td:first-child{width:34px}.lf-pt td:nth-child(2){width:32px}}
 .lf-empty{margin:10px 0 0;color:var(--muted);font-size:13px}
 .lf-note{margin:10px 0 0;color:var(--muted);font-size:12px}
-@media (prefers-reduced-motion:reduce){.livefeed .lv-dot{animation:none}}
+@media (prefers-reduced-motion:reduce){.livebar .lv-dot,.livefeed .lv-dot{animation:none}}
 /* Трансляция выбранной команды в «Матче» (Lite, без очков) */
 .natfeed{--nat:#2f5ea8;--nat-soft:rgba(47,94,168,.08)}
 :root[data-theme="dark"] .natfeed,:root[data-zt="dark"] .natfeed{--nat:#8fb4f0;--nat-soft:rgba(143,180,240,.10)}
@@ -1233,6 +1242,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
     <div class="fresh" id="fresh"></div>
     <p class="beta-note pro-only"><span class="beta">beta</span> Pro — расширенная версия в доработке: разделы и расчёты ещё улучшаются. Заметил ошибку — напиши.</p>
   </header>
+  <div class="livebar" id="zvLive" role="status" aria-live="polite" hidden></div>
 
   <nav aria-label="Разделы">
     <a href="#game" class="lite-only nav-game"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg><span class="nl">Моя игра</span><span class="ns">Игра</span></a>
@@ -1254,7 +1264,6 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
   <section id="v-tactics" class="view" aria-label="Тактическая доска" data-notr hidden></section>
   <!-- ПЛАН НА МАТЧ (в Pro — вкладка «Матч», над доской звеньев) -->
   <section class="view" id="v-plan" aria-label="План на матч" hidden>
-    <div class="livefeed" id="zvLive" role="log" aria-live="polite" hidden></div>
     <div class="pro-fresh" aria-live="polite"></div>
     <div class="panel no-print">
       <div class="ctl-row"><span class="ctl-label">Матч</span><div class="seg" id="planSeg"></div></div>
@@ -1643,7 +1652,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.188";
+const APP_VERSION="1.115.189";
 const UPDATED={n:8,date:"7 декабря 2026",table:"16 декабря",after:"матча с Северсталь (6 декабря, 3:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3079,7 +3088,7 @@ function dayTab(){ // первый экран Pro: день матча → «М�
   return "team"}
 // Переключатели владельца приходят в уже существующем /me. Личные настройки бота хранятся отдельно.
 const appFeatures={board:true,vote:true};
-const proMatchFallback=h=>h==="game"||h==="games"||/^chat(?:$|[-?&])/.test(h)||(h==="match-tactics"&&!appFeatures.board);
+const proMatchFallback=h=>/^chat(?:$|[-?&])/.test(h)||(h==="match-tactics"&&!appFeatures.board);
 const proTab=h=>lineupLink(h)||proMatchFallback(h)?"match":PTABS[h]?h:PALIAS[h]||dayTab();
 // Lite (этап 2): 5 вкладок; старые ссылки (#table, #leaders, #razbor) ведут в новые места
 const LTABS={game:["game"],games:["games"],board:["board"],league:["table","leaders"],players:["players"]};
@@ -4246,7 +4255,7 @@ function lvPers(l,key="sal"){const p=l.per,en=LANG==="en",name=key==="sal"?(en?"
   const rows=ps.map(q=>`<tr><td>${q.p===4?(en?"OT":"ОТ"):en?"P"+q.p:q.p+"-й"}</td><td>${(q.sc||[0,0]).join(":")}</td>${PERC.map(([k])=>`<td>${c((q.v||{})[k])}</td>`).join("")}</tr>`).join("");
   const tot=Object.keys(now).length?`<tr class="tot"><td>${l.fin?(en?"Total":"Матч"):(en?"Now":"Сейчас")}</td><td>${l.us}:${l.them}</td>${PERC.map(([k])=>`<td>${c(now[k])}</td>`).join("")}</tr>`:"";
   return `<div class="lf-per"><h3>${key==="sal"?(en?"By period":"По периодам"):(en?"Team stats":"Показатели команд")}</h3><table class="lf-pt"><thead><tr><th scope="col"></th><th scope="col">${en?"Score":"Счёт"}</th>${PERC.map(([,r,e])=>`<th scope="col">${en?e:r}</th>`).join("")}</tr></thead><tbody>${rows}${tot}</tbody></table>
-   <p class="lf-pnote">${p.provisional?(en?"Preliminary figures from Sport-Express. ":"Предварительные данные «Спорт-Экспресса». "):""}${esc(name)} / ${en?"opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks.":"соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки."}</p></div>`}
+   <p class="lf-pnote">${esc(name)} / ${en?"opponent. Sh shots on goal, PIM penalty minutes, PP power-play goals, FO faceoffs won, Hit hits, Blk blocks.":"соперник. Бр — броски в створ, Штр — штрафные минуты, Бол — голы в большинстве, Вбр — выиграно вбрасываний, Сил — силовые приёмы, Бл — блоки."}</p></div>`}
 /* лента трансляции: голы с передачами, удаления, начало периодов — новые сверху */
 /* GOAL_REPLAY_BEGIN */
 // Плеер живёт вне ленты. Опрос табло не прерывает просмотр и не сбрасывает позицию.
@@ -4264,52 +4273,36 @@ function validKhlEmbed(row){
    u.pathname.split('/')[5]==="q"+row.quote
  }catch{return false}
 }
-function khlLiveKey(day){
- if(!LIVE?.on||LIVE.d!==day)return "";
- return JSON.stringify([LIVE.us,LIVE.them,LIVE.cancelled,(LIVE.goals||[]).map(g=>[g.us,g.them,g.mine,g.t,g.who])])
-}
 function khlForDay(day,refresh=false){
  if(!/^\d{4}-\d\d-\d\d$/.test(day)||!/^https?:$/.test(location.protocol))return Promise.resolve([]);
- const prior=khlClips.get(day),key=khlLiveKey(day);
+ const prior=khlClips.get(day);
  if(prior?.pending)return prior.pending;
- if(!refresh&&prior?.key===key&&prior.until>Date.now())return Promise.resolve(prior.items);
- const entry={key,items:prior?.items||[],expires:prior?.expires||0},abort=new AbortController(),timer=setTimeout(()=>abort.abort(),14000);
+ if(!refresh&&prior?.until>Date.now())return Promise.resolve(prior.items);
+ const entry={items:prior?.items||[]},abort=new AbortController(),timer=setTimeout(()=>abort.abort(),14000);
  entry.pending=fetch('/api/public/khl-replays/'+day,{cache:"no-store",signal:abort.signal})
   .then(r=>r.ok?r.json():null)
-  .catch(()=>null)
-  .then(data=>{
-   clearTimeout(timer);entry.pending=null;
-   const received=Array.isArray(data?.items),now=Date.now();
-   // Пустой подтверждённый список снимает повторы. Сетевая ошибка не сбрасывает их сразу.
-   if(received){entry.items=data.items.filter(validKhlEmbed);entry.expires=now+60000}
-   else if(now>=entry.expires)entry.items=[];
-   entry.until=now+(received&&entry.items.length?20000:8000);
-   return entry.items
+  .then(data=>Array.isArray(data?.items)?data.items.filter(validKhlEmbed):[])
+  .catch(()=>[])
+  .then(items=>{
+   clearTimeout(timer);entry.pending=null;entry.items=items;entry.until=Date.now()+(items.length?20000:10000);
+   return items
   });
  khlClips.set(day,entry);
  if(khlClips.size>10)khlClips.delete(khlClips.keys().next().value);
  return entry.pending
 }
 function khlGoal(l,g,rows=khlClips.get(l.d)?.items||[]){
- if(l.cancelled||g.us>l.us||g.them>l.them||!Number.isFinite(g.t)||g.t<=0||g.t>=3900||!g.who)return;
- const words=s=>String(s||"").trim().toLowerCase().replace(/ё/g,"е").split(/\s+/).map(w=>w==="маджио"?"маджо":w);
+ if(!Number.isFinite(g.t)||g.t<0||g.t>=3900||!g.who)return;
+ const words=s=>String(s||"").trim().toLowerCase().replace(/ё/g,"е").split(/\s+/);
  const names=words(g.who);
  // В официальной записи первым словом идёт фамилия. При исправлении протокола старую кнопку скрываем.
  return rows.find(r=>r.us===g.us&&r.them===g.them&&r.t===g.t&&r.mine===g.mine&&
    r.who&&names.includes(words(r.who)[0]))
 }
 function loadLiveClips(l){
- const dialog=document.getElementById("zvPlayer");
- const review=document.getElementById("zvGoalPro");
- if(l?.on&&review?.clipId&&review.clipDay===l.d&&
-    (l.cancelled||!replayGoals(l).some(g=>g.replay?.id===review.clipId&&g.us<=l.us&&g.them<=l.them)))window.closeGoalPro?.();
- if(l?.on&&l.d&&dialog?.clipDay===l.d){
-  if(dialog.khlRow&&!(l.goals||[]).some(g=>khlGoal(l,g,[dialog.khlRow])))closeReplay();
-  if(dialog.clipId&&(l.cancelled||!replayGoals(l).some(g=>g.replay?.id===dialog.clipId&&g.us<=l.us&&g.them<=l.them)))closeReplay()
- }
  if(!l?.on||!l.d||!(l.goals||[]).some(g=>!g.replay&&g.t<3900)||!/^https?:$/.test(location.protocol))return;
  const cache=khlClips.get(l.d);
- if(cache?.key===khlLiveKey(l.d)&&cache.until>Date.now())return;
+ if(cache?.pending||cache?.until>Date.now())return;
  khlForDay(l.d).then(()=>{if(LIVE?.on&&LIVE.d===l.d)renderLive()})
 }
 function replaySide(l,g,k){
@@ -4325,98 +4318,31 @@ function khlButton(l,g,mode){
  const label=(en?"Replay":"Повтор")+(mode==="lite"?"":" "+score)+" · "+side;
  return '<button type="button" data-notr class="zv-clip" data-khl="'+r.quote+'" data-day="'+l.d+'" data-clip-title="'+esc(title)+'" data-clip-info="'+esc(subtitle)+'" aria-label="'+esc(label+" · "+title+" · "+subtitle)+'" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22M9 6.8l8.2 5.2L9 17.2Z" fill-rule="evenodd"/></svg>'+esc(label)+'</button>'
 }
-function replayLink(hash){
- const m=/^replay-(\d{4}-\d\d-\d\d)-(\d{1,2})-(\d{1,2})(?:-(\d{1,4}))?(?:[?&]|$)/.exec(hash);
- if(!m||(!+m[2]&&!+m[3])||m[4]&&(+m[4]<=0||+m[4]>=3900))return;
- const day=m[1],dt=new Date(day);
- if(Number.isFinite(+dt)&&dt.toISOString().slice(0,10)===day)return {day,us:+m[2],them:+m[3],t:+m[4]||0}
-}
-async function linkedReplay(target,refresh){
- const {day,us,them,t}=target,score=g=>g.us===us&&g.them===them;
- const unique=rows=>{const list=rows.filter(score);return list.length===1?list[0]:null};
- const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
- let current;
- try{
-  const r=await fetch("/api/public/live",{cache:"no-store",signal:abort.signal});
-  if(r.ok)current=await r.json()
- }catch{}finally{clearTimeout(timer)}
- if(!current||LIVE?.d===day&&LIVE.ts>current.ts)current=LIVE;
- const l=current?.on&&current.d===day?current:null;
- if(l&&(l.cancelled||us>l.us||them>l.them))return {};
- const archive=GAMES.find(g=>g.d===day);
- let goal;
- if(l){
-  const known=(l.goals||[]).filter(score);
-  // Не показываем другой гол после пересмотра, даже если счёт снова совпал.
-  goal=known.length?unique(known):unique(replayGoals(l,true));
-  if(!goal)return {}
- }else if(TG&&replayAllowed()){
-  try{const data=await tgApi("GET","/goal/recent");goal=unique((data.items||[]).filter(g=>g.d===day))}catch{}
- }
- if(goal&&t&&goal.t!==t)return {};
- if(/^[a-f0-9]{32}$/.test(goal?.replay?.id)){
-  const template=document.createElement("template");
-  template.innerHTML=replayButton(l||goal,goal,"sal",replayAllowed()&&TG?"pro":"lite");
-  return {clip:template.content.firstElementChild}
- }
- const row=unique(await khlForDay(day,refresh));
- if(!row||t&&row.t!==t||l&&!khlGoal(l,goal,[row]))return {};
- const home=l?l.home:archive?!!archive.h:null;
- const result=home===null?"":home?us+":"+them:them+":"+us;
- return {row,title:[result,lvName(goal?.who||row.who)].filter(Boolean).join(" · "),
-   info:[replaySide(l||archive||{},row,"sal"),lvClock(row.t),...(goal?.a||[]).map(lvName)].join(" · ")}
-}
-function playKhl(button,target){
+function playKhl(button){
  closeReplay();
- const en=LANG==="en";
- const {day,khl,clipTitle:title,clipInfo:info}=button?.dataset||
-   {day:target.day,clipTitle:en?"Goal replay":"Повтор гола",clipInfo:target.day.split("-").reverse().join(".")};
+ const {day,khl,clipTitle:title,clipInfo:info}=button.dataset,en=LANG==="en";
  const dialog=document.createElement("dialog");
  dialog.id="zvPlayer";dialog.setAttribute("aria-labelledby","zvClipTitle");dialog.setAttribute("data-notr","");
  dialog.innerHTML='<div class="zv-ph"><div><h2 id="zvClipTitle">'+esc(title)+'</h2><p>'+esc(info)+'</p></div><button type="button" class="zv-close" aria-label="'+(en?"Close":"Закрыть")+'">×</button></div>'+
   '<div class="zv-embed"></div><div class="zv-source"><p role="status"></p><button type="button">'+(en?"Reload":"Обновить")+'</button></div>';
  const slot=dialog.querySelector(".zv-embed"),note=dialog.querySelector("[role=status]"),again=dialog.querySelector(".zv-source button");
- const sketch=document.createElement("button");
- sketch.className="zv-sketch";sketch.type="button";sketch.hidden=true;
- sketch.textContent=en?"Sketch on board · Plans A and B":"Разобрать на доске · Планы A и B";
- sketch.setAttribute("aria-haspopup","dialog");
- sketch.onclick=()=>{
-  const row=dialog.khlRow;
-  if(!row||!replayAllowed()||!TG||dialog.reviewing)return;
-  dialog.reviewing=true;
-  window.openGoalPro({id:"khl-"+day+"-"+row.quote,rinkOnly:true,title:dialog.querySelector("h2").textContent,
-   subtitle:dialog.querySelector(".zv-ph p").textContent,userId:String(TG.initDataUnsafe?.user?.id||""),
-   onClose:()=>{dialog.reviewing=false;replayBack(true);sketch.focus({preventScroll:true})}})
- };
- dialog.append(sketch);
  async function load(refresh){
-  slot.replaceChildren();again.disabled=true;sketch.hidden=true;
+  slot.replaceChildren();again.disabled=true;
   note.textContent=en?"Loading replay…":"Загружаем повтор…";
-  const linked=target?await linkedReplay(target,refresh):null;
-  const row=target?linked.row:(await khlForDay(day,refresh)).find(r=>String(r.quote)===khl);
+  const items=await khlForDay(day,refresh),row=items.find(r=>String(r.quote)===khl);
   if(!dialog.isConnected)return;
   again.disabled=false;
-  if(linked?.clip){closeReplay();return playGoalClip(linked.clip)}
-  if(!row||LIVE?.on&&LIVE.d===day&&!LIVE.fin&&!(LIVE.goals||[]).some(g=>khlGoal(LIVE,g,[row]))){
-   note.textContent=en?"Replay unavailable. Try reloading later.":"Повтор пока недоступен. Нажмите «Обновить» позже.";return
-  }
-  if(linked){
-   dialog.querySelector("h2").textContent=linked.title;
-   dialog.querySelector(".zv-ph p").textContent=linked.info
-  }
-  dialog.clipDay=day;dialog.khlRow=row;
+  if(!row){note.textContent=en?"Replay unavailable.":"Повтор пока недоступен.";return}
   const frame=document.createElement("iframe");
-  frame.title=linked?.title||title;frame.referrerPolicy="no-referrer";frame.allow="fullscreen; encrypted-media; autoplay";frame.allowFullscreen=true;
+  frame.title=title;frame.referrerPolicy="no-referrer";frame.allow="fullscreen; encrypted-media; autoplay";frame.allowFullscreen=true;
   frame.setAttribute("sandbox","allow-same-origin allow-scripts allow-presentation");
   frame.src=row.src;slot.append(frame);
-  sketch.hidden=!replayAllowed()||!TG;
-  note.textContent=sketch.hidden?(en?"KHL player · If the screen is blank, reload the replay.":"Плеер КХЛ · Если экран пустой, обновите повтор."):
-   (en?"KHL player · Pause the video before sketching.":"Плеер КХЛ · Перед разбором поставьте видео на паузу.")
+  note.textContent=en?"KHL player · If the screen is blank, reload the replay.":"Плеер КХЛ · Если экран пустой, обновите повтор."
  }
  again.onclick=()=>load(true);
  dialog.querySelector(".zv-close").onclick=closeReplay;
  dialog.oncancel=e=>{e.preventDefault();closeReplay()};
- dialog.onclose=()=>{if(button?.isConnected)button.focus({preventScroll:true})};
+ dialog.onclose=()=>{if(button.isConnected)button.focus({preventScroll:true})};
  document.body.append(dialog);dialog.showModal();replayBack(true);load(false)
 }
 
@@ -4435,7 +4361,7 @@ function replayButton(l,g,k="sal",mode="lite"){
     pro?(en?"Breakdown ":"Видеоразбор ")+score+(side?" · "+side:""):
     (g.mine===false?(en?"Watch opponent goal":"Видео гола соперника"):(en?"Watch goal":"Видео гола"))+
     (mode==="score"?" · "+score:"");
-  return '<button type="button" data-notr class="zv-clip" data-clip="'+r.id+'" data-clip-day="'+(k==="sal"?esc(l.d):"")+'" data-clip-mode="'+mode+'" data-clip-title="'+esc(title)+'" data-clip-info="'+esc(subtitle)+'" aria-haspopup="dialog" aria-label="'+esc(label+" · "+(pro?who:title)+" · "+subtitle)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22M9 6.8l8.2 5.2L9 17.2Z" fill-rule="evenodd"/></svg>'+esc(label)+'</button>'
+  return '<button type="button" data-notr class="zv-clip" data-clip="'+r.id+'" data-clip-mode="'+mode+'" data-clip-title="'+esc(title)+'" data-clip-info="'+esc(subtitle)+'" aria-haspopup="dialog" aria-label="'+esc(label+" · "+(pro?who:title)+" · "+subtitle)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22M9 6.8l8.2 5.2L9 17.2Z" fill-rule="evenodd"/></svg>'+esc(label)+'</button>'
 }
 function replayGoals(l,onlyPending=false,includeKhl=false){
   const pending=l.score_replays||(l.score_replay?[{us:l.us,them:l.them,replay:l.score_replay}]:[]);
@@ -4457,17 +4383,15 @@ function replayBack(active){
 function closeReplay(){
   const current=document.getElementById("zvPlayer");
   if(!current)return false;
-  if(current.reviewing)window.closeGoalPro?.(false);
   const v=current.querySelector("video");
   if(v){v.onerror=null;v.pause();v.removeAttribute("src");v.load()}
   current.querySelector("iframe")?.remove();
   current.close?.();current.remove();replayBack(false);
   return true
 }
-function showReplay({url,title,subtitle,day,id}){
+function showReplay({url,title,subtitle}){
   closeReplay();
   const en=LANG==="en",dialog=document.createElement("dialog");
-  dialog.clipDay=day;dialog.clipId=id;
   dialog.id="zvPlayer";dialog.setAttribute("aria-labelledby","zvClipTitle");dialog.setAttribute("data-notr","");
   dialog.innerHTML='<div class="zv-ph"><div><h2 id="zvClipTitle">'+esc(title)+'</h2><p>'+esc(subtitle)+'</p></div><button type="button" class="zv-close" aria-label="'+(en?"Close":"Закрыть")+'">×</button></div>'+
     '<video controls playsinline webkit-playsinline aria-label="'+esc(title)+'" preload="metadata"></video>'+
@@ -4503,7 +4427,7 @@ async function playGoalClip(button){
   const {clip:id,clipTitle:title,clipInfo:subtitle,clipMode:mode}=button.dataset;
   if(!/^[a-f0-9]{32}$/.test(id)||button.hasAttribute("aria-busy"))return;
   const url=replayURL(id),en=LANG==="en";
-  if(mode==="lite"||mode==="score"){showReplay({title,subtitle,url,id,day:button.dataset.clipDay});return}
+  if(mode==="lite"||mode==="score"){showReplay({title,subtitle,url});return}
   if(!replayAllowed()||!TG){toast(en?"Open Pro in Telegram":"Откройте Pro в Telegram");return}
   const req=++replayRequest;
   button.setAttribute("aria-busy","true");
@@ -4511,7 +4435,7 @@ async function playGoalClip(button){
     const data=await tgApi("GET","/goal/"+id);
     if(req!==replayRequest||!replayAllowed())return;
     if(!data.manual&&!Array.isArray(data.frames))throw Error();
-    window.openGoalPro({id,url,title,subtitle,data,clipDay:button.dataset.clipDay,userId:String(TG.initDataUnsafe?.user?.id||""),
+    window.openGoalPro({id,url,title,subtitle,data:data.manual?null:data,userId:String(TG.initDataUnsafe?.user?.id||""),
       onClose:()=>{replayBack(false);if(button.isConnected)button.focus({preventScroll:true})}});
     replayBack(true)
   }catch(e){
@@ -4553,18 +4477,12 @@ async function replayLibrary(box,episode){
 }
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-clip],button[data-khl]");if(b)playGoalClip(b)});
 addEventListener("hashchange",disposeReplays);
-function openReplayLink(){
-  const target=replayLink(location.hash.slice(1));
-  if(target)playKhl(null,target)
-}
-addEventListener("hashchange",openReplayLink);
-setTimeout(openReplayLink,0);
 /* GOAL_REPLAY_END */
 function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   for(const g of l.goals||[]){const sc=l.home?`${g.us}:${g.them}`:`${g.them}:${g.us}`;
     const so=g.t>=3900;
     const head=so?(en?"Shootout winner":"Победный буллит")+(g.mine===false?" — "+opp:""):g.mine?(en?"Salavat goal!":"Гол «Салавата»!"):g.mine===false?(en?"Goal — ":"Гол — ")+opp:(en?"Goal":"Гол");
-    ev.push({t:so?3901:g.t,k:"goal",video:replayButton(l,g,"sal",UI),so,ours:!!g.mine,ic:so?"🎯":g.mine?"🚨":"🏒",b:so?head:`${head} ${sc}`,s:lvName(g.who)+((g.a||[]).length?` (${g.a.map(lvName).join(", ")})`:"")})}
+    ev.push({t:so?3901:g.t,k:"goal",video:replayButton(l,g),so,ours:!!g.mine,ic:so?"🎯":g.mine?"🚨":"🏒",b:so?head:`${head} ${sc}`,s:lvName(g.who)+((g.a||[]).length?` (${g.a.map(lvName).join(", ")})`:"")})}
   for(const p of l.pens||[]){const team=p.mine?(en?"Salavat Yulaev":"«Салават Юлаев»"):p.mine===false?opp:"";
     ev.push({t:p.t,k:"pen",ic:"⛔",b:(en?"Penalty":"Удаление")+(team?" · "+team:""),s:lvName(p.who)+(p.why&&!en?" — "+p.why:"")})}
   const np=Math.min(l.period||0,5);
@@ -4573,36 +4491,30 @@ function lvFeed(l){const ev=[],en=LANG==="en",opp=lvName(l.o);
   const rows=ev.map(e=>`<li class="lf-ev ${e.k}${e.ours?" ours":""}"><span class="lf-t">${e.k==="per"||e.so?"":lvClock(Math.max(0,Math.round(e.t)))}</span><span class="lf-ic" aria-hidden="true">${e.ic}</span><div class="lf-body"><b>${esc(e.b)}</b>${e.s?`<span>${esc(e.s)}</span>`:""}${e.video||""}</div></li>`).join("");
   const top=l.fin?`<li class="lf-ev per"><span class="lf-t"></span><span class="lf-ic" aria-hidden="true">🏁</span><div class="lf-body"><b>${en?"Final whistle":"Матч окончен"} · ${esc(lvRes(l))}</b></div></li>`:"";
   const upd=l.ts?new Date(l.ts*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Yekaterinburg"}):"";
-  return lvHead(l)+scoreReplay(l,"sal",false,UI==="pro"?"pro":"score")+(l.score_only?'<p class="lf-note">'+(en?"Waiting for event details.":"Ждём уточнения событий по протоколу.")+'</p>':"")+feedTabs(l,"sal",(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),lvPers(l))
+  return lvHead(l)+scoreReplay(l,"sal")+(l.score_only?'<p class="lf-note">'+(en?"Waiting for event details.":"Ждём уточнения событий по протоколу.")+'</p>':"")+feedTabs(l,"sal",(ev.length?`<ol class="lf-list">${top}${rows}</ol>`:`<p class="lf-empty">${en?"No goals or penalties yet.":"Пока без голов и удалений."}</p>`),lvPers(l))
     +`<p class="lf-note">${l.kept?(en?"Result is pinned until the match is added to the stats. ":"Итог закреплён, пока матч не внесён в статистику. "):l.fin?"":en?"Updates every 20 seconds. ":"Обновляется каждые 20 секунд. "}${upd?(en?"Updated "+upd+" Ufa time.":"Обновлено в "+upd+" по Уфе."):""}</p>`}
-function renderLive(){
-  const l=LIVE,v=curView(),live=tmOn(l),pro=UI==="pro",en=LANG==="en";
-  const game=document.getElementById("zvFeedGame"),match=document.getElementById("zvFeedGames"),staff=document.getElementById("zvLive");
-  // В «Игре» только текущий матч «Салавата». Выбор другого клуба действует только в «Матче» Lite.
-  const slot=pro?(v==="plan"?staff:null):v==="game"?game:v==="games"&&ZTEAM==="sal"?match:null;
-  const tab=pro&&document.querySelector('#subtabs a[href="#match"]');
-  if(tab){
-    const label=live?(en?"Live":"Эфир"):(en?"Pre-game":"До игры");
-    if(tab.textContent!==label)tab.textContent=label
-  }
-  // Скрытые разделы не держат старые голы и кнопки. Сам плеер находится вне ленты.
-  for(const el of [game,match,staff])if(el&&el!==slot){
-    el.hidden=true;if(el.firstChild)el.replaceChildren()
-  }
-  if(slot||document.getElementById("zvPlayer"))loadLiveClips(l);
-  if(!slot)return;
-  let html="";
-  if(live)html=lvFeed(l);
-  else if(slot!==game&&l?.on&&l.fin){
-    if(!GAMES.some(g=>g.d===l.d))html=lvFeed(l);
-    else{
-      const clips=scoreReplay(l,"sal",true,pro?"pro":"score");
-      if(clips)html="<b>"+(en?"Goal replays":"Повторы голов")+" · "+esc(lvName(l.o||""))+"</b>"+clips
+function renderLive(){const bar=document.getElementById("zvLive"),fg=document.getElementById("zvFeedGame"),fm=document.getElementById("zvFeedGames");
+  const l=LIVE,v=curView(),live=tmOn(l),result=l?.on&&l.fin&&!GAMES.some(g=>g.d===l.d);
+  if(UI==="pro"||v==="game"||(v==="games"&&ZTEAM==="sal"))loadLiveClips(l);
+  // «Игра» всегда про «Салават». В «Матче» закреплённый итог остаётся у своего клуба.
+  const on=live||(v!=="game"&&result),inFeed=UI==="lite"&&(v==="game"||v==="games");
+  for(const [el,id] of [[fg,"game"],[fm,"games"]]){if(!el)continue;
+    if(on&&v===id&&(id==="game"||ZTEAM==="sal")){el.className="livefeed"+(l.fin?" fin":"");el.innerHTML=lvFeed(l);el.hidden=false}else el.hidden=true}
+  if(fm&&UI==="lite"&&v==="games"&&ZTEAM==="sal"&&l?.on&&l.fin&&!result){
+    const clips=scoreReplay(l,"sal",true);
+    if(clips){
+      fm.className="livefeed fin";
+      fm.innerHTML="<b>"+(LANG==="en"?"Goal replays":"Повторы голов")+" · "+esc(lvName(l.o||""))+"</b>"+clips;
+      fm.hidden=false
     }
   }
-  slot.classList.toggle("fin",!!l?.fin);
-  slot.innerHTML=html;slot.hidden=!html
-}
+  if(!bar)return;if(!on||inFeed){bar.hidden=true;return}
+  const g=(l.goals||[]).filter(x=>x.t<3900).slice(-1)[0];
+  bar.className="livebar"+(l.fin?" fin":"");
+  bar.innerHTML=lvHead(l)+(g&&!lvSo(l)?`<div class="lv-last"><span>${LANG==="en"?"Last goal:":"Последний гол:"}</span> <span>${esc(lvName(g.who))}, ${lvClock(g.t)}</span></div>`:"")
+   +(UI==="pro"?scoreReplay(l,"sal",true,"pro"):"")
+   +(UI==="lite"?`<a class="lv-more" href="#games" data-team="sal">${LANG==="en"?"Full live feed →":"Вся трансляция →"}</a>`:"");
+  bar.hidden=false}
 addEventListener("hashchange",()=>setTimeout(renderLive,0));
 document.addEventListener("click",e=>{if(e.target.closest("[data-uiset]"))setTimeout(renderLive,0)});
 // Лента и чат получают один и тот же матч. Любой из запросов может первым принести поздний финал.
@@ -5708,7 +5620,7 @@ function dragMove(name,from,to){
   new MutationObserver(paint).observe(root,{attributes:true,attributeFilter:["data-zt"]});paint();
   const home=()=>{const h=location.hash.slice(1);return !h||h==="board"||h==="game"};
   const back=()=>{try{home()?TG.BackButton.hide():TG.BackButton.show()}catch(_){}};
-  TG.BackButton.onClick(()=>{if(window.closeGoalPro?.()||closeReplay()||dynamicsApp?.back()||tacticsApp?.back())return;if(UI==="lite"&&/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
+  TG.BackButton.onClick(()=>{if(closeReplay()||window.closeGoalPro?.()||dynamicsApp?.back()||tacticsApp?.back())return;if(UI==="lite"&&/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
     if(document.querySelector(".sheet:not([hidden]) [data-close]")){document.querySelector(".sheet:not([hidden]) [data-close]").click();return}location.hash=UI==="lite"?"#game":"#board"});
   addEventListener("hashchange",back);back();
 })();
@@ -5734,7 +5646,7 @@ function gShare(){const nx=gameNext();const pk=nx&&GMINE&&GMINE.picks&&GMINE.pic
   tgShare(`🏒 Мой прогноз на матч: ${sc}${top?`\nПервое звено: ${top}`:""}${pk.g?`\nВ воротах: ${SUR(pk.g)}`:""}${pk.a?`\nМой игрок: ${SUR(pk.a)}`:""}${pk.fg?`\nПервый гол: ${pk.fg==="S"?"Салават":nx.o}`:""}${pk.ot?`\nОвертайм: ${pk.ot==="y"?"да":"нет"}`:""}\nА ты как думаешь? Сделай свой прогноз в «Звеньях Салавата» 👇`,tgLink("game"))}
 if(TG){setTimeout(()=>{const sp=(TG.initDataUnsafe||{}).start_param||"";if(!/^L[a-z0-9]{6}$/.test(sp))leaguesLoad();
   if(/^L[a-z0-9]{6}$/.test(sp))tgApi("POST","/league/join",{id:sp.slice(1)}).then(j=>{GLEAGUES=j.leagues||GLEAGUES;GLEAGUE=sp.slice(1);const l=GLEAGUES.find(x=>x.id===GLEAGUE);toast(l?`Ты в лиге «${l.name}»`:"Ты в лиге");hap("success");location.hash="#game";leaguesLoad()}).catch(err=>{toast(err.message||"Лига не найдена");leaguesLoad()});
-  else if(lineupLink(sp)||replayLink(sp))location.hash="#"+sp;else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor";else if(/^chat(-(toros|tolpar|sal))?(-\d{4}-\d{2}-\d{2})?$/.test(sp))location.hash=UI==="lite"?"#"+sp:"#match"},300)}
+  else if(lineupLink(sp))location.hash="#"+sp;else if(sp==="game")location.hash="#game";else if(sp==="games")location.hash="#games";else if(sp==="razbor")location.hash="#razbor";else if(/^chat(-(toros|tolpar|sal))?(-\d{4}-\d{2}-\d{2})?$/.test(sp))location.hash=UI==="lite"?"#"+sp:"#match"},300)}
 
 /* ===== ЧАТ МАТЧА (docs/fan-chat): у каждого матча «Салавата» свой чат. Экран — поверх приложения по адресу #chat или #chat-ДАТА.
    У «Тороса» и «Толпара» — свои чаты: #chat-toros-ДАТА, #chat-tolpar-ДАТА; #chat-sal / #chat-toros — текущий чат команды,
@@ -8453,17 +8365,14 @@ return {enter,back}
 (()=>{
  let dismiss;
  window.closeGoalPro=(notify=true)=>dismiss?dismiss(notify):false;
- window.openGoalPro=({id,url,title,subtitle,data,time,userId,onClose,clipDay,rinkOnly=false})=>{
+ window.openGoalPro=({id,url,title,subtitle,data,time,userId,onClose})=>{
   window.closeGoalPro(false);
   const html=document.documentElement,en=html.lang==='en',t=(ru,eng)=>en?eng:ru;
   const clamp=(n,l,h)=>Math.min(h,Math.max(l,n));
-  const clip=data?.frames?.length?data:null;
-  const timed=data?.manual&&Number.isFinite(data.fps)&&data.fps>=1&&data.fps<=240&&Number.isInteger(data.frame_count)&&data.frame_count>1;
-  const start=clip?clip.start:0,fps=clip?clip.fps:timed?data.fps:10;
+  const clip=data?.frames?.length?data:null, start=clip?clip.start:0,fps=clip?clip.fps:10;
   const name=t('Разбор гола','Goal analysis'),phases=clip?.phases||[];
   const dialog=document.createElement('dialog'),host=document.createElement('div'),root=host.attachShadow({mode:'open'});
   dialog.id='zvGoalPro';
-  if(!rinkOnly){dialog.clipId=id;dialog.clipDay=clipDay}
   dialog.setAttribute('aria-label',name);
   dialog.setAttribute('data-notr','');
   dialog.style.cssText='position:fixed;inset:0;z-index:15000;margin:0;width:100%;max-width:none;height:100%;max-height:none;border:0;padding:0;color:inherit;background:var(--solid,#eff8f4);overscroll-behavior:contain;overflow:auto';
@@ -8474,7 +8383,7 @@ return {enter,back}
   const playIcon=icon('M6 4 19 12 6 20Z',26),pauseIcon=icon('M8 5V19 M16 5V19',26);
   const mode=(v,label)=>`<button data-view="${v}">${label}</button>`;
   const opt=(v,label)=>`<button data-opt="${v}">${label}</button>`;
-  const choice=t('Варианты','Alternatives'),replay=rinkOnly?t('К повтору','Replay'):t('По видео','Original'),back=t('Вернуться','Back');
+  const choice=t('Варианты','Alternatives'),replay=t('По видео','Original'),back=t('Вернуться','Back');
   root.innerHTML=`
   <style>
   :host{--base:#f0f8f5;--panel:#fff;--fg:#082d25;--mut:#46675d;--weak:#e7f2ee;--border:#cde3d8;--active:#006f48;--on:#fff;--ring:#085db9;--blue:#164ad2;--red:#b31650;--shade:0 4px 16px #033e2410;display:block;min-height:100%;background:var(--base);color:var(--fg);font:14px/1.35 var(--body,system-ui);font-variant-numeric:tabular-nums}
@@ -8501,12 +8410,6 @@ return {enter,back}
   #stage.editing video,#stage.editing #rink{max-height:min(44vh,480px)}
   #pad{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
   #pad:focus-visible{outline:3px solid #66acf9;outline-offset:-3px}
-  #pins{display:flex;gap:4px;flex-wrap:wrap}
-  #pins button{flex:1;min-width:0;padding:4px;font-size:12px}
-  #pins button:not([data-pin=line])::before{content:'';width:10px;height:10px;flex:none;border-radius:50%;background:#121f29;border:1px solid #365147;box-shadow:0 0 0 1px #fff}
-  #pins [data-pin=g]::before{background:#2af0bc!important}
-  #pins [data-pin=y]::before{background:#ffcf47!important}
-  @media(max-width:370px){#pins button{flex:1 0 44%}}
   #phase{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;margin-top:10px}
   #phase button{font-size:12px;flex-wrap:wrap;justify-content:start;line-height:1.22;text-align:left;min-width:0;overflow-wrap:anywhere;padding:5px 8px}
   #phase small{opacity:.94;font:inherit;font-size:10px}
@@ -8553,18 +8456,12 @@ return {enter,back}
      <input id="seek" type="range" min="0" step="1" value="0" aria-label="${t('Позиция видео','Video position')}">
      <div class="tools">
       ${btn('speed',t('Изменить скорость','Change speed'),'1×')}
-      ${btn('prev',clip||timed?t('Предыдущий кадр','Previous frame'):t('Назад на 0,1 с','Back 0.1 seconds'),icon('M5 5v14M19 5 9 12l10 7Z'))}
+      ${btn('prev',clip?t('Предыдущий кадр','Previous frame'):t('Назад на 0,1 с','Back 0.1 seconds'),icon('M5 5v14M19 5 9 12l10 7Z'))}
       ${btn('play',t('Смотреть','Play'),playIcon)}
-      ${btn('next',clip||timed?t('Следующий кадр','Next frame'):t('Вперёд на 0,1 с','Forward 0.1 seconds'),icon('M19 5v14M5 5l10 7-10 7Z'))}
+      ${btn('next',clip?t('Следующий кадр','Next frame'):t('Вперёд на 0,1 с','Forward 0.1 seconds'),icon('M19 5v14M5 5l10 7-10 7Z'))}
       ${btn('sound',t('Звук','Sound'),icon('M3 9h4l5-4v14l-5-4H3zM16 10l5 5 M21 10l-5 5'))}
      </div>
      <div id="phase"></div>
-    </div>
-    <div id="pins" hidden>
-      <button data-pin="line">${t('Стрелка','Arrow')}</button>
-      <button data-pin="g">${t('Салават','Salavat')}</button>
-      <button data-pin="y">${t('Соперник','Opponent')}</button>
-      <button data-pin="puck">${t('Шайба','Puck')}</button>
     </div>
    </section>
    <section id="options">
@@ -8578,9 +8475,7 @@ return {enter,back}
   const dark=html.dataset.zt||html.dataset.theme;
   host.toggleAttribute('dark',dark?dark==='dark':matchMedia('(prefers-color-scheme:dark)').matches);
   $('meta').textContent=[title,subtitle].filter(Boolean).join(' · ');
-  $('notes').textContent=rinkOnly?t('Ручная схема. Плеер КХЛ не передаёт кадры. Расставьте игроков и шайбу по видео. Ворота внизу.','Manual board. The KHL player does not share frames. Place players and the puck using the replay. Goal at bottom.'):
-   clip?t('На схеме позиции примерные, ворота внизу. Знак «?» рядом с номером означает, что он не подтверждён.','Positions are approximate. Goal at bottom. A question mark indicates an uncertain jersey number.'):
-   t('Ручная разметка. Расположение фишек и шайбы общее для обоих планов.','Manual markup. Both plans share the player and puck positions.');
+  $('notes').textContent=clip?t('На схеме позиции примерные, ворота внизу. Знак «?» рядом с номером означает, что он не подтверждён.','Positions are approximate. Goal at bottom. A question mark indicates an uncertain jersey number.'):t('Для этой записи пока нет треков. Вы можете рисовать на стоп-кадре.','No player tracks yet. Sketch on the paused video.');
   const video=root.querySelector('video'),seek=$('seek'),stage=$('stage');
   const clock=n=>{const c=Math.round(n*100);return String(Math.floor(c/6000)).padStart(2,'0')+':'+String(Math.floor(c/100)%60).padStart(2,'0')+(en?'.':',')+String(c%100).padStart(2,'0')};
   const indexAt=sec=>Math.round((sec-start)*fps);
@@ -8645,7 +8540,7 @@ return {enter,back}
    painted=frame;
    seek.max=last;seek.value=frame;
    $('time').textContent=clock(start+frame/fps);
-   $('count').textContent=clip||timed?t('Кадр ','Frame ')+(frame+1)+' / '+(last+1):clock(video.duration||0);
+   $('count').textContent=clip?t('Кадр ','Frame ')+(frame+1)+' / '+(last+1):clock(video.duration||0);
    $('prev').disabled=!frame;$('next').disabled=frame===last;
    const ph=phaseFrames.reduce((idx,f,i)=>f<=frame?i:idx,-1);
    [...$('phase').children].forEach((b,i)=>press(b,ph===i));
@@ -8657,7 +8552,7 @@ return {enter,back}
    $('views').hidden=!clip||edit||dead;
    $('movie').hidden=next==='ice';
    $('ice').hidden=next==='video';
-   $('facts').hidden=$('ice').hidden||!clip;
+   $('facts').hidden=$('ice').hidden;
    stage.classList.toggle('split',next==='both');
    stage.classList.toggle('editing',edit);
    els('[data-view]').forEach(b=>press(b,b.dataset.view===next));
@@ -8672,17 +8567,13 @@ return {enter,back}
   function pause(){
    cancelAnimationFrame(raf);
    if(!video.paused)video.pause();
-   if(playing&&loaded&&!dead&&!closed&&!video.seeking){
-    frame=clamp(Math.floor((video.currentTime-start)*fps+.001),0,last);
-    paint();
-   }
    playState(false);
   }
   function jump(n){
    pause();
    frame=clamp(n,0,last);
    // Stay inside the requested frame despite rounding to a media timebase.
-   if(loaded&&!dead)video.currentTime=Math.min(video.duration-.0001,start+frame/fps+(clip||timed ? .002 : 0));
+   if(loaded&&!dead)video.currentTime=Math.min(video.duration-.0001,start+frame/fps+(clip ? .002 : 0));
    paint(true);
   }
   function tick(){
@@ -8725,22 +8616,17 @@ return {enter,back}
   const pad=document.createElementNS('http://www.w3.org/2000/svg','svg');
   pad.id='pad';pad.setAttribute('role','application');
   pad.setAttribute('aria-label',t('План. Стрелки перемещают курсор, Enter ставит точку','Plan. Move with arrow keys, press Enter to place a point'));
-  const key='zv-goal-'+JSON.stringify([userId||'web',id,clip?[start,last,fps]:rinkOnly?'board':timed?['video',fps]:'video']);
-  const empty=()=>({at:null,A:[],B:[],pins:[]});
-  let tool='line';
+  const key='zv-goal-'+JSON.stringify([userId||'web',id,clip?[start,last,fps]:'video']);
+  const empty=()=>({at:null,A:[],B:[]});
   let routes=empty(),saved=false,reset=false,origin=null,down=null,ghost=null,cursor=null;
   const allowed=!!id&&(!!userId||!window.Telegram?.WebApp?.initData);
   const valid=a=>Array.isArray(a)&&a.length<=8&&a.every(p=>Array.isArray(p)&&p.length===4&&p.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
   if(allowed)try{
    const r=JSON.parse(localStorage.getItem(key));
-    const pins=r?.pins||[];
-    if(r&&Number.isInteger(r.at)&&r.at>=0&&valid(r.A)&&valid(r.B)&&(r.A.length||r.B.length||pins.length)&&
-       Array.isArray(pins)&&pins.length<=13&&pins.every(p=>Array.isArray(p)&&p.length===3&&['g','y','puck'].includes(p[0])&&p.slice(1).every(v=>Number.isFinite(v)&&v>=0&&v<=1))){
-     routes={at:r.at,A:r.A,B:r.B,pins};saved=true
-    }
+   if(r&&Number.isInteger(r.at)&&r.at>=0&&valid(r.A)&&valid(r.B)&&(r.A.length||r.B.length)){routes=r;saved=true}
   }catch{}
   function save(){
-   if(!routes.A.length&&!routes.B.length&&!routes.pins.length)routes.at=null;
+   if(!routes.A.length&&!routes.B.length)routes.at=null;
    saved=false;
    if(allowed)try{
     if(routes.at===null)localStorage.removeItem(key);
@@ -8766,10 +8652,6 @@ return {enter,back}
     }
    };
    for(const k of ['A','B'])if(optKey.includes(k))routes[k].forEach(p=>line(k,p));
-   for(const [k,x,y] of routes.pins){
-    const ball=k==='puck';
-    s+=`<circle data-marker="${k}" cx="${x*w}" cy="${y*h}" r="${ball?5:8}" fill="${ball?'#09111c':k==='g'?'#2af0bc':'#ffcf47'}" stroke="${ball?'#fff':'#163332'}" stroke-width="2"/>`;
-   }
    if(origin&&ghost)line(optKey,origin.concat(ghost),true);
    if(origin)s+=`<circle cx="${origin[0]*w}" cy="${origin[1]*h}" r="7" stroke="white" stroke-width="2" fill="${palette[optKey]}"/>`;
    if(cursor)s+=`<g transform="translate(${cursor[0]*w} ${cursor[1]*h})"><circle r="10" stroke-width="2" stroke="#03251a" fill="white" opacity=".85"/><path stroke="black" d="M-7 0H7M0 -7V7"/></g>`;
@@ -8777,7 +8659,7 @@ return {enter,back}
   }
   function locate(){
    if(!pad.isConnected)return;
-   const box=pad.parentElement,r=clip||rinkOnly?30/32:(video.videoWidth/video.videoHeight||1);
+   const box=pad.parentElement,r=clip?30/32:(video.videoWidth/video.videoHeight||1);
    const w=Math.min(box.clientWidth,box.clientHeight*r),h=w/r;
    Object.assign(pad.style,{width:w+'px',height:h+'px',left:(box.clientWidth-w)/2+'px',top:(box.clientHeight-h)/2+'px'});
    draw();
@@ -8790,25 +8672,20 @@ return {enter,back}
    $('run').textContent=t('Разыграть','Simulate');
   }
   const editable=()=>optKey==='A'||optKey==='B';
-  const pinIndex=()=>routes.pins.map(p=>p[0]).lastIndexOf(tool);
-  const pinFull=()=>tool!=='line'&&tool!=='puck'&&routes.pins.filter(p=>p[0]===tool).length>=6;
   function controls(){
    const real=optKey==='real',count=editable()?routes[optKey].length:0,any=routes.at!==null;
    els('[data-opt]').forEach(b=>{
     const k=b.dataset.opt;
     press(b,k===optKey);
-    b.disabled=k==='AB'?!(routes.A.length&&routes.B.length):!clip&&!loaded&&!rinkOnly;
-    b.hidden=rinkOnly&&k==='real';
+    b.disabled=k==='AB'?!(routes.A.length&&routes.B.length):!clip&&!loaded;
     b.classList.toggle('saved',!!routes[k]?.length);
    });
    $('act').hidden=real;
    $('clear').disabled=!any;
    $('clear').textContent=reset?t('Стереть оба?','Clear both?'):t('Сбросить','Reset');
-   $('pins').hidden=!!clip||!editable();
-   els('[data-pin]').forEach(b=>press(b,b.dataset.pin===tool));
-   $('undo').hidden=!editable();$('undo').disabled=tool==='line'?!origin&&!count:pinIndex()<0;
+   $('undo').hidden=!editable();$('undo').disabled=!origin&&!count;
    $('run').disabled=editable()&&!count;
-   $('anchor').textContent=any&&!rinkOnly?t('Стоп-кадр ','Still at ')+clock(start+routes.at/fps):'';
+   $('anchor').textContent=any?t('Стоп-кадр ','Still at ')+clock(start+routes.at/fps):'';
    $('desc').textContent=real?(any?
     t('Откройте план для разбора на сохранённом кадре.','Choose a plan to return to your saved frame.'):
     t('Выберите момент и откройте план A или B. Сравните два варианта на одном стоп-кадре.','Find a moment and open plan A or B to compare two plays on one still.')):
@@ -8816,14 +8693,11 @@ return {enter,back}
     origin?t('Теперь укажите конец стрелки.','Now mark the end of the arrow.'):
     count>=8?t('В этом плане уже 8 стрелок. Последнюю можно отменить.','This plan has 8 arrows. You can undo the last one.'):
     t('Коснитесь начала и конца маршрута или проведите пальцем. Это ваша версия эпизода.','Tap a start and end point or drag. These are your own routes.');
-   if(editable()&&tool!=='line')$('desc').textContent=pinFull()?t('На льду шесть игроков этой команды. Нажмите «Отменить», чтобы убрать последнего.','Six players on this side. Use Undo to remove the last one.'):
-    tool==='puck'?t('Коснитесь места для шайбы. Она общая для обоих планов.','Tap to place the puck for both plans.'):
-    t('Коснитесь места для игрока. Расстановка общая для обоих планов.','Tap to place a player for both plans.');
    $('disk').textContent=any?(saved?t('Планы сохранены на этом устройстве.','Plans saved on this device.'):t('Планы доступны до закрытия окна.','Plans are available until you close this window.')):'';
   }
   function plan(next){
    if(next===optKey)return;
-   pause();stopSim();reset=false;tool='line';
+   pause();stopSim();reset=false;
    origin=down=ghost=cursor=null;
    if(optKey==='real')oldView=view;
    optKey=next;
@@ -8834,9 +8708,9 @@ return {enter,back}
    if(real)setView(dead?'ice':oldView);
    else{
     jump(routes.at??frame);
-    $('frameInfo').firstElementChild.textContent=rinkOnly?t('Ручная схема','Manual board'):t('Стоп-кадр ','Still at ')+clock(start+frame/fps);
-    setView(clip||rinkOnly?'ice':'video');
-    (clip||rinkOnly?$('ice'):$('movie')).append(pad);
+    $('frameInfo').firstElementChild.textContent=t('Стоп-кадр ','Still at ')+clock(start+frame/fps);
+    setView(clip?'ice':'video');
+    (clip?$('ice'):$('movie')).append(pad);
     pad.setAttribute('tabindex',editable()?'0':'-1');
     pad.style.pointerEvents=editable()?'auto':'none';
     locate();
@@ -8845,17 +8719,8 @@ return {enter,back}
    if(!real)dialog.scrollTop=0;
   }
   els('[data-opt]').forEach(b=>b.onclick=()=>plan(b.dataset.opt));
-  $('return').onclick=()=>rinkOnly?window.closeGoalPro():plan('real');
-  els('[data-pin]').forEach(b=>b.onclick=()=>{
-   stopSim();origin=down=ghost=cursor=null;reset=false;tool=b.dataset.pin;draw();controls()
-  });
+  $('return').onclick=()=>plan('real');
   function commit(p){
-   if(tool!=='line'){
-    if(pinFull())return;
-    if(tool==='puck')routes.pins=routes.pins.filter(m=>m[0]!=='puck');
-    routes.at=frame;routes.pins.push([tool,...p]);
-    origin=ghost=null;reset=false;save();draw();controls();return
-   }
    if(origin&&Math.hypot(p[0]-origin[0],p[1]-origin[1])>.025){
     routes.at=frame;routes[optKey].push(origin.concat(p));origin=null;save();
    }else origin=p;
@@ -8866,11 +8731,11 @@ return {enter,back}
    return [clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)];
   };
   pad.onpointerdown=e=>{
-   if(!editable()||!e.isPrimary||e.button!==0||(tool==='line'?routes[optKey].length>=8:pinFull()))return;
+   if(!editable()||!e.isPrimary||e.button!==0||routes[optKey].length>=8)return;
    stopSim();cursor=null;
    pad.setPointerCapture(e.pointerId);
    down=point(e);
-   if(tool==='line'&&!origin)origin=down;
+   if(!origin)origin=down;
    draw();
   };
   pad.onpointermove=e=>{if(down&&e.isPrimary){ghost=point(e);draw()}};
@@ -8880,7 +8745,7 @@ return {enter,back}
    down=null;commit(point(e));
   };
   pad.onkeydown=e=>{
-   if(!editable()||(tool==='line'?routes[optKey].length>=8:pinFull())||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;
+   if(!editable()||routes[optKey].length>=8||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))return;
    e.preventDefault();stopSim();
    cursor=cursor||[.5,.5];
    const axis=['ArrowLeft','ArrowRight'].includes(e.key)?0:1;
@@ -8894,14 +8759,13 @@ return {enter,back}
   pad.onblur=()=>{cursor=ghost=null;draw()};
   $('undo').onclick=()=>{
    stopSim();reset=false;
-   if(tool!=='line'&&pinIndex()>=0){routes.pins.splice(pinIndex(),1);save()}
-   else if(origin)origin=ghost=null;
+   if(origin)origin=ghost=null;
    else{routes[optKey].pop();save()}
    draw();controls();
   };
   $('clear').onclick=()=>{
    if(!reset){reset=true;controls();return}
-   routes=empty();save();plan('real');if(rinkOnly)plan('A');
+   routes=empty();save();plan('real');
   };
   $('run').onclick=()=>{
    if(sim){stopSim();draw();return}
@@ -8933,7 +8797,7 @@ return {enter,back}
    if(!Number.isFinite(video.duration)||video.duration<=0||(clip&&start+last/fps>video.duration)){failure();return}
    const resume=!video.paused;
    loaded=true;dead=false;
-   if(!clip)last=timed?data.frame_count-1:Math.max(0,Math.ceil(video.duration*fps)-1);
+   if(!clip)last=Math.max(0,Math.ceil(video.duration*fps)-1);
    if(routes.at>last)routes=empty();
    $('error').hidden=true;$('sound').disabled=false;$('options').hidden=false;stage.hidden=false;
    $('player').hidden=optKey!=='real';
@@ -8966,8 +8830,7 @@ return {enter,back}
   $('movie').onclick=e=>{if(e.target!==pad&&optKey==='real')play()};
   setView(view);controls();
   $('player').hidden=!clip;
-  if(rinkOnly)plan('A');
-  else video.src=url;
+  video.src=url;
  };
 })();
 /* GOAL_PRO_END */

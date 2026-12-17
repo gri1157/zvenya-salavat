@@ -29,8 +29,7 @@ try:
     replay=t.upload(reply_to_message={'message_id':17},caption='')
     assert replay and t.messages[-2][0]=='editMessageMedia' and t.messages[-2][1]['media']['caption']==txt
     i=replay['id']
-    # Независимая проверка Goal.mp4 — 1009 кадров с частотой 30 Гц.
-    assert json.loads(request('/api/goal/'+i,user=OWNER)[2])=={'manual':True,'fps':30,'frame_count':1009}
+    assert json.loads(request('/api/goal/'+i,user=OWNER)[2])=={'manual':True}
     assert t.upload(112,doc=True,reply_to_message={'message_id':17},caption='')['analysis']
     api._cache.clear()
     assert json.loads(request('/api/goal/'+i,user=OWNER)[2])==json.loads(t.json)

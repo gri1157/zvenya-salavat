@@ -36,8 +36,6 @@ function follows(id, parent) {
 }
 follows('match', 'league');
 for (const child of ['khl-protocols', 'myscore', 'score']) follows(child, 'match');
-follows('score', 'khl-protocols');
-assert.ok(files.score.on.schedule.some(s => s.cron === '20 7,10 * * *'), 'Резерв очков в 15:20 Уфы');
 follows('razbor', 'so');
 for (const id of ['match', 'khl-protocols', 'score', 'razbor']) follows('check', id);
 assert.doesNotMatch(scripts.league, /razbor_export/);

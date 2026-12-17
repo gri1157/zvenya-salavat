@@ -18,71 +18,8 @@ function pageTables() {
   const rows = t => [...t.rows].map(r => [...r.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim()));
   return {
     title: document.title,
-    tables: [...document.querySelectorAll('table')].map(t => ({ cap: capOf(t), cls: t.className, rows: rows(t) })),
+    tables: [...document.querySelectorAll('table')].map(t => ({ cap: capOf(t), cls: t.className, rows: rows(t) })).filter(t => !/^(Вратари|Защитники|Нападающие)$/.test(t.cap)),
   };
-}
-
-// «Итого» в таблицах удалений КХЛ считает эпизоды, не минуты.
-// В протоколе 16.12 в ленте не хватало по две минуты у каждой команды.
-function penaltyMinutes(tables) {
-  const pair = cap => tables.filter(t => t.cap === cap);
-  const minutes = v => /^\d+$/.test(v) && Number.isSafeInteger(+v) ? +v : null;
-  // Используем только итог матча с явным заголовком, не промежуточную сумму периодов.
-  const totals = pair('Командные показатели').map(({ rows }) => {
-    const col = (rows[0] || []).indexOf('Штр');
-    const i = rows.findIndex(r => r.length === 1 && /^(всего|итого)$/i.test(r[0]));
-    return col >= 0 && i > 0 && rows[i + 1] ? minutes(rows[i + 1][col]) : null;
-  });
-  if (totals.length === 2 && totals.every(v => v !== null)) return totals;
-
-  const log = ['penalties-home', 'penalties-visitor'].map(cls => {
-    const t = tables.find(t => (t.cls || '').split(/\s+/).includes(cls));
-    if (!t) return null;
-    const events = t.rows.filter(r => /^\d+:\d{2}$/.test(r[0]));
-    const count = t.rows.map(r => /^Итого:\s*(\d+)$/i.exec(r[0])).find(Boolean);
-    if (count ? +count[1] !== events.length : !events.length) return null;
-    let sum = 0, bench = 0;
-    const individual = new Map();
-    for (const r of events) {
-      const value = minutes(r[2]);
-      if (!value) return null;
-      sum += value;
-      // Отбывающему командный штраф он в личную статистику не записывается.
-      if (/^Командный штраф/i.test(r[1])) bench += value;
-      else {
-        const match = /^№\s*(\d+)/.exec(r[1]);
-        if (match) individual.set(+match[1], (individual.get(+match[1]) || 0) + value);
-      }
-    }
-    return { sum, bench, individual };
-  });
-  const events = log.map(x => x && x.sum);
-  const groups = ['Вратари', 'Защитники', 'Нападающие'].map(pair);
-  if (log.includes(null) || groups.some(g => g.length !== 2)) return events;
-  const result = [];
-  for (const side of [0, 1]) {
-    let sum = log[side].bench, goalies = 0, skaters = 0;
-    const byNumber = new Map();
-    for (const group of groups) {
-      const { cap, rows } = group[side];
-      const [header, ...players] = rows;
-      if (!header || !players.length) return events;
-      const shirt = header.indexOf('№'), played = header.indexOf('И'), col = header.indexOf('Штр');
-      for (const r of players) {
-        const number = minutes(r[shirt]), value = minutes(r[col]);
-        if (!number || byNumber.has(number) || value === null || !/^[01]$/.test(r[played])) return events;
-        byNumber.set(number, value);
-        if (cap === 'Вратари') goalies += +r[played];
-        else skaters += +r[played];
-        sum += value;
-      }
-    }
-    // Даже совпадение суммы может скрыть пропущенную строку одного из оштрафованных.
-    for (const [number, value] of log[side].individual) if (!(byNumber.get(number) >= value)) return events;
-    if (goalies < 1 || skaters < 16 || skaters > 20 || sum < log[side].sum) return events;
-    result.push(sum);
-  }
-  return result;
 }
 
 // Сырые таблицы → короткая запись матча (без сети, проверяется тестом)
@@ -133,6 +70,7 @@ function compact(id, raw, fin) {
   const nh = nrow(h), na = nrow(a);
   const all = T.find(t => t.cap === 'Все заброшенные шайбы');
   const en = team => { const r = all && all.rows.find(x => nm(x[0]) === team); const hd = all && all.rows[0]; return r ? n(r[hd.indexOf('ПВ')]) : 0 };
+  const pim = cls => T.filter(t => (t.cls || '').includes(cls)).reduce((s, t) => s + t.rows.filter(r => /^\d+:\d{2}$/.test(r[0] || '')).reduce((q, r) => q + n(r[2]), 0), 0);
   const ot = per[3][0] + per[3][1] > 0 || goals.some(r => +r[1] >= 4);
   // итоговый счёт — с карточки календаря (в нём уже учтён победный буллит)
   const s2 = fin || [ph, pa];
@@ -153,7 +91,7 @@ function compact(id, raw, fin) {
     s: s2, x: so ? 'Б' : ot ? 'ОТ' : '', fg, per,
     sh: [shots[0] ? shots[0]['БВ'] : null, shots[1] ? shots[1]['БВ'] : null],
     pp: [nh ? [n(nh['Бол']), n(nh['ШБ'])] : null, na ? [n(na['Бол']), n(na['ШБ'])] : null],
-    pim: penaltyMinutes(T),
+    pim: [pim('penalties-home'), pim('penalties-visitor')],
     blk: [act[0] ? act[0]['БлБ'] : null, act[1] ? act[1]['БлБ'] : null],
     hit: [act[0] ? act[0]['СПр'] : null, act[1] ? act[1]['СПр'] : null],
     en: [en(h), en(a)],
@@ -167,7 +105,6 @@ function check(g) {
   const sw = g.x === 'Б' ? (g.s[0] > g.s[1] ? [1, 0] : [0, 1]) : [0, 0]; // победный буллит в периоды не входит
   if (pf + sw[0] !== g.s[0] || pa + sw[1] !== g.s[1]) bad.push(`голы по периодам ${pf}:${pa} ≠ счёт ${g.s}`);
   if (g.x !== 'Б' && g.s[0] === g.s[1]) bad.push('ничья без буллитов');
-  if (g.pim.some(v => !Number.isInteger(v) || v < 0)) bad.push('неполные данные о штрафных минутах');
   for (const i of [0, 1]) {
     if (g.sh[i] == null || g.pp[i] == null) bad.push('нет бросков или большинства');
     else if (g.sh[i] < g.s[i] - g.en[i] || g.sh[i] > 80) bad.push(`броски ${g.sh[i]} при ${g.s[i]} голах`);

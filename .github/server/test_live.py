@@ -74,7 +74,6 @@ def fake_fetch(url):
 
 
 api.fetch = fake_fetch
-api.khl_live.read = lambda *args: None
 _our_surnames = api.our_surnames
 api.our_surnames = lambda: {"Алалыкин", "Жаровский", "Маджо", "Шипачев", "Пименов", "Газимов"}
 api.tg = lambda method, **kw: msgs.append(kw["text"]) or {"ok": True}

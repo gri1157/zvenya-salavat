@@ -97,23 +97,6 @@ class LiveMatch(unittest.TestCase):
                          [(DAY, 1, 1)])
         self.assertEqual(api.LIVE["goals"][0]["who"], "Егор Сучков")
 
-    def test_confirmed_league_correction_after_sports(self):
-        sr = "<div>1:07</div><div>Гол!</div><div>Сучков</div>"
-        with patch.object(api, "sr_match_id", return_value="ak-bars-vs-salavat"), \
-                patch.object(api, "fetch", return_value=sr):
-            self.tick(650)
-        self.assertEqual(self.score(), (1, 0))
-        self.out.reset_mock()
-        self.read.return_value = {"КХЛ": dict(period=1, h=0, a=0, code="1st-period",
-                                              goals=[], pens=[], snapshots={}, stats=None)}
-        for sec in (680, 711, 720):
-            api.live_tick(KICK + sec)
-        self.assertEqual(self.score(), (0, 0))
-        self.assertEqual(sum("отменён" in c.args[0] for c in self.out.call_args_list), 1)
-        self.assertEqual(api.load("sent")[DAY + "live"]["goals"], [])
-        self.assertEqual(api.LIVE["goals"], [])
-        self.assertTrue(any("ГОЛ «САЛАВАТА»" in text for text in self.tick(800, express(OUR))))
-
     def test_confirmed_correction_and_repeat(self):
         self.tick(130, express(OUR, THEIR))
         self.assertEqual(self.tick(140, express(OUR)), [])

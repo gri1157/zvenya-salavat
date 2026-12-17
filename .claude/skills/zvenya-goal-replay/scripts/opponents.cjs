@@ -22,70 +22,6 @@ const visitors = [2924800,2925016].map((quote,i) => {
 });
 const native = { id:'c'.repeat(32), analysis:false };
 const errors = [];
-async function derby(ctx,p,back) {
-  const fixture=JSON.parse(fs.readFileSync(path.resolve(path.dirname(file),'.github/server/fixtures/derby_1612.json'),'utf8'));
-  const final=Object.values(fixture.changes).reverse().find(change=>change.goals).goals;
-  const quotes=[2955148,2955252,2955292,2955808,2956116,2956192,2956472,2956500,2956648,2956684,2956732];
-  const day='2026-12-16', items=[...final].reverse().map((j,i)=>{
-    const goal=fixture.goals[j],quote=quotes[i],[them,us]=goal.score.split(':').map(Number);
-    return {us,them,t:goal.time,who:goal.author.name,mine:goal.author.team_id===fixture.event.team_b.id,
-      quote,src:visitors[0].src.replace('/q'+visitors[0].quote+'/', '/q'+quote+'/')};
-  });
-  const goals=items.map(({us,them,t,mine})=>({us,them,t,mine,
-    who:[...fixture.se_goals].reverse().find(r=>r[0]===t&&r[2]===them&&r[3]===us)[1],a:[]}));
-  assert.equal(goals.at(-1).who,'Мэттью Маджо');
-  const live={on:true,fin:false,home:false,d:day,o:'Ак Барс',period:3,us:5,them:6,goals,pens:[],x:'',
-    kickoff:Math.floor(Date.now()/1000)-5100,ts:Math.floor(Date.now()/1000)};
-  let publicItems=items,offline=false;
-  await ctx.route(origin+'/api/public/live',route=>route.fulfill({json:live}));
-  await ctx.route(origin+'/api/public/khl-replays/'+day,route=>offline?route.abort():route.fulfill({json:{items:publicItems}}));
-  const link=g=>'replay-'+day+'-'+g.us+'-'+g.them;
-  const frame=p.locator('#zvPlayer iframe'),last=items.at(-1);
-  const go=async h=>p.evaluate(h=>location.hash=h,h);
-  const verify=async g=>{
-    await frame.waitFor({state:'attached'});
-    assert.equal(await frame.getAttribute('src'),g.src);
-    assert((await p.locator('#zvClipTitle').innerText()).startsWith(g.them+':'+g.us));
-    assert.equal(await frame.getAttribute('sandbox'),'allow-same-origin allow-scripts allow-presentation');
-    assert.equal(await frame.evaluate(f=>f.referrerPolicy),'no-referrer');
-  };
-  await p.goto(origin+'/?derby=1#'+link(items[0]));
-  for(const [i,g] of items.entries()){
-    if(i)await go(link(g));
-    await verify(g);
-    await back();
-  }
-  await go('games');
-  const feed=p.locator('#zvFeedGames');
-  await feed.locator('[data-khl="'+last.quote+'"]').waitFor();
-  assert.equal(await feed.locator('[data-khl]').count(),11);
-  offline=true;
-  assert.equal(await p.evaluate(async day=>(await khlForDay(day,true)).length,day),11);
-  offline=false;
-  publicItems=items.slice(0,-1);
-  await p.goto(origin+'/?start='+link(last));
-  const waiting=p.locator('#zvPlayer [role=status]').filter({hasText:'Обновить'});
-  await waiting.waitFor();
-  assert.equal(await frame.count(),0);
-  publicItems=items;
-  await p.locator('#zvPlayer .zv-source button').click();
-  await verify(last);
-  await p.evaluate(()=>applyLive({...LIVE,goals:LIVE.goals.slice(0,-1),us:4,ts:LIVE.ts+1}));
-  await p.locator('#zvPlayer').waitFor({state:'detached'});
-  assert.equal(await p.locator('[data-khl="'+last.quote+'"]').count(),0);
-  await go(link(last)+'-3456');
-  await waiting.waitFor();
-  assert.equal(await frame.count(),0);
-  await back();
-  goals.at(-1).replay=native;
-  live.ts+=3;
-  await go(link(last));
-  const video=p.locator('#zvPlayer video');
-  await video.waitFor({state:'attached'});
-  assert.equal(await video.getAttribute('src'),'/api/public/goal/'+native.id+'.mp4');
-  assert.equal(await frame.count(),0);
-  await back();
-}
 async function check(browser, withMP4) {
   const ctx = await browser.newContext({ viewport:{width:390,height:844}, hasTouch:true,
     isMobile:true, serviceWorkers:'block', timezoneId:'Asia/Yekaterinburg' });
@@ -100,7 +36,7 @@ async function check(browser, withMP4) {
   await ctx.addInitScript(() => {
     if(window !== top)return;
     const noop=()=>{};
-    window.Telegram={WebApp:{ initData:'test-only', initDataUnsafe:{user:{id:12345},start_param:new URLSearchParams(location.search).get('start')},
+    window.Telegram={WebApp:{ initData:'test-only', initDataUnsafe:{user:{id:12345}},
       ready:noop,expand:noop,onEvent:noop,setHeaderColor:noop,setBackgroundColor:noop,
       disableVerticalSwipes:noop,colorScheme:'light',
       HapticFeedback:{impactOccurred:noop,selectionChanged:noop,notificationOccurred:noop},
@@ -180,15 +116,14 @@ async function check(browser, withMP4) {
   }
   if(withMP4)assert.deepEqual(frames,[]);
   else assert.deepEqual(new Set(frames),new Set(visitors.map(g=>g.src)));
-  if(!withMP4)await derby(ctx,p,back);
   await ctx.close();
 }
 (async()=>{
   if(out)fs.mkdirSync(out,{recursive:true});
-  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined});
+  const browser=await chromium.launch();
   try{
     await check(browser,false);await check(browser,true);
     assert.deepEqual(errors,[]);
-    console.log('OK Lite, Pro, эпизоды, карта бросков, приоритет MP4. Дерби 11/11, старт Telegram, ожидание, обновление и отмена. Внешний плеер не загружался.');
+    console.log('OK 1:1 и 2:2, Lite, Pro, эпизоды, карта бросков, приоритет MP4. Внешний плеер не загружался.');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e,errors);process.exitCode=1});
