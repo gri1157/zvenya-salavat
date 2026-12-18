@@ -99,7 +99,7 @@ async function run(b,width,lang,theme){
   const record=await p.evaluate(x=>{
    const g=GAMES.slice(-x);
    return {shown:[...document.querySelectorAll('#teamTiles b')].slice(0,3).map(t=>parseInt(t.innerText,10)),
-     strip:document.querySelectorAll('#strip .res').length,expected:[g.reduce((s,r)=>s+(r.r==='W'?2:r.x?1:0),0),...[1,0].map(i=>g.reduce((s,r)=>s+r.g.filter(e=>e[0]===i).length,0))]};
+     strip:document.querySelectorAll('#strip .res').length,expected:[g.reduce((s,r)=>s+(r.r==='W'?2:r.x?1:0),0),...['gf','ga'].map(k=>g.reduce((s,r)=>s+r[k],0))]};
   },x);
   assert.deepEqual(record.shown,record.expected);assert.equal(record.strip,x);
  }
