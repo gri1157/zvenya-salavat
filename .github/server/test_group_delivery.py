@@ -106,6 +106,9 @@ class GroupDelivery(unittest.TestCase):
         api.delivery_begin("before", [CID])
         self.update(2, "restricted", is_member=True, can_send_messages=False)
         self.update(3, "member")
+        self.assertFalse(api.load("groups")[CID]["on"])
+        api.group_delivery.refresh(api)  # Разрешение подтверждено в ту же секунду.
+        self.assertTrue(api.load("groups")[CID]["on"])
         api.group_push("Старый период", delivery_key="before")
         api.group_push("Новый период", delivery_key="after")
         self.assertEqual(self.messages, [(CHAT["id"], "Новый период")])
@@ -222,6 +225,147 @@ class GroupDelivery(unittest.TestCase):
         api.group_push("Отказ")
         self.assertTrue(api.load("groups")[CID]["on"])
         self.assertIn(CID, api.load("delivery")["rows"][-1]["failed"])
+
+    def test_private_report_only_for_configured_owner(self):
+        self.legacy()
+        api.group_delivery.WAKE.clear()
+        self.addCleanup(api.group_delivery.WAKE.clear)
+        def inbox(chat=901, sender=901, bot=False):
+            return api.bot_update({"message": {"chat": {"id": chat, "type": "private"},
+                                  "text": "/groups", "from": {"id": sender, "is_bot": bot}}})
+        self.assertNotIn(CHAT["title"], inbox()["text"])
+        with patch.object(api, "configured_owner", return_value="901"):
+            for ans in (inbox(902, 902), inbox(902), inbox(sender=902), inbox(bot=True)):
+                self.assertNotIn(CHAT["title"], ans["text"])
+            self.assertIsNone(api.bot_update({"message": {"chat": dict(CHAT, id=-77), "text": "/groups"}}))
+            self.assertNotIn("-77", api.load("groups"))
+            self.assertFalse(api.group_delivery.WAKE.is_set())
+            reply = inbox()
+        self.assertTrue(api.group_delivery.WAKE.is_set())
+        self.assertEqual(reply["chat_id"], 901)
+        self.assertIn(CHAT["title"], reply["text"])
+        self.assertNotIn(CID, reply["text"])
+        self.assertTrue(reply["protect_content"])
+        self.assertTrue(reply["link_preview_options"]["is_disabled"])
+        self.assertFalse(self.messages)
+        self.assertFalse(api.load("subs"))
+
+    def test_not_found_then_explicit_removal(self):
+        self.legacy()
+        def missing(method, **kw):
+            if method == "getChatMember":
+                return {"ok": False, "error_code": 400, "description": "Bad Request: chat not found"}
+            if method == "getChat":
+                return {"ok": False, "error_code": 403, "description": "Forbidden: bot was kicked"}
+            return self.reply(method, **kw)
+        self.telegram.side_effect = missing
+        self.restart()
+        self.assertEqual(api.load("groups")[CID]["state"], "kicked")
+        self.assertIn("исключён", api.group_delivery.owner_report(api))
+        self.telegram.side_effect = self.reply
+        self.restart()
+        self.assertFalse(api.load("groups")[CID]["on"])
+        self.assertFalse(self.messages)
+
+    def test_rejoin_with_general_chat_restrictions(self):
+        self.legacy()
+        api.load("groups")[CID].update(state="unavailable")
+        self.permissions["can_send_messages"] = False
+        self.assertIsNone(self.update(1, "member"))
+        self.assertFalse(api.load("groups")[CID]["on"])
+        self.restart()
+        self.assertEqual(api.load("groups")[CID]["state"], "restricted")
+        self.permissions["can_send_messages"] = True
+        self.restart()
+        self.assertTrue(api.load("groups")[CID]["on"])
+        self.assertFalse(self.messages)
+
+    def test_unavailable_survives_receipt_rotation_and_rechecks_without_sending(self):
+        self.legacy()
+        def missing(method, **kw):
+            if method in ("getChatMember", "getChat"):
+                return {"ok": False, "error_code": 400, "description": "Bad Request: chat not found"}
+            return self.reply(method, **kw)
+        self.telegram.side_effect = missing
+        self.restart()
+        g = api.load("groups")[CID]
+        self.assertEqual((g["state"], g["on"]), ("unavailable", False))
+        self.assertEqual(g["ts"], g["disabled_at"])
+        self.assertIn("не находит", api.group_delivery.owner_report(api))
+        api.load("delivery")["rows"].clear()
+        api.save("delivery")
+        self.telegram.side_effect = self.reply
+        self.restart()
+        self.assertTrue(api.load("groups")[CID]["on"])
+        self.assertEqual(self.messages, [])
+
+    def test_migration_uses_explicit_telegram_response_no_replay(self):
+        self.legacy()
+        target = -1005432198
+        api.load("subs")["222"] = {"on": True}
+        api.save("subs")
+        api.delivery_begin("old", [CID, str(target)])
+        def moved(method, **kw):
+            if kw.get("chat_id") == int(CID):
+                if method == "getChatMember":
+                    return {"ok": False, "error_code": 400, "description": "Bad Request: chat not found"}
+                self.assertEqual(method, "getChat")
+                return {"ok": False, "parameters": {"migrate_to_chat_id": target}}
+            if method == "getChat":
+                return {"ok": True, "result": dict(CHAT, id=target, title="Новая группа", permissions=self.permissions)}
+            return self.reply(method, **kw)
+        self.telegram.side_effect = moved
+        self.restart()
+        self.assertEqual(api.load("groups")[CID]["state"], "migrated")
+        self.assertFalse(api.load("groups")[str(target)]["on"])
+        self.permissions["can_send_messages"] = False
+        self.restart()
+        self.assertFalse(api.load("groups")[str(target)]["on"])
+        self.permissions["can_send_messages"] = True
+        self.restart()
+        self.assertTrue(api.load("groups")[str(target)]["on"])
+        self.assertEqual(api.load("groups")[str(target)]["title"], "Новая группа")
+        self.assertFalse(api.load("groups")[CID]["on"])
+        self.assertIsNone(self.update(7, "member"))
+        api.group_push("Архив", delivery_key="old")
+        self.assertFalse(self.messages)
+        api.group_push("Новый гол", delivery_key="future")
+        self.restart()
+        api.group_push("Новый гол", delivery_key="future")
+        self.assertEqual(self.messages, [(target, "Новый гол")])
+        self.assertEqual(api.load("subs"), {"222": {"on": True}})
+        self.assertNotIn("Новая группа", json.dumps(api.group_delivery.summary(api), ensure_ascii=False))
+
+    def test_service_migration_requires_known_source_and_preserves_newer_status(self):
+        target = -5566
+        change = {"message": {"chat": dict(CHAT, id=target), "migrate_from_chat_id": int(CID)}}
+        self.assertIsNone(api.bot_update(change))
+        self.assertEqual(api.load("groups"), {})
+        self.legacy()
+        for invalid in ("-7", 5, int(CID), 0, True):
+            self.assertFalse(api.group_delivery.migrate(api, int(CID), invalid))
+        api.load("groups")[str(target)] = {"on": False, "state": "left"}
+        self.assertIsNone(api.bot_update(change))
+        self.assertIsNone(api.bot_update(change))
+        self.restart()
+        self.assertEqual(api.load("groups")[CID]["state"], "migrated")
+        self.assertEqual(api.load("groups")[str(target)]["state"], "left")
+        self.assertFalse(self.messages)
+
+    def test_migration_during_send_never_retries_old_notification(self):
+        self.update(1, "member")
+        target = -12345
+        def response(method, **kw):
+            self.assertEqual(method, "sendMessage")
+            self.assertEqual(kw["chat_id"], int(CID))
+            return {"ok": False, "error_code": 400, "parameters": {"migrate_to_chat_id": target}}
+        self.telegram.side_effect = response
+        api.group_push("Сообщение", delivery_key="first")
+        api.group_push("Сообщение", delivery_key="first")
+        self.assertEqual(self.telegram.call_count, 1)
+        self.assertEqual(api.load("groups")[CID]["state"], "migrated")
+        self.assertFalse(api.load("groups")[str(target)]["on"])
+
 
     def test_summary_only_contains_aggregates(self):
         self.update(1, "member")

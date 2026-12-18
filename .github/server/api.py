@@ -40,7 +40,7 @@ import khl_live
 import khl_final
 import sal_feed
 import lineup_match
-import owner_center  # Сравнение для отката Pro 1.115.194 открывается только владельцу.
+import owner_center
 
 _THIS = sys.modules[__name__]
 
@@ -606,11 +606,10 @@ def group_push(text, silent=False, log=True, video=None, job=None, delivery_key=
             gr = load("groups").get(cid, {})
             if not group_delivery.eligible(cid, gr, job) or (job is not None and cid not in job["targets"]):
                 continue
-            before = gr.get("event")
+            before = (gr.get("event"), gr.get("generation"))
         n += 1
         r = deliver_once(job, int(cid), text, silent, video, extra)
-        if r and r.get("error_code") == 403:
-            group_delivery.forbidden(_THIS, cid, before)
+        group_delivery.send_result(_THIS, cid, before, r)
         mid = ((r or {}).get("result") or {}).get("message_id")
         receipts[cid] = "" if mid else send_error(r)[:96]
         if mid:
@@ -837,8 +836,12 @@ def bot_update(u):
     m = u.get("message") or {}
     chat = m.get("chat") or {}
     if chat.get("type") in ("group", "supergroup"):
+        if group_delivery.service_message(_THIS, m):
+            return None
         text = (m.get("text") or "").strip()
         cmd = text.split()[0].split("@")[0].lower() if text else ""
+        if cmd == "/groups":
+            return None
         cid = str(chat["id"])
         if cmd and cid not in load("groups"):
             with LOCK:
@@ -874,9 +877,13 @@ def bot_update(u):
     if cmd == "/check":
         text, mk = check_message(uid)
         return {"method": "sendMessage", "chat_id": chat["id"], "text": text, "reply_markup": mk}
-    if cmd in ("/admin", "/delivery", "/users") and not (
+    if cmd in ("/admin", "/delivery", "/users", "/groups") and not (
             uid == str(fr.get("id")) == configured_owner() and not fr.get("is_bot")):
         return {"method": "sendMessage", "chat_id": chat["id"], "text": "Эта команда доступна только владельцу бота."}
+    if cmd == "/groups":
+        group_delivery.WAKE.set()
+        return {"method": "sendMessage", "chat_id": chat["id"], "protect_content": True,
+                "link_preview_options": {"is_disabled": True}, "text": group_delivery.owner_report(_THIS)}
     if cmd == "/delivery":
         return {"method": "sendMessage", "chat_id": chat["id"], "text": delivery_report(), "protect_content": True}
     if cmd == "/admin":
@@ -885,7 +892,7 @@ def bot_update(u):
         if markup:
             ans["reply_markup"] = markup
         try:
-            ans["text"] = (admin_text() + server_panel())[:3800] + "\n\n/goal — как приложить видео к голу"
+            ans["text"] = (admin_text() + server_panel())[:3800] + "\n\n/groups — доступ к группам\n/goal — как приложить видео к голу"
         except Exception as exc:
             print("обзор владельца:", type(exc).__name__, file=sys.stderr)
             ans["text"] = "Центр управления"
@@ -1026,7 +1033,7 @@ def reminder_tick(now):
                     gr = load("groups").get(uid, {})
                     if not group_delivery.eligible(uid, gr, job):
                         continue
-                    before = gr.get("event")
+                    before = (gr.get("event"), gr.get("generation"))
                 else:
                     targets = remind_targets({uid: load("subs").get(uid, {})}, load("game"), d, owner_id())
                     if not targets:
@@ -1039,11 +1046,10 @@ def reminder_tick(now):
                    reply_markup=kb_url("🎯 Сделать прогноз") if group else
                    kb("Посмотреть прогноз" if has else "Сделать прогноз", "#game")) or {}
             with LOCK:
-                if r.get("error_code") == 403:
-                    if group:
-                        group_delivery.forbidden(_THIS, uid, before)
-                    else:
-                        set_sub(uid, False)
+                if group:
+                    group_delivery.send_result(_THIS, uid, before, r)
+                elif r.get("error_code") == 403:
+                    set_sub(uid, False)
                 receipts[uid] = "" if (r.get("result") or {}).get("message_id") else send_error(r)[:96]
                 save("reminder_jobs")
         for group in (False, True):
@@ -2271,7 +2277,8 @@ def group_access_loop():
             group_delivery.refresh(_THIS)
         except Exception as e:
             print("проверка прав в группах:", type(e).__name__, file=sys.stderr)
-        time.sleep(600)
+        group_delivery.WAKE.wait(600)
+        group_delivery.WAKE.clear()
 
 
 def monitor_loop():
