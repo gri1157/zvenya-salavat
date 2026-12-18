@@ -1,6 +1,6 @@
-"""Сверка сезонных цифр игроков Салавата со Спорт-Экспрессом (И, Г, П, +/-, ШВ). Без ИИ, только чтение.
-Запуск: python3 .github/data/check_players.py index.html
-Печатает расхождения; код 1, если они есть. Нужен, чтобы понять, можно ли обновлять RAW скриптом."""
+"""Сверка статистики КХЛ и вторичных источников без изменения приложения.
+Запуск: python3 .github/data/check_players.py index.html"""
+import check_khl_totals
 import json, re, sys, urllib.request
 from html.parser import HTMLParser
 
@@ -33,6 +33,7 @@ def num(x):
 
 
 h = open(sys.argv[1], encoding='utf-8').read()
+official = check_khl_totals.live(h)
 i = h.find('const RAW=')
 RAW = json.JSONDecoder().raw_decode(h, i + 10)[0]
 req = urllib.request.Request(URL, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36', 'Accept-Language': 'ru'})
@@ -87,7 +88,7 @@ out = []
 for b in bad:
     if b.startswith('нет на сайте'):
         out.append(b); continue
-    lab = 'Шв' if ' Шв ' in b else ('+/-' if '+/-' in b else 'М')
+    lab = b.split(': ', 1)[1].split(' ', 1)[0]
     mine = b.split('приложение ')[1].split(',')[0]
     t = third(b.split(':')[0], lab)
     # спорно только если Allhockey не подтверждает приложение (или не знает игрока)
@@ -99,5 +100,8 @@ for b in bad:
         print('  (Спорт-Экспресс отстаёт, Allhockey подтверждает приложение:', b.split(' |')[0], ')')
 bad = out
 if bad:
-    print('РАСХОЖДЕНИЯ:'); [print(' !', b) for b in bad]; sys.exit(1)
-print('Все цифры совпадают.')
+    for issue in bad:
+        print('Вторичные источники ·', issue)
+if official or bad:
+    sys.exit(1)
+print('Сверка КХЛ прошла. Проверка вторичных источников завершена.')

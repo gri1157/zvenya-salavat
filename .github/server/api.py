@@ -40,7 +40,7 @@ import khl_live
 import khl_final
 import sal_feed
 import lineup_match
-import owner_center
+import owner_center  # Сравнение для отката Pro 1.115.194 открывается только владельцу.
 
 _THIS = sys.modules[__name__]
 
