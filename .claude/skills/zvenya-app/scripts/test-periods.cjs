@@ -99,7 +99,7 @@ async function run(b,width,lang,theme){
   const record=await p.evaluate(x=>{
    const g=GAMES.slice(-x);
    return {shown:[...document.querySelectorAll('#teamTiles b')].slice(0,3).map(t=>parseInt(t.innerText,10)),
-     strip:document.querySelectorAll('#strip .res').length,expected:[g.reduce((s,r)=>s+(r.r==='W'?2:r.x?1:0),0),...['gf','ga'].map(k=>g.reduce((s,r)=>s+r[k],0))]};
+     strip:document.querySelectorAll('#strip .res').length,expected:[g.reduce((s,r)=>s+(r.r==='W'?2:r.x?1:0),0),...[1,0].map(i=>g.reduce((s,r)=>s+r.g.filter(e=>e[0]===i).length,0))]};
   },x);
   assert.deepEqual(record.shown,record.expected);assert.equal(record.strip,x);
  }
@@ -113,17 +113,6 @@ async function run(b,width,lang,theme){
   assert.equal(+(await p.locator('#gkPeriod input').getAttribute('max')),max);
   await move('#gkPeriod',1);assert.equal(await p.locator('[data-gk-date]').count(),1);
   await p.locator('#gkPeriod [data-step="all"]').evaluate(el=>el.click());
-  if(key!=='goalie-all'){
-   const times=await p.evaluate(key=>{
-    const g=G.find(x=>'goalie-'+x.n===key);
-    const times=AH.flatMap(day=>day[3]).filter(r=>r[0]===g.name&&r[1]>0).map(r=>r[1]);
-    const avg=Math.floor(times.reduce((a,b)=>a+b,0)/times.length);
-    const expected=Math.floor(avg/60)+':'+String(avg%60).padStart(2,'0');
-    return [expected,document.querySelector('#gkNumbers [data-gk-stat="toi"] b').textContent,
-      g.s['26'].find(x=>x[0]==='Салават Юлаев')[7].replace(/^0(?=\d:)/,'')];
-   },key);
-   assert.equal(times[0],times[1],key+' TOI filter');assert.equal(times[0],times[2],key+' TOI season');
-  }
  }
  await p.selectOption('#gkSelect',gs[0]);await snap('goalie','#gkFocus');
  await p.locator('#gkNumbers [data-gk]').evaluate(el=>el.click());

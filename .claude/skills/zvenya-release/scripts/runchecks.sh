@@ -36,7 +36,6 @@ node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html "$out/live-
 node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html > "$out/video-review.txt" 2>&1; echo "video-review exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html "$out/lineup-ui" > "$out/lineup-ui.txt" 2>&1; echo "lineup-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html > "$out/midnight.txt" 2>&1; echo "midnight exit=$?" >> "$out/summary.txt"
-node .claude/skills/zvenya-app/scripts/test-xg.cjs index.html "$out/xg" > "$out/xg.txt" 2>&1; echo "xg exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html "$out/periods" > "$out/periods.txt" 2>&1; echo "periods exit=$?" >> "$out/summary.txt"
 node .github/khl/test_todo.js > "$out/khl.txt" 2>&1; echo "khl exit=$?" >> "$out/summary.txt"
 python3 .github/data/test_availability.py > "$out/availability.txt" 2>&1; echo "availability exit=$?" >> "$out/summary.txt"

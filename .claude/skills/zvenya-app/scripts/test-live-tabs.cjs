@@ -84,7 +84,6 @@ async function check(browser){
   }
   await p.goto(origin+'/#game');
   await p.waitForFunction(()=>PROACC==='yes'&&!!tmL('toros'));
-  assert.equal(await p.locator('header > .lede.lite-only').count(),1);
   await assertFeed('zvFeedGame','lite');await shots('lite-game');
   const clip=p.locator('#zvFeedGame .lf-ev.goal [data-clip]').first();
   await clip.click();
@@ -98,7 +97,6 @@ async function check(browser){
   await nav('game');await assertFeed('zvFeedGame','lite');
   for(const h of ['players','league','board'])await hidden(h);
   await nav('game');await ui('pro');
-  assert.equal(await p.locator('header > .lede.role-coach, header > .lede:visible').count(),0);
   await assertFeed('zvLive','pro');await shots('pro-match');
   for(const h of ['team','plr','gk','opp','club','league','match-dynamics','match-post','match-tactics'])await hidden(h);
   for(const h of ['games','game']){

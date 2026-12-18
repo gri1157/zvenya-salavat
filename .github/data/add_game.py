@@ -190,7 +190,6 @@ def build(h, raw, D, today):
     if gf == ga: raise Bad('ничья после разбора — не понимаю итог')
     res = 'W' if gf > ga else 'L'
     # сверка с кэшем матчей лиги, если он есть
-    lc = []
     try:
         LC = json.load(open(__file__.rsplit('/', 1)[0] + '/league-games.json'))['g']
         lc = [v for v in LC.values() if v['d'] == D and US in (v['h'], v['a'])]
@@ -216,11 +215,6 @@ def build(h, raw, D, today):
         tot.append(int(R[j[0] + 1][1]) if j else None)
     if len(tot) != 2 or None in tot: raise Bad('нет бросков по воротам')
     sf, sa = (tot[0], tot[1]) if home else (tot[1], tot[0])
-    # Пустые ворота входят в командные броски, но не в строку вратаря.
-    if len(lc) == 1 and lc[0]['h' if home else 'a'] == US and lc[0]['a' if home else 'h'] == opp:
-        ix = 0 if home else 1
-        sf, sa = lc[0]['sh'][::1 if home else -1]
-        pf, pa_ = lc[0]['pp'][ix][0], lc[0]['pp'][1 - ix][0]
     if sum(s['sog'] for s in skaters) != sf: notes.append('броски игроков %d ≠ командные %d' % (sum(s['sog'] for s in skaters), sf))
     # --- запись ---
     gk = ['Семен Вязовой' if False else None]
@@ -240,15 +234,10 @@ def build(h, raw, D, today):
     game = {"d": D, "o": opp, "h": 1 if home else 0, "gf": gf, "ga": ga, "r": res, "x": x, "pf": pf, "pa": pa_,
             "dr": sorted(s['i'] for s in skaters), "gk": gk, "est": 0, "g": G}
     ah = [D, sf, sa, [[g['app'], g['toi'], g['sa'], g['sv']] for g in goalies], [[s['i'], s['toi'], s['pm'], s['sog']] for s in skaters]]
-    # Среднее КХЛ = полные секунды за все игры / число игр с отбрасыванием доли секунды.
-    # Нельзя каждый раз умножать округлённое среднее за предыдущие матчи.
-    archive = const(h, 'AH')[0]
+    # RAW
     for s in skaters:
         r = RAW[s['i']]; gp = r[3]
-        times = [v[1] for row in archive for v in (row[4] or []) if v[0] == s['i']]
-        prev = sum(times) if len(times) == gp else sec(r[8]) * gp
-        r[8] = mmss((prev + s['toi']) // (gp + 1))
-        r[3] = gp + 1
+        r[8] = mmss((sec(r[8]) * gp + s['toi']) / (gp + 1)); r[3] = gp + 1
         r[4] += s['g']; r[5] += s['a']; r[6] += s['pm']; r[7] += s['pim']
     out = h[:rs] + '[' + ',\n '.join(jdump(r) for r in RAW) + ']' + h[re_:]
     # GAMES, AH
@@ -276,9 +265,7 @@ def build(h, raw, D, today):
         mm = pat.search(out)
         if not mm: raise Bad('у вратаря %s нет строки сезона 26' % g['app'])
         gp, w, gaa, sa_, sv, sho, avg = int(mm[2]), int(mm[3]), int(mm[4]), int(mm[5]), int(mm[6]), int(mm[7]), mm[8]
-        times = [v[1] for row in archive for v in row[3] if v[0] == g['app'] and v[1] > 0]
-        prev = sum(times) if len(times) == gp else sec(avg) * gp
-        new = '%s%d,%d,%d,%d,%d,%d,"%s"]' % (mm[1], gp + 1, w + (0 if x == 'Б' else g['w']), gaa + g['ga'], sa_ + g['sa'], sv + g['sv'], sho + g['so'], mmss((prev + g['toi']) // (gp + 1)))
+        new = '%s%d,%d,%d,%d,%d,%d,"%s"]' % (mm[1], gp + 1, w + g['w'], gaa + g['ga'], sa_ + g['sa'], sv + g['sv'], sho + g['so'], mmss((sec(avg) * gp + g['toi']) / (gp + 1)))
         out = out[:mm.start()] + new + out[mm.end():]
     # INJ: кто сыграл — уже в строю
     INJ, is_, ie = const(out, 'INJ')
