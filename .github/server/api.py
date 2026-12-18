@@ -629,10 +629,20 @@ def group_push(text, silent=False, log=True, video=None, job=None, delivery_key=
     return out
 
 
+def ranking_names():
+    with LOCK:
+        names = load("names").copy()
+        uid = configured_owner()
+        alias = load("control").get("ranking_alias", {})
+        if uid and alias.get("uid") == uid and alias.get("value"):
+            names[uid] = alias["value"]
+        return names
+
+
 def season_table(limit=10):
     """Рейтинг сезона по подсчитанным матчам: [(имя, очки, матчей)]."""
     by = uid_by_pid()
-    names = load("names")
+    names = ranking_names()
     tot = {}
     for d, m in results().items():
         for p, x in m.get("s", {}).items():
@@ -771,7 +781,7 @@ def final_whistle(d, g, us, them, suffix, scorers, glist=""):
         except Exception as e:
             print("победный буллит:", e, file=sys.stderr)
     mood = "Победа «Салавата»! 🎉" if us > them else "Поражение. Играем дальше."
-    names = load("names")
+    names = ranking_names()
     scored = []
     for uid, v in load("game").items():
         pk = v.get("picks", {}).get(d)
@@ -1642,7 +1652,7 @@ def announce():
     if not res or not (TOKEN and APP):
         return
     by = uid_by_pid()
-    names = load("names")
+    names = ranking_names()
     sent = load("sent")
     today = datetime.now(UFA).date()
     for d, m in sorted(res.items()):
@@ -7314,7 +7324,7 @@ class H(BaseHTTPRequestHandler):
                 ids = self.body().get("ids") or []
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
-            names = load("names")
+            names = ranking_names()
             return self.send(200, {str(x): {"name": names.get(str(x), "")} for x in ids[:2000]})
         if p[:2] == ["api", "league"] and len(p) == 3:
             try:

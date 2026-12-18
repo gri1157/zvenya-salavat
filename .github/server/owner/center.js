@@ -168,7 +168,7 @@ function mail(){
 function system(){
  return header('Система')+card(item('health','server','Сервер',stale?'Нет связи':'Ответ за '+latency+' мс')+item('bot','bot','Telegram-бот','Проверка при запуске',pill(tgOk()?'На связи':'Проверить',tgOk()?'':'warn'))+item('log','list','Журнал событий','Действия и предупреждения',s.issues.length?pill(n(s.issues.length),'warn'):''))+
  group('Управление')+card(item('features','sys','Функции приложения','Временное отключение разделов')+item('versions','undo','Версии и откат','Текущая версия · '+esc(s.version||'—'))+item('backup','copy','Резервные копии','Суточная · '+local(s.backup.last,true),pill(s.backup.today?'Есть':'Проверить',s.backup.today?'':'warn')))+
- group('Владелец')+card(toggle('alerts','bell','Оповещения о сбоях','Мониторинг в личном чате с ботом',s.alerts)+item('users','user','Подписчики и прогнозы','Сводка без имён')+item('access','lock','Доступ к центру','Только через /admin')+item('close','chat','Закрыть центр','Вернуться в Telegram'))
+ group('Владелец')+card(item('alias','user','Мой игровой псевдоним',esc(s.alias||'Имя Telegram'))+toggle('alerts','bell','Оповещения о сбоях','Мониторинг в личном чате с ботом',s.alerts)+item('users','user','Подписчики и прогнозы','Сводка без имён')+item('access','lock','Доступ к центру','Только через /admin')+item('close','chat','Закрыть центр','Вернуться в Telegram'))
 }
 
 function content(kind,arg){
@@ -226,6 +226,10 @@ function content(kind,arg){
    {t:s.started,title:'Бот запущен'},{t:s.backup.last,title:'Проверена суточная копия'}].filter(e=>e.t).sort((a,b)=>b.t-a.t);
   return ['Журнал событий',desc('Время Уфы · последние проверки и действия')+s.issues.map(x=>msg('',esc(x),'Сигнал мониторинга')).join('')+
    (s.last_alert?kv('Последний сигнал',local(s.last_alert,true)):'')+card(ev.map(e=>item(e.a||'',e.warn?'issue':'clock',esc(e.title),local(e.t,true),'',e.warn?'warn':'')).join('')||empty('Журнал пока пуст.'))+action('dismiss','Закрыть','','secondary')]}
+ case 'alias':return ['Мой игровой псевдоним',desc('Имя в рейтинге и новых итогах. Очки и место сохранятся. В профиле Telegram ничего не изменится.')+
+  '<label>Псевдоним<input id="rankingAlias" autocomplete="off" maxlength="24" placeholder="Например, Север" value="'+esc(s.alias||'')+'"></label>'+
+  desc('До 24 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание.')+
+  action('saveAlias','Сохранить','check')+(s.alias?action('resetAlias','Вернуть имя Telegram','','secondary'):'')];
  case 'access':return ['Доступ владельца',desc('Только назначенный владелец бота может открыть центр. Telegram подтверждает личность при каждом запросе. Доступ Pro не даёт прав управления.')+kv('Вход действует до',local(s.expires)+' · Уфа')+desc('Для повторного входа отправьте /admin в личном чате с ботом.')+action('close','Закрыть центр','lock')];
  case 'features':return ['Функции приложения',desc('Остановите отдельную функцию, не прерывая матчи и работу бота.')+
   card(Object.entries(featureNames).map(([k,[ico,t,h]])=>toggle('featureAsk:'+k,ico,t,h,s.features[k])).join(''))+desc('Изменения затронут всех пользователей. История и сохранённые данные останутся.')+action('dismiss','Готово')];
@@ -362,6 +366,11 @@ function run(a){
  }
  const send=(op,params={},after='')=>stale?notify('Сначала обновите показатели.',true):update({op,...params},after);
  switch(k){
+ case 'saveAlias':{
+  const key=document.getElementById('rankingAlias').value.trim();
+  if(!/^[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9 _-]{0,23}$/.test(key))return notify('Начните с буквы или цифры и проверьте символы',true);
+  send('alias',{key},'alias');break}
+ case 'resetAlias':send('alias',{key:''},'alias');break;
  case 'featureDo':send('feature',{key:v,enabled:!s.features[v]},'features');break;
  case 'roomDo':send('chat',{key:v,enabled:!s.chats[v]},'room:'+v);break;
  case 'alertsDo':send('alerts',{enabled:!s.alerts});break;
@@ -376,10 +385,10 @@ function run(a){
 function back(){run(sheet?'dismiss':tab==='home'?'close':'go:home')}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)run(b.dataset.act)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();back()}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&s&&!busy)update(null,'',true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&s&&!busy&&sheet!=='alias')update(null,'',true)});
 window.addEventListener('pagehide',()=>closed());
 theme();
 try{tg.ready();tg.expand();tg.BackButton.onClick(back);tg.onEvent('themeChanged',theme)}catch{}
-update();
+update().then(()=>{if(s&&new URLSearchParams(location.search).get('panel')==='alias')show('alias')});
 setInterval(()=>{if(s&&!busy&&!sheet&&!document.hidden)update(null,'',true)},30000)
 })();

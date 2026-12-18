@@ -101,6 +101,27 @@ class OwnerCenter(unittest.TestCase):
         self.request(ACTION, body, headers, rejected=True)
         self.sent.assert_not_called()
 
+    def test_ranking_alias(self):
+        rows = admin()["reply_markup"]["inline_keyboard"]
+        self.assertIn("panel=alias", rows[1][0]["web_app"]["url"])
+        uid = str(OWNER)
+        api.load("names").update({uid: "Григорий", str(USER): "Иван"})
+        api.load("pids").update({uid: "p", str(USER): "q"})
+        with patch.object(api, "results", return_value={"day": {"s": {"p": {"tot": 10}, "q": {"tot": 8}}}}):
+            before = api.season_table()
+            self.denied(dict(self.headers, **{"X-Tg-Init": signed(USER)}), self.command("alias", key="Чужой"))
+            self.request(ACTION, self.command("alias", key="<bad>"), rejected=True)
+            for value in ("Север", "Игрок 7"):
+                self.act("alias", key=value)
+                api._cache.pop("control", None)
+                self.assertEqual(api.season_table(), [(value, 10, 1), ("Иван", 8, 1)])
+                self.assertIn(value, api.table_text())
+                self.assertEqual(self.request(STATE)["alias"], value)
+                self.assertEqual(api.load("names")[uid], "Григорий")
+            self.act("alias", key="")
+            self.assertEqual(api.season_table(), before)
+            self.sent.assert_not_called()
+
     def test_admin_only_in_owners_private_chat(self):
         for chat, sender, kind in [(USER, USER, "private"), (USER, OWNER, "private"),
                                    (OWNER, USER, "private"), (OWNER, None, "private"),
