@@ -17,8 +17,8 @@ import owner_stats
 TTL = 30 * 60
 FEATURES = {"board": "Доска Pro", "vote": "Приём прогнозов", "recap": "Рассылка разбора"}
 CHATS = ("sal", "toros", "tolpar")
-ROLLBACK = {"version": "1.115.195", "base": "1.115.194",
-            "url": "https://github.com/gri1157/zvenya-salavat/compare/main...rollback/1.115.195-to-194?expand=1"}
+ROLLBACK = {"version": "1.115.194", "base": "1.115.193",
+            "url": "https://github.com/gri1157/zvenya-salavat/compare/main...rollback/1.115.194-to-193?expand=1"}
 ENTRY = {}
 MUTATE = threading.Lock()
 WAKE_SAL = threading.Event()
@@ -59,9 +59,7 @@ def button(api, uid):
         key = secrets.token_urlsafe(24)
         ENTRY[key] = {"uid": uid, "until": now + TTL, "nonce": secrets.token_urlsafe(24)}
     return {"inline_keyboard": [[{"text": "Открыть центр управления",
-                                  "web_app": {"url": api.APP + "/api/owner?open=" + key}}],
-                                [{"text": "Мой игровой псевдоним",
-                                  "web_app": {"url": api.APP + "/api/owner?open=" + key + "&panel=alias"}}]]}
+                                  "web_app": {"url": api.APP + "/api/owner?open=" + key}}]]}
 
 
 def authorized(api, h):
@@ -106,8 +104,6 @@ def state(api, entry):
     info = owner_stats.snapshot(api, now)
     with api.LOCK:
         ctl = api.load("control")
-        alias = ctl.get("ranking_alias", {})
-        info["alias"] = alias.get("value", "") if alias.get("uid") == entry["uid"] else ""
         info.update(nonce=entry["nonce"], expires=int(entry["until"]), revision=ctl.get("revision", 0),
                     features=features(api), chats={k: chat_allowed(api, k) for k in CHATS},
                     alerts=ctl.get("alerts", True), ack=ctl.get("ack", []), audit=ctl.get("audit", [])[:40],
@@ -174,7 +170,7 @@ def apply(api, entry, body):
         raise Deny(400, "Нет действия")
     op = body["op"]
     key, enabled = body.get("key"), body.get("enabled")
-    args = {"alias": ("key",), "test": (), "backup": (), "prepare": (), "feature": ("key", "enabled"),
+    args = {"test": (), "backup": (), "prepare": (), "feature": ("key", "enabled"),
             "chat": ("key", "enabled"), "alerts": ("enabled",), "ack": ("key",), "retry": ("key",)}
     if (op not in args or set(body) != {"nonce", "revision", "op", *args[op]} or
             ("enabled" in body and type(enabled) is not bool) or ("key" in body and not isinstance(key, str))):
@@ -187,13 +183,7 @@ def apply(api, entry, body):
                 type(body.get("revision")) is not int or body["revision"] != ctl.get("revision", 0)):
             raise Deny(409, "Показатели изменились. Обновите центр и проверьте действие ещё раз.")
         entry["nonce"] = secrets.token_urlsafe(24)
-    if op == "alias":
-        value = key.strip()
-        if key and not re.fullmatch(r"[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9 _-]{0,23}", value):
-            raise Deny(400, "Введите от 1 до 24 букв или цифр. Допустимы пробел, дефис и подчёркивание.")
-        title = "Псевдоним сохранён" if value else "Восстановлено имя Telegram"
-        commit(api, title, lambda d: d.update(ranking_alias={"uid": entry["uid"], "value": value}))
-    elif op in ("feature", "chat"):
+    if op in ("feature", "chat"):
         choices = FEATURES if op == "feature" else {k: "Запись в чат · " + api.CLUBS[k] for k in CHATS}
         if key not in choices:
             raise Deny(400, "Неизвестная настройка")

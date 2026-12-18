@@ -118,5 +118,3 @@ h1{font-size:clamp(21px,6.1vw,25px)}
 #tabs button{max-width:100%}
 @media(min-width:480px){.hero .art{right:1%;width:205px}}
 @media(max-width:365px){.tools .circle{height:34px;width:34px}.hero.fault h2{font-size:18px}.heading{gap:4px}h1{font-size:20px}.metrics b{font-size:13px}}
-
-#rankingAlias{display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:14px;border-radius:14px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-size:16px}
