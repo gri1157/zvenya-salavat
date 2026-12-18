@@ -1917,6 +1917,8 @@ const SLOT=(()=>{const f=[[],[],[],[]],d=[[],[],[],[]];COACH.forEach(c=>{const a
   const put=(src,dst)=>src.forEach((u,i)=>{const v=u.map(t).filter(x=>x!=null);if(v.length&&i<4)dst[i].push(v.reduce((s,x)=>s+x,0)/v.length)});put(c.f,f);put(c.d,d)});
   const m=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;return{f:f.map(m),d:d.map(m)}})();
 const mmss=s=>{s=Math.round(s);return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`};
+// Среднее время на льду КХЛ показывает в полных секундах. Для коэффициентов сохраняем точное время.
+const avgIceTime=seconds=>mmss(Math.floor(seconds));
 const dayN=d=>Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))/864e5;
 const dayDiff=(a,b)=>dayN(b)-dayN(a);
 const km=(a,b)=>{const r=Math.PI/180,x=Math.sin((b[1]-a[1])*r/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin((b[2]-a[2])*r/2)**2;return 12742*Math.asin(Math.sqrt(x))};
@@ -2736,7 +2738,7 @@ function alertsAt(upto){
       if(p.pos==="F"){let k=0;for(let j=l.length-1;j>=0&&l[j].p===0;j--)k++;
         if(k>=5)add("slump:"+id,"bad",`${SUR(p.name)}: ${k} ${pl(k,MATCH)} подряд без очков.`);else if(k===4)near.push(`${SUR(p.name)}: 4 матча подряд без очков.`)}
       if(l.length>=10){const all=l.reduce((s,x)=>s+x.t,0)/l.length,l5=l.slice(-5).reduce((s,x)=>s+x.t,0)/5;
-        if(all-l5>=120)add("toi:"+id,"warn",`${SUR(p.name)}: за 5 матчей ${mmss(l5)} на льду — на ${mmss(all-l5)} меньше его сезона (${mmss(all)}).`)}}}
+        if(all-l5>=120)add("toi:"+id,"warn",`${SUR(p.name)}: за 5 матчей ${avgIceTime(l5)} на льду — на ${mmss(all-l5)} меньше его сезона (${avgIceTime(all)}).`)}}}
   // вратари
   const gs=AH.filter(a=>a[0]<=upto).map(a=>({d:a[0],q:(a[3]||[]).slice().sort((x,y)=>y[1]-x[1])}));
   if(gs.length){const main=gs[gs.length-1].q[0];if(main){const n=main[0],mine=gs.filter(x=>x.q.some(q=>q[0]===n)).slice(-5).flatMap(x=>x.q.filter(q=>q[0]===n));
@@ -3265,7 +3267,7 @@ const DYN_S=[
  {k:"a",l:"Передачи",t:"bar",dir:1,fm:v=>String(v),v:c=>c.a,d:"Первая и вторая передача перед голом «Салавата»."},
  {k:"sog",l:"Броски",t:"bar",dir:1,fm:v=>String(v),v:c=>c.ah?c.ah[3]:null,d:"Броски в створ: попали в ворота или во вратаря. Мимо и заблокированные не считаются. Источник: Allhockey."},
  {k:"pm",l:"Плюс-минус",t:"pm",dir:1,fm:v=>(v>0?"+":"")+v,v:c=>c.ah?c.ah[2]:null,d:"+1, если «Салават» забил, пока игрок был на льду, −1, если пропустил. Голы в большинстве не считаются, в меньшинстве считаются."},
- {k:"toi",l:"Время на льду",t:"line",dir:1,fm:v=>mmss(v),v:c=>c.ah&&c.ah[1]&&!c.te?c.ah[1]:null,d:"Сколько игрок провёл на льду за матч, минуты:секунды. Показывает доверие тренера и роль в составе."},
+ {k:"toi",l:"Время на льду",t:"line",dir:1,fm:avgIceTime,v:c=>c.ah&&c.ah[1]&&!c.te?c.ah[1]:null,d:"Сколько игрок провёл на льду за матч, минуты:секунды. Показывает доверие тренера и роль в составе."},
  {k:"pp",l:"Большинство",t:"line",dir:0,kp:1,fm:v=>mmss(v),v:c=>c.kp?c.kp[1]:null,d:"Время в большинстве: сколько игрок отыграл, пока у соперника был удалённый. Чем больше, тем важнее он для первой бригады большинства."},
  {k:"pk",l:"Меньшинство",t:"line",dir:0,kp:1,fm:v=>mmss(v),v:c=>c.kp?c.kp[2]:null,d:"Время в меньшинстве: сколько игрок отыграл, пока удаление было у «Салавата»."},
  {k:"hits",l:"Силовые",t:"bar",dir:1,kp:1,fm:v=>String(v),v:c=>c.kp?c.kp[3]:null,d:"Силовые приёмы: толчки соперника корпусом, засчитанные в протоколе КХЛ."},
@@ -3282,7 +3284,7 @@ const DYN_G=[
  {k:"sv",l:"% отражённых",t:"line",dir:1,fm:v=>f1(v)+"%",v:c=>c.r[2]&&c.r[3]!=null?c.r[3]/c.r[2]*100:null,x:c=>c.r[2]?`${c.r[3]} из ${c.r[2]}`:"",d:"Доля отражённых бросков в створ. Средний уровень лиги — около 91%."},
  {k:"sa",l:"Броски в створ",t:"bar",dir:0,fm:v=>String(v),v:c=>c.r[2]??null,d:"Сколько бросков в створ принял вратарь. Много бросков — защита пропускала к воротам."},
  {k:"ga",l:"Пропущено",t:"bar",dir:-1,fm:v=>String(v),v:c=>c.r[2]!=null&&c.r[3]!=null?c.r[2]-c.r[3]:null,d:"Пропущенные шайбы в матче (без буллитов)."},
- {k:"gt",l:"Время",t:"line",dir:0,fm:v=>mmss(v),v:c=>c.r[1]||null,d:"Сколько вратарь провёл на льду. Меньше 60 минут — замена или овертайм без него."}];
+ {k:"gt",l:"Время",t:"line",dir:0,fm:avgIceTime,v:c=>c.r[1]||null,d:"Сколько вратарь провёл на льду. Меньше 60 минут — замена или овертайм без него."}];
 let DYN=null;const dynK={F:"pts",D:"pts",G:"sv"};
 // неполные протоколы (сайт КХЛ отдал часть данных, как 29.11): такие матчи на графике — пропуск, а не провал
 const DYN_BAD=(()=>{const ah=new Set(AH.filter(a=>a[4]&&a[4].reduce((t,r)=>t+r[1],0)<14400).map(a=>a[0])),kp=new Set();
@@ -3334,7 +3336,7 @@ function proRowTotals(rows,isG,key){
   const v=goalieTotals(rows.map(c=>({lines:[c.r]}))),num=x=>v.complete?x:"—";
   return grid([box(v.svp==null?"—":decimal(100*v.svp,1)+"%","Отражено","Save %"),
    box(num(v.saves),"Сэйвы","Saves"),box(num(v.shots),"Броски","Shots faced"),box(num(v.against),"Пропущено","Allowed"),
-   box(v.gaa==null?"—":decimal(v.gaa,2),"КН","GAA"),box(mmss(v.seconds/size),"Время за игру","TOI per game")])+shotQuality.panel("goalie",rows.map(c=>c.x.d),rows[0].r[0]);
+   box(v.gaa==null?"—":decimal(v.gaa,2),"КН","GAA"),box(avgIceTime(v.seconds/size),"Время за игру","TOI per game")])+shotQuality.panel("goalie",rows.map(c=>c.x.d),rows[0].r[0]);
  }
  const goals=sum(rows,c=>c.g),assists=sum(rows,c=>c.a),pts=goals+assists;
  const ah=rows.filter(c=>c.ah),timed=ah.filter(c=>!c.te&&c.ah[1]>0),kp=rows.filter(c=>c.kp),issues=[];
@@ -3689,7 +3691,7 @@ function renderPlan(){
     ${back.map(n=>`<div class="trk-row"><span>${esc(n)}</span><b class="good">${LANG==="en"?"May return":"Может вернуться"}</b><small>${LANG==="en"?"Estimate":"Ориентир"} ${dShort(returnEstimate(n))}</small></div>`).join("")}
    </div></div>
   </div>
-  ${heavy.length?`<div class="panel"><h2>Нагрузка</h2><div class="links">${heavy.map(p=>`<div class="link"><span>${esc(SUR(p.name))} <small>обычно ${mmss(AHS[p.id].avg)}</small></span><b>${mmss(AHS[p.id].avg3)}</b></div>`).join("")}</div><p class="note">Среднее время на льду за последние 3 матча заметно выше обычного.</p></div>`:""}
+  ${heavy.length?`<div class="panel"><h2>Нагрузка</h2><div class="links">${heavy.map(p=>`<div class="link"><span>${esc(SUR(p.name))} <small>обычно ${mmss(AHS[p.id].avg)}</small></span><b>${avgIceTime(AHS[p.id].avg3)}</b></div>`).join("")}</div><p class="note">Среднее время на льду за последние 3 матча заметно выше обычного.</p></div>`:""}
   <div class="grid2">
    <div class="panel"><h2>Соперник: ${esc(x.o)}</h2>${opp?`<div class="links"><div class="link"><span>Сила</span><b>${O.rating}</b></div><div class="link"><span>Забивает за матч</span><b>${f2(opp.gf/opp.gp)}</b></div><div class="link"><span>Пропускает за матч</span><b>${f2(opp.ga/opp.gp)}</b></div>${O.sf?`<div class="link"><span>Бросает за матч</span><b>${f1(O.sf)}</b></div><div class="link"><span>Пропускает бросков</span><b>${f1(O.sa)}</b></div>`:""}<div class="link"><span>Очки</span><b>${opp.pts} за ${opp.gp} м</b></div></div>`:""}${hist?`<p class="note">В этом сезоне: ${esc(hist)}.</p>`:""}</div>
    ${R?`<div class="panel"><h2>Их лидеры и вратари</h2><div class="links">${R.top.slice(0,5).map(t=>`<div class="link"><span>${esc(t[0])} <small>${t[3]}+${t[4]} в ${t[2]} м</small></span><b>${t[3]+t[4]}</b></div>`).join("")}</div><div class="links">${R.gk.map(g=>`<div class="link"><span>${esc(g[0])} <small>${g[1]} м</small></span><b>${f1(g[3]/g[2]*100)}%</b></div>`).join("")}</div><p class="note">Данные на ${esc(UPDATED.date)}.</p></div>`:`<div class="panel"><h2>Их лидеры</h2><p class="note">Разбор лидеров и вратарей этого соперника появится при обновлении ближе к матчу.</p></div>`}
@@ -3760,7 +3762,7 @@ function goalieNumbers(games,name,n){
   return `<div class="pro-results">
     ${item("svp",pct(v.svp),en?"Save %":"Отражено")}
     ${item("gaa",rate,en?"GAA":"КН")}
-    ${item("toi",mmss(v.seconds/sel.length),en?"TOI / game":"Время за матч")}
+    ${item("toi",avgIceTime(v.seconds/sel.length),en?"TOI / game":"Время за матч")}
     ${item("shots",shots(v.shots),en?"Shots faced":"Броски")}
     ${item("saves",shots(v.saves),en?"Saves":"Сэйвы")}
     ${item("against",shots(v.against),en?"Goals allowed":"Пропущено")}
@@ -3941,7 +3943,7 @@ function renderToi(){
   rows.sort((x,y)=>{const a=v(x,toiSort),b=v(y,toiSort);return toiSort==="name"?a.localeCompare(b):toiSort==="n"?a-b:(b-a)});
   const r60=(a,x,s)=>a.toi>=3600?(s&&x>0?"+":"")+f1(x):"—";
   const th=TC.map(([k,l,left])=>`<th class="${left?"l":""}"${toiSort===k?' aria-sort="descending"':""}><button data-tsort="${k}">${l}${toiSort===k?" ↓":""}</button></th>`).join("");
-  const trs=rows.map(({p,a})=>{const d=a.avg5-a.avg;return `<tr><td>${p.n}</td><td class="l"><button class="nm" data-id="${p.id}">${esc(SUR(p.name))}</button> <small>${p.pos==="F"?(isC(p)?"центр":"нап"):"защ"}</small>${INJ[p.name]?` <span class="bad">${esc(statusLabel(INJ[p.name][0]))}</span>`:""}</td><td>${a.gp}</td><td><b>${mmss(a.avg)}</b></td><td>${mmss(a.avg5)}</td><td class="${d>=45?"good":d<=-45?"bad":""}">${d>=0?"+":"−"}${mmss(Math.abs(d))}</td><td>${a.sog}</td><td>${r60(a,a.sog60)}</td><td>${a.sog?f1(a.shp*100)+"%":"—"}</td><td>${pmS(a.pm)}</td><td>${r60(a,a.pm60,1)}</td><td>${a.toi>=3600?f2(a.pts60):"—"}</td></tr>`}).join("");
+  const trs=rows.map(({p,a})=>{const d=a.avg5-a.avg;return `<tr><td>${p.n}</td><td class="l"><button class="nm" data-id="${p.id}">${esc(SUR(p.name))}</button> <small>${p.pos==="F"?(isC(p)?"центр":"нап"):"защ"}</small>${INJ[p.name]?` <span class="bad">${esc(statusLabel(INJ[p.name][0]))}</span>`:""}</td><td>${a.gp}</td><td><b>${mmss(a.avg)}</b></td><td>${avgIceTime(a.avg5)}</td><td class="${d>=45?"good":d<=-45?"bad":""}">${d>=0?"+":"−"}${mmss(Math.abs(d))}</td><td>${a.sog}</td><td>${r60(a,a.sog60)}</td><td>${a.sog?f1(a.shp*100)+"%":"—"}</td><td>${pmS(a.pm)}</td><td>${r60(a,a.pm60,1)}</td><td>${a.toi>=3600?f2(a.pts60):"—"}</td></tr>`}).join("");
   const coachT=COACH.map(c=>{const a=AHBY[c.date],g=GAMES.find(x=>x.d===c.date);if(!a||!a[4])return"";const r=n=>{const p=BYNAME[n];return p?a[4].find(x=>x[0]===p.id):null};
     const tr=c.f.map((l,i)=>{const fr=l.map(r).filter(Boolean),dr=(c.d[i]||[]).map(r).filter(Boolean),all=[...fr,...dr];const ft=fr.length?fr.reduce((s,x)=>s+x[1],0)/fr.length:0,dt=dr.length?dr.reduce((s,x)=>s+x[1],0)/dr.length:0;
       return `<tr><td class="l">${i+1}: ${l.map(n=>esc(SUR(n))).join(" – ")}<br><small>${(c.d[i]||[]).map(n=>esc(SUR(n))).join(" – ")||"—"}</small></td><td>${ft?mmss(ft):"—"}</td><td>${dt?mmss(dt):"—"}</td><td>${all.reduce((s,x)=>s+x[3],0)}</td><td>${pmS(all.reduce((s,x)=>s+x[2],0))}</td></tr>`}).join("");
@@ -4224,7 +4226,7 @@ function farmPanel(nd){const F=farmData(nd);
   const gT=F.Gk.map(r=>{const u=used(r.name),t=tag([AGE[r.name]&&AGE[r.name][0]?yrs(AGE[r.name][0]):null,GINJ[r.name]&&GINJ[r.name][0]!=="в Торосе"?GINJ[r.name][0]:null,u!=="—"?`за Салават ${u}`:"за Салават не играл"]);
     return `<tr${cG&&r.name===cG.name?' class="win"':""}><td class="l nmc">${esc(r.name)}<br><small>${esc(t)}</small></td><td>${r.gp}</td><td><b>${f1(r.sv*100)}%</b></td><td>${f2(r.gaa)}</td><td>${r.so}</td></tr>`}).join("");
   const yT=F.young.map(p=>{const r=RAW[p.id],a=AHS[p.id],cs=coachSlot(COACH[0],p.name),st=INJ[p.name];const tr=a.log.length>=5?a.avg5-a.avg:0;
-    return `<tr><td class="l nmc">${esc(p.name)}<br><small>${esc(tag([yrs(AGE[p.name][0]),cs?`у Козлова ${cs}`:null]))}${st?` · <span class="bad">${esc(statusLabel(st[0]))}</span>`:""}</small></td><td>${r[3]}</td><td>${r[4]}+${r[5]}</td><td>${mmss(tSec(r[8]))}</td><td>${a.log.length>=5?`${mmss(a.avg5)} <small class="${tr>=30?"good":tr<=-30?"bad":""}">${tr>=30?"↑":tr<=-30?"↓":"="}</small>`:"—"}</td></tr>`}).join("");
+    return `<tr><td class="l nmc">${esc(p.name)}<br><small>${esc(tag([yrs(AGE[p.name][0]),cs?`у Козлова ${cs}`:null]))}${st?` · <span class="bad">${esc(statusLabel(st[0]))}</span>`:""}</small></td><td>${r[3]}</td><td>${r[4]}+${r[5]}</td><td>${mmss(tSec(r[8]))}</td><td>${a.log.length>=5?`${avgIceTime(a.avg5)} <small class="${tr>=30?"good":tr<=-30?"bad":""}">${tr>=30?"↑":tr<=-30?"↓":"="}</small>`:"—"}</td></tr>`}).join("");
   return `<div class="panel jumpt" id="gm-farm"><div class="sec-head"><h2>Фарм и молодёжь: кого поднять</h2><span class="eyebrow">Торос · Толпар</span></div>
    <p class="note">Справа — первый кандидат на вызов, на плашке — сколько игроков этой позиции в строю к матчу ${dShort(nd)}. Торос из Нефтекамска — фарм-клуб Салавата в ВХЛ, Толпар — молодёжная команда в МХЛ. Эти лиги заметно слабее КХЛ, поэтому игроков сравниваем внутри команды: кто больше играет и больше набирает. Цифры с сайтов ВХЛ и МХЛ на ${FARM_AT}.</p>
    <div>${needH}</div>
@@ -4685,7 +4687,7 @@ function agentCard(x){
   if(!x.sal&&mk.length){y+=58;g.fillStyle=C.ink;g.font=fB(500,23);y=wrap(`Рынок: у ${mk.length} из 15 самых похожих игроков зарплата известна по прессе, от ${Math.min(...mk)} до ${Math.max(...mk)} млн за сезон.`,L,y,R-L,32,2)-32}
   if(x.sal){const mon=Object.entries(monthly(P[x.id])).slice(-6);const L5=GAMES.slice(-5).filter(q=>q.dr.includes(x.id)),a=AHS[x.id];
     const p5=L5.reduce((s,q)=>s+q.g.filter(e=>e[0]&&(e[2]===x.id||e[3]===x.id||e[4]===x.id)).length,0);
-    if(mon.length&&y+60+40+4*36<H-118){y+=60;g.fillStyle=C.ink;g.font=fD(700,30);g.fillText("По месяцам",L,y);g.fillStyle=C.mut;g.font=fB(500,22);right(L5.length?`последние ${L5.length} ${pl(L5.length,MATCH)}: ${p5} ${pl(p5,["очко","очка","очков"])}${a.log.length>=5?`, ${mmss(a.avg5)} на льду`:""}`:"",R,y);
+    if(mon.length&&y+60+40+4*36<H-118){y+=60;g.fillStyle=C.ink;g.font=fD(700,30);g.fillText("По месяцам",L,y);g.fillStyle=C.mut;g.font=fB(500,22);right(L5.length?`последние ${L5.length} ${pl(L5.length,MATCH)}: ${p5} ${pl(p5,["очко","очка","очков"])}${a.log.length>=5?`, ${avgIceTime(a.avg5)} на льду`:""}`:"",R,y);
       const cw=Math.min(170,(R-L-230)/mon.length),cx=i=>L+230+i*cw;y+=40;g.fillStyle=C.mut;g.font=fB(600,22);mon.forEach(([k],i)=>g.fillText(MONN[+k.slice(5,7)-1],cx(i),y));
       [["Матчи",m=>String(m.gp)],["Голы + передачи",m=>`${m.g}+${m.pts-m.g}`],["Время на льду",m=>m.tn?mmss(m.toi/m.tn):"—"],["Плюс-минус",m=>m.tn?sgn(m.pm):"—"]].forEach(([l,f])=>{y+=36;g.fillStyle=C.mut;g.font=fB(500,22);g.fillText(l,L,y);g.fillStyle=C.ink;g.font=fB(600,24);mon.forEach(([k,m],i)=>g.fillText(f(m),cx(i),y))})}}
   g.fillStyle=C.line;g.fillRect(L,H-112,R-L,2);g.fillStyle=C.mut;g.font=fB(500,20);
@@ -7189,7 +7191,7 @@ function playerAnalysis(p){
   const valid=LANG==="en"?"Games with verified ice time":"Матчи с подтверждённым временем";
   return `<div class="sec"><h2>${LANG==="en"?"Season analysis":"Анализ за сезон"} ${T("p60","?")}</h2>
    <p class="legend" data-notr>${valid} · ${L.length}/${dynRows(p.id,false).length}</p>
-   <div class="kpis">${k(f2(p60),"очков за 60 мин"+rk(r60))}${k(f1(s60),"бросков за 60 мин")}${k(mmss(toi/L.length),"время за матч"+rk(rT))}${pp!=null?k(mmss(pp),"в большинстве за матч"+rk(rPP)):""}${pk!=null?k(mmss(pk),"в меньшинстве за матч"+rk(rPK)):""}${line?k(line,`по составу на ${dShort(C.date)}`):""}</div>
+   <div class="kpis">${k(f2(p60),"очков за 60 мин"+rk(r60))}${k(f1(s60),"бросков за 60 мин")}${k(avgIceTime(toi/L.length),"время за матч"+rk(rT))}${pp!=null?k(mmss(pp),"в большинстве за матч"+rk(rPP)):""}${pk!=null?k(mmss(pk),"в меньшинстве за матч"+rk(rPK)):""}${line?k(line,`по составу на ${dShort(C.date)}`):""}</div>
    ${facts.length?`<div class="panel">${facts.map(f=>`<p class="note" style="margin:3px 0">• ${esc(f)}</p>`).join("")}</div>`:""}
    <h3>С кем лучше в равных составах</h3>${best.length?`<div class="links">${best.map(x=>`<div class="link"><span>${esc(x.o.name)}</span><b>${x.f}:${x.a}</b></div>`).join("")}${worst.map(x=>`<div class="link"><span>${esc(x.o.name)} <small>хуже всего</small></span><b>${x.f}:${x.a}</b></div>`).join("")}</div>
    <p class="legend">Голы в равных составах «за : против», когда оба были на льду. Протоколы КХЛ, ${Object.keys(typeof KG!=="undefined"?KG:{}).length} ${pl(Object.keys(typeof KG!=="undefined"?KG:{}).length,MATCH)}.</p>`:`<p class="note">Мало совместных голов в протоколах КХЛ.</p>`}</div>`;

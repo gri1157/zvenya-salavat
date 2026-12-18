@@ -113,6 +113,17 @@ async function run(b,width,lang,theme){
   assert.equal(+(await p.locator('#gkPeriod input').getAttribute('max')),max);
   await move('#gkPeriod',1);assert.equal(await p.locator('[data-gk-date]').count(),1);
   await p.locator('#gkPeriod [data-step="all"]').evaluate(el=>el.click());
+  if(key!=='goalie-all'){
+   const times=await p.evaluate(key=>{
+    const g=G.find(x=>'goalie-'+x.n===key);
+    const times=AH.flatMap(day=>day[3]).filter(r=>r[0]===g.name&&r[1]>0).map(r=>r[1]);
+    const avg=Math.floor(times.reduce((a,b)=>a+b,0)/times.length);
+    const expected=Math.floor(avg/60)+':'+String(avg%60).padStart(2,'0');
+    return [expected,document.querySelector('#gkNumbers [data-gk-stat="toi"] b').textContent,
+      g.s['26'].find(x=>x[0]==='Салават Юлаев')[7].replace(/^0(?=\d:)/,'')];
+   },key);
+   assert.equal(times[0],times[1],key+' TOI filter');assert.equal(times[0],times[2],key+' TOI season');
+  }
  }
  await p.selectOption('#gkSelect',gs[0]);await snap('goalie','#gkFocus');
  await p.locator('#gkNumbers [data-gk]').evaluate(el=>el.click());
