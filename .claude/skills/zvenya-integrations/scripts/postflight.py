@@ -75,7 +75,7 @@ def version(value):
 def local_version():
     try:
         with (ROOT / "index.html").open(encoding="utf-8") as file:
-            match = re.search(r'const APP_VERSION="([^"]+)"', file.read())
+            match = re.search(r'const APP_VERSION="([^"]+)"', file.read(200000))
         return version(match.group(1)) if match else None
     except (OSError, ValueError):
         return None
@@ -126,8 +126,6 @@ def summarize(results, expected):
     flags = {"health": flag(health.get("ok")), "owner_ready": flag(health.get("owner_ready")),
              "status": flag(status.get("ok")), "webhook": flag(tg.get("webhook")),
              "commands": flag(tg.get("commands")), "backup_today": flag(status.get("backup_today"))}
-    if "menu" in tg:
-        flags["menu"] = flag(tg["menu"])
     games = number(health.get("games"))
     failures, warnings = [], []
     for key, code in codes.items():
@@ -152,12 +150,6 @@ def summarize(results, expected):
         warnings.append("checks_unknown")
     if False in values:
         failures.append("checks_failed")
-    sync = status.get("version_sync")
-    if isinstance(sync, dict):
-        if sync.get("state") == "invalid":
-            failures.append("invalid_release")
-        elif sync.get("state") != "current" and "restart_pending" not in warnings:
-            warnings.append("restart_pending")
     if sent["unclassified"] != 0:
         warnings.append("sent_unknown")
     if current["none_confirmed"]:
@@ -181,8 +173,7 @@ def report(info):
         "health_http": "ответ сервера", "status_http": "ответ статуса", "owner_http": "доступ без входа",
         "games": "календарь", "started": "время запуска", "telegram_checked": "время проверки Telegram",
         "versions_unknown": "неизвестная версия", "version_mismatch": "расхождение с локальной версией",
-        "restart_pending": "бот ожидает завершения обновления",
-        "menu": "кнопка «Играть»", "invalid_release": "новый выпуск не прошёл проверку",
+        "restart_pending": "у бота другая версия, возможна задержка перезапуска",
         "checks_unknown": "неполные проверки", "checks_failed": "ошибки проверок сервера",
         "sent_unknown": "неполный журнал рассылок", "partial_confirmation": "часть отправок без подтверждения",
         "batch_without_confirmation": "есть рассылка без единого подтверждения",

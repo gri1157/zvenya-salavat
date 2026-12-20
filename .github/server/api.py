@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import difflib
 import json
+import py_compile
 import socket
 import os
 import re
@@ -31,7 +32,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote
 import urllib.request
 
-import bot_release
 import goal_media
 import group_delivery
 import goal_auto
@@ -40,7 +40,7 @@ import khl_live
 import khl_final
 import sal_feed
 import lineup_match
-import owner_center
+import owner_center  # Сравнение для отката Pro 1.115.194 открывается только владельцу.
 
 _THIS = sys.modules[__name__]
 
@@ -60,7 +60,6 @@ AUTH_MAX_AGE = 7 * 86400
 
 os.makedirs(DATA, exist_ok=True)
 LOCK = threading.RLock()
-RELEASE = bot_release.Watch(LOCK)
 _cache = {}
 
 
@@ -500,24 +499,16 @@ def bot_setup():
            allowed_updates=["message", "my_chat_member", "callback_query"])
     print("webhook:", (r or {}).get("ok"), (r or {}).get("description", ""), flush=True)
     # /goals, /toros, /tolpar, /nat работают как раньше, но в меню их нет: всё то же — в /settings
-    commands = [
-        {"command": "start", "description": "Открыть приложение"},
-        {"command": "settings", "description": "Уведомления: что присылать по каждой команде"},
-        {"command": "check", "description": "Проверить подписку и доставку"},
-        {"command": "table", "description": "Рейтинг прогнозистов"},
-        {"command": "calendar", "description": "Матчи «Салавата» в календарь телефона"},
-        {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"},
-    ]
-    menu = {"type": "web_app", "text": "Играть", "web_app": {"url": APP + "/"}}
-    tg("setMyCommands", commands=commands)
-    tg("setChatMenuButton", menu_button=menu)
-    # Сверяем фактическое состояние через Bot API, не отправляя тестовых сообщений.
+    commands = tg("setMyCommands", commands=[{"command": "start", "description": "Открыть приложение"},
+                                  {"command": "settings", "description": "Уведомления: что присылать по каждой команде"},
+                                  {"command": "check", "description": "Проверить подписку и доставку"},
+                                  {"command": "table", "description": "Рейтинг прогнозистов"},
+                                  {"command": "calendar", "description": "Матчи «Салавата» в календарь телефона"},
+                                  {"command": "remind", "description": "Напоминания о прогнозах: включить или выключить"}])
     hook = tg("getWebhookInfo") or {}
-    registered = tg("getMyCommands") or {}
-    button = tg("getChatMenuButton") or {}
     BOT_SETUP.update(webhook=bool(hook.get("ok") and (hook.get("result") or {}).get("url") == APP + "/api/tg/hook"),
-                     commands=bool(registered.get("ok") and registered.get("result") == commands),
-                     menu=bool(button.get("ok") and button.get("result") == menu), checked=int(time.time()))
+                     commands=bool((commands or {}).get("ok")), checked=int(time.time()))
+    tg("setChatMenuButton", menu_button={"type": "web_app", "text": "Играть", "web_app": {"url": APP + "/"}})
     tg("setMyShortDescription", short_description=SHORT_DESCRIPTION)
     tg("setMyDescription", description=DESCRIPTION)
 
@@ -600,7 +591,6 @@ def deliver_once(job, cid, text, silent, video, extra):
     return r
 
 
-@RELEASE.work
 def group_push(text, silent=False, log=True, video=None, job=None, delivery_key=None, **extra):
     """Сообщение во все чаты болельщиков; возвращает [(чат, номер сообщения)] — по ним потом дописываем передачи."""
     out, n, errors, receipts = [], 0, [], {}
@@ -1000,7 +990,6 @@ def remind_targets(subs, picks, d, owner):
 REMINDER_LOCK = threading.Lock()
 
 
-@RELEASE.work
 def reminder_tick(now):
     """Отмечаем каждую попытку до сетевого вызова. При рестарте продолжаем с нетронутых адресатов."""
     d = datetime.fromtimestamp(now, UFA).date().isoformat()
@@ -1267,7 +1256,6 @@ def shootout_text(g, rec):
     return "\n".join(lines)
 
 
-@RELEASE.work
 def shootout_tick(now):
     """Через серию буллитов матч попадает в приложение (Сборщик берёт протокол khl.ru): тогда один раз присылаем всю серию.
     Только матч за последние трое суток, с 9:00 до 22:00 по Уфе."""
@@ -1337,7 +1325,6 @@ def fetch_bytes(url):
         return r.read()
 
 
-@RELEASE.work
 def lineup_tick(now, get=None, get_bytes=None, readers=None):
     """Проверяем новые посты и правки той же карточки вплоть до игры, затем сверяем замены."""
     day = datetime.fromtimestamp(now, UFA).date().isoformat()
@@ -1383,7 +1370,6 @@ def bot_status(now=None):
     now = now or time.time()
     t = datetime.fromtimestamp(now, UFA)
     out = {"now": int(now), "started": int(_BOT_T0), "bot_version": RUN_VERSION,
-           "version_sync": dict(RELEASE.status),
            "telegram_setup": dict(BOT_SETUP), "backup_today": load("monitor").get("day") == t.date().isoformat()}
     try:
         with open(PAGE, encoding="utf8") as f:
@@ -1494,13 +1480,6 @@ def bot_status(now=None):
     for warning in live_warnings(now):
         if "нет подтверждённой заявки" not in warning:
             chk(warning, False)
-    issue = RELEASE.problem(now)
-    if issue or RELEASE.status.get("checked"):
-        chk("Автоматическое обновление бота", not issue, issue)
-    setup = out["telegram_setup"]
-    if setup.get("checked"):
-        chk("Telegram подтвердил вебхук, команды и кнопку «Играть»",
-            all(setup.get(k) for k in ("webhook", "commands", "menu")))
     out["checks"] = checks
     out["ok"] = all(c["ok"] for c in checks)
     try:  # объявления из news.json: какие запланированы и ушли ли
@@ -1525,7 +1504,6 @@ def public_lineup(now=None):
     return {}
 
 
-@RELEASE.work
 def razbor_tick(now):
     """Утром после матча — разбор в Telegram (тем, у кого включён «Матч онлайн», и в чаты болельщиков).
     Только вчерашний или сегодняшний матч, с 9:00 до 22:00 по Уфе. Ждёт полный протокол игроков до 13:00,
@@ -1641,7 +1619,6 @@ def ru_pts(n):
 NEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news.json")
 
 
-@RELEASE.work
 def news_tick(now):
     """Объявления владельца из news.json (лежит в репозитории, меняется через PR): [{"id", "at", "text", "button"?, "frag"?}].
     В назначенное время ("at" с часовым поясом, например 2026-12-09T10:00:00+05:00) — один раз всем, у кого бот включён.
@@ -1670,7 +1647,6 @@ def news_tick(now):
             tg("sendMessage", chat_id=int(o), text=f"📣 Объявление «{it['id']}» разослано: {pl_ru(len(out), ('получатель', 'получателя', 'получателей'))}.")
 
 
-@RELEASE.work
 def announce():
     res = results()
     if not res or not (TOKEN and APP):
@@ -2267,7 +2243,6 @@ def open_bytes(path):
         return f.read()
 
 
-@RELEASE.work
 def monitor_tick(now):
     day = datetime.fromtimestamp(now, UFA).date().isoformat()
     monitor = load("monitor")
@@ -2336,7 +2311,6 @@ def wants(sb, team, kind):
     return m == "all" or (m == "fin" and kind == "final")
 
 
-@RELEASE.work
 def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, about=None, goal=None, delivery_key=None, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
     about — о каких игроках сообщение (полные имена; для гола «Салавата» — автор, как на сайте): его получат и те, у кого
@@ -3235,7 +3209,6 @@ def sal_live_game(now):
     return None, None
 
 
-@RELEASE.work
 def live_tick(now):
     d, g = sal_live_game(now)
     if not g:
@@ -3492,7 +3465,6 @@ def live_tick(now):
     return True
 
 
-@RELEASE.work
 def mvp_catchup(now):
     """Голосование за лучшего игрока, если итог матча не ушёл (26.11 так и было): на следующий день с 9 утра по Уфе,
     пока не прошло 24 часа после начала. Кандидаты — авторы наших голов, которых бот видел во время матча."""
@@ -4711,7 +4683,6 @@ def team_live_day(key, now):
     return None, None
 
 
-@RELEASE.work
 def team_tick(key, now):
     """Раз в 10 секунд во время матча команды: счёт, голы, удаления → TL[key]; сообщения в бот: начало, голы, итог
     (для сборной ещё напоминание за 30 минут). Возвращает True, пока идёт матч (опрашивать чаще)."""
@@ -5581,7 +5552,6 @@ def farm_img_list():
         return []
 
 
-@RELEASE.work
 def farm_tg_job(key, d, post, alert):
     """Разбор поста: каждую фотографию по очереди, пока одна не окажется составом. Итог — в хранилище ftg."""
     import farm_sostav
@@ -5738,7 +5708,6 @@ def farm_line(D, k, name):
     return f"в {TEAMS[k]['league']} в этом сезоне {pl_ru(r['gp'], GP_RU)}" + (f", {pl_ru(r['pts'], PTS_RU)}" if r["pts"] is not None else "")
 
 
-@RELEASE.work
 def moves_tick(now):
     """Вызовы: игрок «Тороса» или «Толпара» в составе «Салавата» (заявка на матч до матча или протокол после)
     и игрок «Салавата», сыгравший за фарм-клуб (утренняя статистика ВХЛ и МХЛ). Только по фактам из данных приложения.
@@ -6940,7 +6909,6 @@ def chat_sur(n):
     return (n or "").split(" ")[-1]
 
 
-@RELEASE.work
 def chat_invite_tick(now):
     """Одно приглашение с одной ссылкой за час до игры. Во время пересечения приоритет у «Салавата»."""
     day = datetime.fromtimestamp(now, UFA).strftime("%Y-%m-%d")
@@ -7265,7 +7233,6 @@ class H(BaseHTTPRequestHandler):
         return []
 
     # ----- запись
-    @RELEASE.work
     def do_PUT(self):
         p = self.parts()
         u = self.user()
@@ -7336,7 +7303,6 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "added": len(added)})
         self.send(403, {"error": "запись запрещена"})
 
-    @RELEASE.work
     def do_POST(self):
         p = self.parts()
         if p[:2] == ["api", "owner"]:
@@ -7432,22 +7398,42 @@ class H(BaseHTTPRequestHandler):
 
 
 def watch_self(check=60):
-    """Проверка сразу после старта и раз в минуту. В паузе перед выходом повторяем её чаще."""
+    """Обновление без терминала: сервер раз в 5 минут берёт свежий код с GitHub (update-safe.sh), этот поток
+    замечает новый api.py и выходит — systemd сразу запускает новую версию. Новый файл сначала проверяем
+    на ошибки (иначе остаёмся на старом и пишем владельцу), а во время матча ждём финальной сирены."""
+    me = os.path.abspath(__file__)
+    t0 = os.path.getmtime(me)
+    told = 0
     while True:
-        state = RELEASE.poll(_THIS, time.time())
-        time.sleep(min(check, 5) if state in ("checking", "busy") else check)
+        time.sleep(check)
+        try:
+            if os.path.getmtime(me) == t0:
+                continue
+            try:
+                py_compile.compile(me, doraise=True, cfile=os.path.join(DATA, ".api-check.pyc"))
+            except py_compile.PyCompileError as e:
+                if told != os.path.getmtime(me):
+                    told = os.path.getmtime(me)
+                    print("новый api.py с ошибкой, остаюсь на старом:", e, file=sys.stderr)
+                    o = owner_id()
+                    if o:
+                        tg("sendMessage", chat_id=int(o), text="⚠️ Новая версия бота не запустилась: в коде ошибка. Работаю на прежней.")
+                continue
+            if LIVE.get("on") and not LIVE.get("fin"):
+                continue  # идёт матч — перезапустимся после финальной сирены
+            if any(t.get("on") and not t.get("fin") and t.get("period") for t in TL.values()):
+                continue  # идёт матч сборной, «Тороса» или «Толпара» — тоже ждём итога
+            os._exit(0)
+        except OSError:
+            pass
 
 
 def page_version():
     try:
         with open(PAGE, encoding="utf8") as f:
-            for line in f:
-                if "APP_VERSION" in line:
-                    m = re.search(r'const APP_VERSION="([0-9]+\.[0-9]+\.[0-9]+)"', line)
-                    if m:
-                        return m.group(1)
-        return ""
-    except (OSError, UnicodeError):
+            m = re.search(r'const APP_VERSION="([^"]+)"', f.read(200000))
+        return m.group(1) if m else ""
+    except OSError:
         return ""
 
 
@@ -7456,7 +7442,7 @@ RUN_VERSION = page_version()
 
 def tell_updated():
     """После перезапуска с новой версией — одна строка владельцу, чтобы не проверять сервер вручную."""
-    v = RUN_VERSION
+    v = page_version()
     with LOCK:
         ow = load("owner")
         was = ow.get("ver")

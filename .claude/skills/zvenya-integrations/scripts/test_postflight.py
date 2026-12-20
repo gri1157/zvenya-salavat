@@ -46,17 +46,6 @@ class Postflight(unittest.TestCase):
         self.assertEqual(self.summary()["exit_code"], 1)
         self.assertIn("batch_without_confirmation", self.summary()["failures"])
 
-    def test_menu_and_server_only_changes(self):
-        self.status["telegram_setup"]["menu"] = False
-        self.assertEqual(self.summary()["failures"], ["menu"])
-        self.status["telegram_setup"]["menu"] = True
-        self.status["version_sync"] = {"state": "match"}
-        self.assertEqual(self.summary()["warnings"], ["restart_pending"])
-        self.status["version_sync"]["state"] = "invalid"
-        self.assertIn("invalid_release", self.summary()["failures"])
-        self.status["version_sync"]["state"] = "current"
-        self.assertEqual(self.summary()["exit_code"], 0)
-
     def test_still_waiting_for_restart(self):
         self.status["bot_version"] = "1.115.182"
         self.assertEqual(self.summary()["warnings"], ["restart_pending"])

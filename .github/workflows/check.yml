@@ -46,10 +46,6 @@ jobs:
           for suite in group_delivery pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto; do
             python3 ".github/server/test_$suite.py"
           done
-      - name: Обновление бота без повторной рассылки (без сети)
-        run: |
-          python3 .github/server/test_bot_release.py
-          python3 -B .claude/skills/zvenya-integrations/scripts/test_postflight.py
       - name: Бот (без сети)
         run: python3 .github/server/test_live.py
       - name: Доставка Telegram и резервное табло (без сети)

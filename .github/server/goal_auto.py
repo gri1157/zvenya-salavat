@@ -17,10 +17,6 @@ _due = {}
 _next = 0
 
 
-def collecting():
-    return _guard.locked()
-
-
 def _enabled(api):
     owner = api.configured_owner()
     cfg = api.load("goal_sources")

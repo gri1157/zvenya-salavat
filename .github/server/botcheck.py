@@ -22,7 +22,7 @@ except Exception as e:
     print(f"✗ сервер не отвечает: {e}")
     sys.exit(1)
 bad = []
-print(f"Сервер: версия {st.get('version')}, коммит {st.get('commit')}, версия бота {st.get('bot_version')}, бот запущен {fmt(st['started'])}")
+print(f"Сервер: версия {st.get('version')}, коммит {st.get('commit')}, бот запущен {fmt(st['started'])}")
 print(f"Последний матч в приложении: {st.get('last_game')}; разбор на сервере: {st.get('razbor')}")
 if st.get("next"):
     print(f"Ближайший матч: {st['next']['d']} с {st['next']['o']}, начало {fmt(st['next']['kickoff'])} по Уфе")

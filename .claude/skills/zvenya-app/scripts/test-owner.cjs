@@ -144,9 +144,6 @@ async function scenario(browser,auth,width,theme,role,healthy){
   assert.equal(await el('#view [data-act^="batch:"]').count(),1);
   await tap('batch:'+initial.delivery[0].id);await check('delivery');await dismiss();
   await go('system');await check('system');
-  await tap('bot');await check('telegram');
-  assert.match(await el('#sheet').innerText(),/Кнопка «Играть»\s*Подтверждена/);
-  await dismiss();
   await tap('users');await check('users');
   const forecastDays=async()=>el('#sheet .kv span').allTextContents().then(labels=>labels.filter(v=>/^\d\d\.\d\d\.\d{4}$/.test(v)));
   const expected=initial.users.forecasts.slice().reverse().map(g=>g.d.split('-').reverse().join('.'));
@@ -160,8 +157,7 @@ async function scenario(browser,auth,width,theme,role,healthy){
   await tap('backup');await action('makeCopy','backup');
   await el('#sheet').getByText('Проверено файлов').waitFor();await check('backup');await dismiss();
   assert((await state()).manual.size>0);
-  await tap('versions');await check('versions');
-  assert.match(await el('#sheet').innerText(),/Версии совпадают/);
+  await tap('versions');
   if(initial.rollback){
    assert.equal(initial.rollback.version,initial.version);
    assert.match(initial.rollback.url,/^https:\/\/github\.com\/gri1157\/zvenya-salavat\/compare\/main\.\.\.rollback\/[.\w-]+\?expand=1$/);
