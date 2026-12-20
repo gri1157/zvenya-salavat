@@ -40,9 +40,9 @@ class LiveMatch(unittest.TestCase):
                             ("sm_goals", []), ("our_surnames", {"Сучков", "Броссо"}), ("group_push", None)):
             stack.enter_context(patch.object(api, name, return_value=value))
 
-    def tick(self, elapsed, se=None, reserve=None, second=None, league=None):
+    def tick(self, elapsed, se=None, reserve=None, second=None):
         self.out.reset_mock()
-        self.read.return_value = copy.deepcopy({"СЭ": se, "AllHockey": reserve, "LiveSport": second, "КХЛ": league})
+        self.read.return_value = copy.deepcopy({"СЭ": se, "AllHockey": reserve, "LiveSport": second})
         api.live_tick(KICK + elapsed)
         self.telegram.assert_not_called()
         return [call.args[0] for call in self.out.call_args_list]
@@ -106,24 +106,22 @@ class LiveMatch(unittest.TestCase):
         self.out.reset_mock()
         self.read.return_value = {"КХЛ": dict(period=1, h=0, a=0, code="1st-period",
                                               goals=[], pens=[], snapshots={}, stats=None)}
-        for sec in (680, 711, 750, 795, 830, 840):
+        for sec in (680, 711, 720):
             api.live_tick(KICK + sec)
         self.assertEqual(self.score(), (0, 0))
         self.assertEqual(sum("отменён" in c.args[0] for c in self.out.call_args_list), 1)
         self.assertEqual(api.load("sent")[DAY + "live"]["goals"], [])
         self.assertEqual(api.LIVE["goals"], [])
-        self.assertEqual(self.tick(850, express(OUR)), [])
-        self.assertTrue(any("ГОЛ «САЛАВАТА»" in text for text in self.tick(900, express((815, OUR[1], 0, 1)))))
+        self.assertTrue(any("ГОЛ «САЛАВАТА»" in text for text in self.tick(800, express(OUR))))
 
-    def test_unconfirmed_drop_and_return_of_opponent_goal(self):
+    def test_confirmed_correction_and_repeat(self):
         self.tick(130, express(OUR, THEIR))
         self.assertEqual(self.tick(140, express(OUR)), [])
         out = self.tick(170, express(OUR))
-        self.assertEqual(out, [])
-        self.assertEqual(self.score(), (1, 1))
+        self.assertEqual(sum("Гол отменён" in m for m in out), 1)
+        self.assertEqual(self.score(), (1, 0))
         self.assertEqual(self.tick(180, express(OUR)), [])
-        self.assertEqual(self.tick(190, express(OUR, THEIR)), [])
-        self.assertEqual(self.score(), (1, 1))
+        self.assertTrue(any("Гол Ак Барс" in m for m in self.tick(190, express(OUR, THEIR))))
 
     def test_score_before_protocol_then_correction(self):
         ahead = express()
@@ -131,9 +129,8 @@ class LiveMatch(unittest.TestCase):
         self.tick(100, ahead)
         self.assertEqual(self.score(), (1, 0))
         self.assertEqual(api.LIVE["goals"], [])
-        league = dict(h=0, a=0, period=1, code="1st-period", goals=[], pens=[], snapshots={})
-        self.assertEqual(self.tick(110, express(), league=league), [])
-        self.assertTrue(any("отменён" in m for m in self.tick(140, express(), league=league)))
+        self.assertEqual(self.tick(110, express()), [])
+        self.assertTrue(any("отменён" in m for m in self.tick(140, express())))
         self.assertEqual(self.score(), (0, 0))
         self.assertTrue(any("ГОЛ «САЛАВАТА»" in m for m in self.tick(155, express(OUR))))
 

@@ -15,11 +15,11 @@ STORE = "goal_media"
 VIDEO_MAX, JSON_MAX = 20 * 1024 ** 2, 2 * 1024 ** 2
 CACHE_MAX, PER_TEAM = 512 * 1024 ** 2, 20
 ID = re.compile("[0-9a-f]{32}")
-SCORE = re.compile(r"/goal(?:@\w+)?\s+(sal|toros|tolpar)\s+(\d{4}-\d\d-\d\d)\s+(\d{1,2}):(\d{1,2})", re.ASCII)
+SCORE = re.compile(r"/goal(?:@\w+)?\s+(sal|toros|tolpar|nat)\s+(\d{4}-\d\d-\d\d)\s+(\d{1,2}):(\d{1,2})", re.ASCII)
 HELP = ("Ответьте на уведомление о любом голе, включая гол соперника, одним MP4 (H.264, до 20 МБ) как видео или файлом. "
         "Оно появится в трансляции и в самом уведомлении. Присылайте только разрешённые для показа ролики.\n\n"
         "Можно отправить видео с подписью, например\n/goal sal 2026-12-06 2:1\n"
-        "Коды команд — sal, toros, tolpar. Сначала голы выбранной команды, даже в гостях.\n\n"
+        "Коды команд — sal, toros, tolpar, nat. Сначала голы выбранной команды, даже в гостях.\n\n"
         "После подтверждения отправьте разметку Pro файлом JSON до 2 МБ в ответ на то же уведомление "
         "или с той же подписью. Замена видео снимает старую разметку. Повторная отправка того же файла "
         "обновляет только пропущенные уведомления.")
@@ -475,7 +475,7 @@ def bot_message(api, m):
         if target and target != explicit:
             return reject("Гол в подписи отличается от гола в уведомлении. Файл не опубликован.")
         target = explicit
-    if not target or target[0] == "nat" or not _confirmed(api, *target):
+    if not target or not _confirmed(api, *target):
         return reject("Не нашёл такой гол. Проверьте уведомление или подпись.\n\n" + HELP)
     key, ticket, mid = _key(*target), object(), m.get("message_id")
     with api.LOCK:
