@@ -1,8 +1,12 @@
 """Матчи дня. Изолированный календарь, сторонних запросов нет."""
 import unittest
+import tempfile
+import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+
+import day_scores as ds
 
 import matchdays as md
 
@@ -58,6 +62,128 @@ class MatchDays(unittest.TestCase):
             self.assertEqual(days["days"][D][1][0][4][0], [3, 1])
             api.season = lambda: {}
             self.assertEqual(md.public(api), {"days": {}})
+
+
+
+class PublicBoards(unittest.TestCase):
+    def setUp(self):
+        self.now = int(md.datetime.fromisoformat("2026-12-20T18:00:00+03:00").timestamp())
+        self.game = ["2026-12-20", "17:00", "Северсталь", "СКА", "", 902374]
+        self.key = ds.key("khl", self.game)
+        self.event = dict(khl_id=902374, outer_stage_id=1436, team_a={"name":"Северсталь"},
+                          team_b={"name":"СКА"}, score="2:3", period=2, start_at=(self.now-3600)*1000,
+                          game_state_key="in_progress", scores={"first_period":"1:1","second_period":"1:2"})
+
+    def feed(self, **updates):
+        return ds.mobile("khl", [self.game], [{"event":dict(self.event, **updates)}], self.now)
+
+    def test_events_identity_and_pregame(self):
+        for updates in (dict(game_state_key="not_yet_started", score="0:0"), dict(game_state_key="postponed"),
+                        dict(khl_id=902376), dict(outer_stage_id=1440), dict(team_b={"name":"Сибирь"}),
+                        dict(start_at=(self.now-86400)*1000), dict(score="x:y"),
+                        dict(score="1:1", game_state_key="finished"), dict(score="0:0", period=0)):
+            self.assertFalse(self.feed(**updates))
+        self.assertEqual(self.feed(score="0:0", period=1)[self.key][1:3], [[0,0],"1"])
+        self.assertEqual(self.feed(period=10)[self.key][2], "П")
+        self.assertEqual(self.feed(period=4)[self.key][2], "ОТ")
+        self.assertEqual(self.feed(period=5)[self.key][2], "Б")
+        self.assertEqual(self.feed(game_state_key="finished",scores={"bullitt":"0:1"})[self.key][2],"Б")
+
+    def test_mhl_match_by_day_and_pair(self):
+        game = list(self.game)
+        game[5] = 504
+        event = dict(self.event, outer_stage_id=1440, khl_id=903522)
+        data = ds.mobile("mhl", [game], [{"event":event}, {}, {"event":None}], self.now)
+        self.assertEqual(data[ds.key("mhl",game)][1:3], [[2,3],"2"])
+        self.assertFalse(ds.mobile("mhl",[game],[{"event":self.event}], self.now))
+
+    def test_archive_and_protocol_priority(self):
+        snapshot = ds.read_finals(ds.SEED)
+        self.assertTrue(snapshot)
+        for name, expected in (("khl|2026-12-20|902374|Северсталь|СКА", [[6,5],"ОТ"]),
+                               ("vhl|2026-12-20|494|Молот|Нефтяник", [[3,2],""]),
+                               ("mhl|2026-12-20|503|Локо|Сахалинские Акулы", [[5,2],""])):
+            self.assertEqual(snapshot[name][1:3], expected)
+        feed = {ds.key("khl",ROW):["14:30",[0,1],"1",[],self.now]}
+        match = md.build({"khl":[ROW]}, {"123":GAME}, [[],[],[]], feed, self.now)[D][0][0]
+        self.assertEqual(match[4][0],[2,1])
+        self.assertEqual(match[4][4],GAME["gl"])
+
+    def test_vhl_site(self):
+        html = '''<div class="calendar-page__day"><div class="calendar-page__day-date">20 Декабря</div>
+            <div class="calendar-page__match calendar-page__match--win-home">
+            <a href="https://online.vhlru.ru/online/904489.html"></a>
+            <div class="calendar-page__match-num">№494</div>
+            <img src="https://img.khl.ru/teams/ru/1430/32/60.png">
+            <div class="calendar-page__match-team-name">Молот</div>
+            <div class="calendar-page__match-score_total">3:2</div>
+            <img src="https://img.khl.ru/teams/ru/1430/108/60.png">
+            <div class="calendar-page__match-team-name">Нефтяник</div></div></div>'''
+        game=["2026-12-20","15:00","Молот","Нефтяник","Пермь",494]
+        name=ds.key("vhl",game)
+        ids,finals=ds.vhl_calendar([game],html)
+        self.assertEqual(finals[name][1],[3,2])
+        self.assertFalse(ds.vhl_calendar([game],html.replace("Декабря","Января"))[0])
+        self.assertFalse(ds.vhl_calendar([game],html.replace("Молот","Торос"))[0])
+        block='''<div class="frontpage_calendar__match swiper-slide">
+        <img src="//img.khl.ru/teams/ru/1430/32/90.png">
+        <div class="frontpage_calendar__match-status">2 период</div>
+        <p><span>1</span>:<span>3</span></p>
+        <img src="//img.khl.ru/teams/ru/1430/108/90.png">
+        <a href="904489.html">Просмотр</a>'''
+        active=ds.vhl_online(ids,block,self.now)
+        self.assertEqual(active[name],["",[1,3],"2",[],self.now])
+        # В резервном табло одна ссылка включает счёт, вторая открывает протокол.
+        alt=block.replace("<p>", '<p><a href="/report/1430/?idgame=904489">').replace("</p>", "</a></p>")
+        alt=alt.split('<a href="904489.html">')[0]
+        self.assertEqual(ds.vhl_online(ids,alt,self.now),active)
+        for bad in ("начало матча","матч отменен",""):
+            self.assertFalse(ds.vhl_online(ids,block.replace("2 период",bad),self.now))
+        self.assertFalse(ds.vhl_online(ids,block.replace("904489","904490"),self.now))
+        self.assertFalse(ds.vhl_online(ids,block.replace("1430/32/","1430/31/"),self.now))
+        self.assertFalse(ds.vhl_online(ids,block.replace("2 период","матч завершен"),self.now)[name][4])
+
+    def test_update_expiry_restart_and_no_regression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            obj=ds.Board(Path(tmp)/"empty.json")
+            obj.restore(tmp)
+            cal={"khl":[self.game]}
+            req=Mock(return_value=json.dumps([{"event":self.event}]))
+            obj.tick(cal,self.now,req)
+            def row(now):
+                return md.build(cal,{},[[],[],[]],obj.rows,now)["2026-12-20"][0][0][4]
+            self.assertEqual(row(self.now),[[2,3],"2",[[1,1],[1,2]],[],[],True])
+            n=req.call_count
+            obj.tick(cal,self.now+5,req)
+            self.assertEqual(req.call_count,n)
+            self.assertIsNone(row(self.now+ds.FRESH+1))
+            obj.merge(self.feed(game_state_key="finished",score="6:5",scores={"overtime":"1:0"}))
+            obj.persist()
+            self.assertEqual(row(self.now)[:2],[[6,5],"ОТ"])
+            obj=ds.Board(Path(tmp)/"empty.json")
+            obj.restore(tmp)
+            obj.merge(self.feed(score="4:4"))
+            self.assertEqual(row(self.now+3700),[[6,5],"ОТ",[],[],[],False])
+
+    def test_stale_response_not_relabelled_as_fresh(self):
+        with patch.object(ds.urllib.request, "urlopen") as connect:
+            reply = connect.return_value.__enter__.return_value
+            reply.headers = {"Age": str(ds.FRESH + 1)}
+            with self.assertRaises(ValueError):
+                ds.fetch(ds.ONLINE)
+            reply.read.assert_not_called()
+
+    def test_midnight_continues_previous_event(self):
+        now=int(md.datetime.fromisoformat("2026-12-21T00:10:00+03:00").timestamp())
+        game=list(self.game)
+        game[1]="21:40"
+        event=dict(self.event,start_at=(now-9000)*1000)
+        obj=ds.Board()
+        obj.rows={}
+        get=Mock(return_value=json.dumps([{"event":event}]))
+        obj.tick({"khl":[game]},now,get)
+        self.assertIn(self.key,obj.rows)
+        self.assertLessEqual(obj.due["khl","2026-12-20"],now+30)
 
 
 if __name__ == "__main__":

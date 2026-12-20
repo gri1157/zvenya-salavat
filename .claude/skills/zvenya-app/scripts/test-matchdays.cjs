@@ -28,13 +28,14 @@ async function run(b,width,lang,theme){
   if(!localStorage.getItem('zv-onb'))Object.assign(localStorage,{'zv-ui':'lite','zv-team':'nat','zv-pro':'yes','zv-onb':'1','zv-lang':lang,'zv-theme':theme});
  },{lang,theme});
  let calls=0,offline=false;
+ const plan=structuredClone(days);
  await p.route('**/*',r=>{
   const req=r.request(),u=new URL(req.url()),k=u.pathname;
   if(u.origin!==origin)return r.abort();
   if(k==='/')return r.fulfill({body:html,contentType:'text/html; charset=utf-8'});
   if(k==='/api/public/matchdays'){
    calls++;assert.equal(req.method(),'GET');
-   return offline?r.fulfill({status:503,json:{}}):r.fulfill({json:{days}})
+   return offline?r.fulfill({status:503,json:{}}):r.fulfill({json:{days:plan}})
   }
   if(req.method()!=='GET'&&k!=='/api/profiles')errors.push(k);
   const json=k==='/api/me'?{id:'1234',pro:'yes',fav:[]}:k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
@@ -67,6 +68,30 @@ async function run(b,width,lang,theme){
  await click('[data-dpick="2027-01-02"]');assert.match(await L(day).innerText(),/20:00/);
  await click('#dateTitle');await click('.d-foot [data-dpick]');assert.equal(await p.locator('.d-game').count(),2);
  assert.equal(calls,1);
+ const game=plan[first][0][1],match='.d-game:not(.d-our)';
+ game[0]='00:45';
+ game[4]=[[0,0],'1',[],[],[],true];
+ const refresh=async()=>p.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await refresh();await L(match+' .d-live').waitFor();await click(match+' summary');
+ assert.match(await L(match+' .d-location').innerText(),en?/Period 1/:/Идёт 1-й период/);
+ const getScore=()=>p.locator(match+' .d-club b').allTextContents();
+ assert.deepEqual(await getScore(),['0','0']);
+ game[4]=[[1,0],'2',[[0,0],[1,0]],[],[],true];
+ // Запрос должен сработать сам на открытой странице. Другие вкладки не трогаем.
+ await p.clock.setFixedTime(new Date('2026-12-18T20:15:24Z'));
+ await p.waitForFunction(s=>document.querySelector(s)?.textContent==='1',match+' .d-club b',{timeout:12000});
+ assert.deepEqual(await getScore(),['1','0']);
+ assert(await L(match).evaluate(d=>d.open),'Обновление закрыло игру');
+ await snap('live');
+ offline=true;await refresh();await L('[data-dretry]').waitFor();
+ assert.deepEqual(await getScore(),[]);assert.equal(await p.locator('.d-live').count(),0);
+ assert.match(await L(match+' .d-location').innerText(),en?/Score unavailable/:/Нет свежего счёта/);
+ assert.equal(await p.locator('.d-our .d-club b').count(),2);
+ game[4]=[[1,2],'ОТ',[[0,0],[1,0],[0,1],[0,1]],[],[],false];
+ offline=false;await click('[data-dretry]');await L('[data-dretry]').waitFor({state:'hidden'});
+ assert.deepEqual(await getScore(),['1','2']);
+ assert.equal(await p.locator('.d-live').count(),0);
+ assert.match(await L(match+' .d-location').innerText(),en?/Overtime/:/Овертайм/);
  await click('#v-games [data-team=toros]');await L(day).waitFor({state:'hidden'});
  await click(pick);assert.equal(await p.evaluate(()=>localStorage.getItem('zv-team')),'toros');
  offline=true;await p.reload();await click(pick);await L('[data-dretry]').waitFor();
@@ -82,7 +107,7 @@ async function run(b,width,lang,theme){
  await p.goto(origin+'/#game?tgWebAppData=test');await L('#v-game').waitFor();
  assert.equal(await p.evaluate(()=>localStorage.getItem('zv-ui')),'pro');
  await p.close();
- console.log('OK',width,lang,theme,'calendar, cache, legacy team, players Lite/Pro, Telegram game');
+ console.log('OK',width,lang,theme,'calendar, live, offline, final, cache, legacy team, players Lite/Pro, Telegram game');
 }
 (async()=>{
  const b=await chromium.launch();
