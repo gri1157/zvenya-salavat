@@ -1,0 +1,3 @@
+#!/bin/sh
+# Включая fast-forward после git pull. В обычном merge достаточно одного прогона.
+exec bash .claude/skills/zvenya-release/scripts/offline-smoke.sh

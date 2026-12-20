@@ -14,22 +14,31 @@ const PRO = ['match', 'match-tactics', 'match-dynamics', 'match-post', 'team', '
 (async () => {
   let html = fs.readFileSync(src, 'utf8');
   if (!/^\s*<!doctype/i.test(html)) html = '<!doctype html><html lang="ru"><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
-  const tmp = path.join(path.dirname(src), '.qa-page.html');
-  fs.writeFileSync(tmp, html);
-  const mock = process.env.ZV_QA_OFFLINE === '1';
-  const url = mock ? 'https://checks.test/' : 'file://' + tmp;
+  const url = 'https://checks.test/';
   const res = { file: src, errors: [], failedChecks: [], overflow: [], ok: true };
   const b = await chromium.launch();
-  const pg = await b.newPage({ viewport: { width: 390, height: 844 } });
+  const pg = await b.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', offline: true });
+  pg.setDefaultTimeout(8000);
+  await pg.addInitScript(() => localStorage.setItem('zv-onb', '1'));
+  const selectMode = async ui => {
+    await pg.locator(`[data-uiset="${ui}"]`).click();
+    await pg.waitForFunction(mode => document.documentElement.dataset.ui === mode, ui);
+  };
   pg.on('pageerror', e => res.errors.push(e.message));
-  // В управляемом браузере file:// бывает недоступен. Все ответы берём из проверяемого файла.
-  if (mock) await pg.route('**/*', r => r.request().isNavigationRequest()
-    ? r.fulfill({body: html, contentType: 'text/html; charset=utf-8'}) : r.abort());
-  await pg.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
+  // Для всех сборщиков один локальный документ в памяти. Внешние запросы
+  // не получают ни доступа к сети, ни HTML приложения вместо ожидаемого JSON.
+  await pg.context().route('**/*', route => {
+    const request = route.request();
+    const target = new URL(request.url());
+    target.hash = '';
+    if (request.isNavigationRequest() && request.method() === 'GET' && target.href === url)
+      return route.fulfill({body: html, contentType: 'text/html; charset=utf-8'});
+    return route.abort();
+  });
   await pg.goto(url + '#board');
   await pg.waitForTimeout(800);
   try {
-    res.failedChecks = await pg.evaluate(() => (typeof selfChecks === 'function' ? selfChecks() : []).filter(c => !c.ok).map(c => c.t || c.name || JSON.stringify(c)));
+    res.failedChecks = await pg.evaluate(() => (typeof selfChecks === 'function' ? selfChecks() : [{ok:false,n:'нет функции selfChecks'}]).filter(c => !c.ok).map(c => c.n ? [c.n,c.d].filter(Boolean).join(' — ') : c.t || c.name || JSON.stringify(c)));
   } catch (e) { res.errors.push('selfChecks: ' + e.message); }
   // «Моя игра»: срок приёма прогнозов берётся из CAL, поэтому сыгранные матчи должны там оставаться
   const noCal = await pg.evaluate(() => GAMES.filter(g => g.d >= '2026-11-16' && !CAL.some(c => c[0] === g.d && /^\d\d:\d\d$/.test(c[1]))).map(g => g.d)).catch(e => [e.message]);
@@ -37,8 +46,7 @@ const PRO = ['match', 'match-tactics', 'match-dynamics', 'match-post', 'team', '
   for (const [ui, views] of [['lite', LITE], ['pro', PRO]]) {
     await pg.goto(url + '#board');
     await pg.waitForTimeout(400);
-    await pg.click(`[data-uiset="${ui}"]`).catch(() => {});
-    await pg.click('[data-roleset="coach"]').catch(() => {});
+    await selectMode(ui);
     for (const v of views) {
       await pg.goto(url + '#' + v);
       await pg.waitForTimeout(350);
@@ -49,7 +57,7 @@ const PRO = ['match', 'match-tactics', 'match-dynamics', 'match-post', 'team', '
   }
   // Lite: вкладка «Лига» показывает таблицу и лидеров КХЛ вместе
   await pg.goto(url + '#board');
-  await pg.click('[data-uiset="lite"]').catch(() => {});
+  await selectMode('lite');
   await pg.goto(url + '#league');
   await pg.waitForTimeout(350);
   const lg = await pg.evaluate(() => ['v-table', 'v-leaders'].every(id => !document.getElementById(id).hidden) && !!document.querySelector('nav a[href="#league"][aria-current="page"]'));
@@ -57,21 +65,21 @@ const PRO = ['match', 'match-tactics', 'match-dynamics', 'match-post', 'team', '
   // Клуб: Генменеджер и Агент (бывшие роли) + диалог поиска по регламенту
   for (const role of ['club', 'club-agent']) {
     await pg.goto(url + '#board');
-    await pg.click('[data-uiset="pro"]').catch(() => {});
+    await selectMode('pro');
     await pg.goto(url + '#' + role);
     await pg.waitForTimeout(400);
     const w = await pg.evaluate(() => document.documentElement.scrollWidth);
     if (w > 391) res.overflow.push(`pro/${role}: ширина ${w}`);
-    const hasBtn = await pg.evaluate(() => !!document.querySelector('[data-regopen]'));
+    const hasBtn = await pg.locator('[data-regopen]:visible').count();
     if (!hasBtn) res.failedChecks.push(`нет кнопки регламента в роли ${role}`);
     if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.screenshot({ path: path.join(shots, `pro-${role}.png`) }); }
   }
-  await pg.click('[data-regopen]').catch(() => {});
+  await pg.locator('[data-regopen]:visible').first().click();
+  await pg.locator('#regBox').waitFor();
   await pg.waitForTimeout(300);
   const regOk = await pg.evaluate(() => typeof regSearch === 'function' && !!REG && REG.a.length > 100);
   if (!regOk) res.failedChecks.push('поиск по регламенту не работает');
   await b.close();
-  fs.unlinkSync(tmp);
   res.ok = !res.errors.length && !res.failedChecks.length && !res.overflow.length;
   console.log(JSON.stringify(res, null, 1));
   process.exit(res.ok ? 0 : 1);
