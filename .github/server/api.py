@@ -40,8 +40,6 @@ import khl_live
 import khl_final
 import sal_feed
 import lineup_match
-import lineup_card
-import matchdays
 import owner_center
 
 _THIS = sys.modules[__name__]
@@ -431,28 +429,10 @@ def send_slot():
         _next_send = time.monotonic() + 0.04
 
 
-def _tg_payload(params):
-    """Фото загружается вместе с запросом Telegram. Остальным методам оставляем JSON."""
-    if not isinstance(params.get("photo"), bytes):
-        return json.dumps(params, ensure_ascii=False).encode(), "application/json"
-    boundary = "lineup-" + os.urandom(16).hex()
-    parts = []
-    for field, value in params.items():
-        header = f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"'
-        if field == "photo":
-            parts.extend([(header + '; filename="lineup.png"\r\nContent-Type: image/png\r\n\r\n').encode(), value])
-        else:
-            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            parts.append((header + "\r\n\r\n" + text).encode())
-        parts.append(b"\r\n")
-    parts.append(f"--{boundary}--\r\n".encode())
-    return b"".join(parts), "multipart/form-data; boundary=" + boundary
-
-
 def tg(method, **params):
     if not TOKEN:
         return None
-    payload, content_type = _tg_payload(params)
+    payload = json.dumps(params, ensure_ascii=False).encode()
     # urllib запрашивает тело после установки HTTPS-соединения и отправки заголовков.
     # До первого чтения тела Telegram точно не получил текст. После него повтор опасен.
     def body():
@@ -463,8 +443,8 @@ def tg(method, **params):
     for attempt in range(3):
         started = False
         req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", data=body(),
-                                     headers={"Content-Type": content_type, "Content-Length": str(len(payload))})
-        if method in ("sendMessage", "sendPhoto", "sendVideo", "editMessageMedia", "editMessageCaption", "editMessageText"):
+                                     headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
+        if method in ("sendMessage", "sendVideo", "editMessageMedia", "editMessageCaption", "editMessageText"):
             send_slot()
         try:
             try:
@@ -7169,24 +7149,6 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {k: with_replays(k, v) for k, v in teams_public().items()})
         if p[:3] == ["api", "public", "paths"]:
             return self.send(200, paths_public())
-        if p == ["api", "public", "matchdays"]:
-            data = matchdays.public(_THIS)
-            return self.send(200 if data["days"] else 503, data)
-        if p == ["api", "public", "lineup-card.png"]:
-            # Та же публичная заявка, без доступа к отправкам и журналу получателей.
-            row = public_lineup()
-            game = calendar().get(row.get("date")) if row else None
-            if game and not game.get("unknown_time") and game["o"] == row["opp"]:
-                image = lineup_card.build(dict(row, home=game["home"], kickoff=game["kickoff"], ok=True), PAGE)
-                if image:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "image/png")
-                    self.send_header("Content-Length", str(len(image)))
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    self.wfile.write(image)
-                    return
-            return self.send(404, {"error": "Карточка пока недоступна"})
         if p[:3] == ["api", "public", "lineup"]:
             return self.send(200, public_lineup())
         if p[:3] == ["api", "public", "status"]:

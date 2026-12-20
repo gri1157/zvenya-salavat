@@ -19,7 +19,7 @@ const html = '<!doctype html><html lang="ru"><head><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width, initial-scale=1"></head><body>' +
   fs.readFileSync(path.join(root, 'index.html'), 'utf8') + '</body></html>';
 const report = { version: html.match(/const APP_VERSION="([\d.]+)"/)[1], axe: require('axe-core').version, screens: [] };
-const teams = { sal: 'Салават', toros: 'Торос', tolpar: 'Толпар', days: 'Матчи дня' };
+const teams = { sal: 'Салават', toros: 'Торос', tolpar: 'Толпар', nat: 'Сборная России' };
 const tabs = { home: 'Обзор', games: 'Матчи', mail: 'Рассылки', system: 'Система' };
 const profiles = [390, 320].flatMap(width => ['light', 'dark'].map(theme =>
   ({width, height: width === 390 ? 844 : 680, theme})));
@@ -96,11 +96,6 @@ async function testPage(browser, profile, ui, auth, run) {
       }
       if (url.origin !== 'https://zvenya.test') return route.abort();
       if (key === '/') return route.fulfill({contentType: 'text/html; charset=utf-8', body: html});
-      if (key === '/api/public/matchdays') {
-        const day = new Date(Date.now()+5*3600000).toISOString().slice(0,10);
-        return route.fulfill({json:{days:{[day]:[[['16:30','Салават Юлаев','Адмирал','Уфа',
-          [[2,1],'ОТ',[[1,0],[0,0],[0,1],[1,0]],[34,22],[],false]]],[['','Торос','Молот','',null]],[]]}}});
-      }
       const json = key === '/api/me' ? {id: '900', pro: 'yes', fav: []} :
         key === '/api/leagues' ? {leagues: []} : key === '/api/public/chats' ? {tabs: {}} :
         key.startsWith('/api/c/') ? {docs: []} : {};
@@ -122,7 +117,6 @@ async function inspect(browser, profile, auth) {
       const button = `#v-games button[data-team="${key}"]`;
       await p.locator(button).tap();
       await p.locator(button+'[aria-pressed="true"]').waitFor();
-      if (key === 'days') await p.locator('#dayView .d-our summary').tap();
       await scan(p, profile, 'Матч · '+label);
     }
     await p.goto('https://zvenya.test/#game');

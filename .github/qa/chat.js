@@ -36,7 +36,6 @@ function simulate() {
     }
     if(pathname==='/api/public/live')return json(games.sal);
     if(pathname==='/api/public/teams')return json(games);
-    if(pathname==='/api/public/matchdays')return json({days:{[day]:[[['16:30','Салават Юлаев','Нефтехимик','Уфа',null]],[],[]]}});
     if(pathname==='/api/public/chat'){
       const id=q.get('d')||tabs[q.get('t')]?.room||day;
       if(window.waitRoom===id)await new Promise(resolve=>window.releaseRoom=resolve);
@@ -115,7 +114,7 @@ async function checkChatModes(page,toros){
 }
 
 async function checkBroadcasts(page,pick){
-  const teams=['sal','toros','tolpar'];
+  const teams=['sal','toros','tolpar','nat'];
   const row=page.locator('#v-games .teampick .seg');
   const dots=async () => row.locator('.lv-dot').evaluateAll(nodes=>nodes.map(n=>n.parentNode.dataset.team));
   const tab=async id=>{
@@ -126,14 +125,11 @@ async function checkBroadcasts(page,pick){
     for(const [k,v] of Object.entries(changes))Object.assign(k==='sal'?LIVE:TMS[k],v);
     renderLive();renderNat();
   },updates);
-  await pick('days');
+  await pick('nat');
   assert.deepEqual(await dots(),teams);
-  assert.equal(await page.locator('button[data-team=nat]').count(),0);
-  await page.locator('#dayView .d-game').waitFor();
-  assert.match(await page.innerText('#dayView'),/Нефтехимик/);
-  assert.doesNotMatch(await page.innerText('body'),/Казахстан/);
+  assert.match(await page.innerText('#teamGames'),/Казахстан/);
   assert(!await page.locator('#zvFeedGames').isVisible());
-  if(out)await page.screenshot({path:path.join(out,'days.png')});
+  if(out)await page.screenshot({path:path.join(out,'nat.png')});
   await tab('game');
   await page.locator('#zvFeedGame').waitFor();
   assert.match(await page.innerText('#zvFeedGame'),/Нефтехимик/);
@@ -147,8 +143,7 @@ async function checkBroadcasts(page,pick){
   assert.deepEqual(await dots(),teams.slice(1));
   await change({nat:{fin:true,period:3,us:5,them:1},toros:{period:4},tolpar:{intermission:true}});
   assert.deepEqual(await dots(),['toros','tolpar']);
-  assert(await page.locator('#dayView .d-game').isVisible());
-  assert.doesNotMatch(await page.innerText('body'),/Казахстан/);
+  assert.match(await page.innerText('#teamGames .lv-num'),/5:1/);
   await change({toros:{fin:true},tolpar:{fin:true},sal:{on:false}});
   assert.deepEqual(await dots(),[]);
   await pick('sal');
@@ -176,7 +171,7 @@ async function checkBroadcasts(page,pick){
         return d.top>=el.getBoundingClientRect().top&&d.bottom<=b.top&&Math.abs(d.x+d.width/2-b.x-b.width/2)<1
           &&getComputedStyle(dot).animationName==='lvPulse'&&dot.parentElement.getAttribute('aria-label').includes('идёт трансляция');
       });
-    }),'Индикаторы у трёх клубов при ширине '+width);
+    }),'Индикаторы над всеми четырьмя кнопками при ширине '+width);
   }
 }
 
@@ -197,7 +192,7 @@ async function checkBroadcasts(page,pick){
     const pick=async k=>{
       await page.locator('#v-games [data-team='+k+']').click();
       await page.locator('#v-games [data-team='+k+'][aria-pressed=true]').waitFor();
-      if(k==='days'){await card.waitFor({state:'hidden'});return}
+      if(k==='nat'){await card.waitFor({state:'hidden'});return}
       await card.waitFor();
       assert.equal(await card.count(),1);
       const href=await card.getAttribute('href');
@@ -222,7 +217,7 @@ async function checkBroadcasts(page,pick){
       else assert.equal(await page.inputValue('#zcTa'),'');
       await close();
     }
-    await pick('days'); await pick('sal');await open('sal');
+    await pick('nat'); await pick('sal');await open('sal');
     assert.equal(await page.inputValue('#zcTa'),'Черновик Салавата');
     await page.evaluate(()=>{window.waitSend=true});
     await page.click('#zcSend');
@@ -239,7 +234,7 @@ async function checkBroadcasts(page,pick){
     await checkBroadcasts(page,pick);
     for(const w of [320,390,768]){
       await page.setViewportSize({width:w,height:844});
-      for(const k of ['sal','toros','tolpar','days'])await pick(k);
+      for(const k of ['sal','toros','tolpar','nat'])await pick(k);
     }
     await page.goto('https://chats.test/?team=sal'+toros);
     await page.waitForFunction(()=>ZC.data?.k==='toros');
@@ -249,8 +244,7 @@ async function checkBroadcasts(page,pick){
     await page.goto("https://chats.test/?team=toros#games");
     await card.waitFor();
     assert.match(await card.innerText(),/Toros match chat/);
-    assert.equal(await page.locator('#v-games [data-team=days]').innerText(),'Games');
-    assert.equal(await page.locator('#v-games [data-team=toros]').getAttribute('aria-label'),'Toros, live');
+    assert.equal(await page.locator('#v-games [data-team=nat]').getAttribute('aria-label'),'Russia, live');
     assert.equal(await page.locator('html').getAttribute('data-zt'),'dark');
     await page.evaluate(()=>{ZC.tabs.tabs.toros=null;zcEntry()});
     assert(!(await card.isVisible()));

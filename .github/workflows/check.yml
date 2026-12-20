@@ -34,7 +34,7 @@ jobs:
           git show origin/${{ github.base_ref }}:index.html > /tmp/base.html
           python3 .github/qa/version.py /tmp/base.html index.html
       - name: Распознавание картинки состава
-        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil fonts-dejavu-core python3-yaml >/dev/null
+        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil python3-yaml >/dev/null
       - name: Сбор данных и рассылки на всех этапах матча (без сети)
         run: |
           node .github/qa/check-pipelines.cjs
@@ -67,7 +67,6 @@ jobs:
           python3 .github/server/test_lineup_se.py
           python3 .github/server/test_lineup_sports.py
           python3 .github/server/test_lineup_notice.py
-          python3 .github/server/test_matchdays.py
       - name: Сборная, Торос и Толпар (без сети)
         run: python3 .github/server/test_teams.py
       - name: Чат болельщиков (без сети)
@@ -97,7 +96,6 @@ jobs:
           node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html /tmp/live-tabs
           node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
-          node .claude/skills/zvenya-app/scripts/test-matchdays.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-status.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html
       - name: Чаты трёх клубов в браузере (без сети)

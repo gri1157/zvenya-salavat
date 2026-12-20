@@ -87,9 +87,6 @@ async function run(b,{width,lang,theme,mode}){
  assert.equal(await p.locator('#fives [data-id]').count(),roster.length-2);
  assert.equal(await p.locator('#fives .slot.out').count(),0);
  assert.equal(await p.locator('#gRow [data-gk]').count(),2);
- assert.equal(await box.locator('details .lu-person').count(),roster.length);
- assert.match(await box.locator('details .lu-person').first().innerText(),/^35 /);
- assert.match(await box.locator('details .lu-person[data-id]').first().innerText(),/^72 /);
  await snap('lines');
  await change(grouped); // Запоздавшее исправление не отменяет более новую версию.
  assert.equal(await sel.inputValue(),'match');
