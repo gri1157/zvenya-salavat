@@ -6,8 +6,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import day_scores
-
 LEAGUES = ("khl", "vhl", "mhl")
 CLUBS = ("Салават Юлаев", "Торос", "Толпар")
 ALIASES = {"Торпедо НН": "Торпедо", "Шанхай Дрэгонс": "Драконы", "Сочи": "ХК Сочи",
@@ -55,17 +53,12 @@ def result(game, day, home, away):
     return [game["s"], extra, per, shots, goals, False]
 
 
-def _fixture(raw, league, games, updates, feed, now):
+def _fixture(raw, league, games, updates):
     if not isinstance(raw, list) or len(raw) < 6:
         return
     day, clock, home, away, city, gid = raw[:6]
     if not all(isinstance(v, str) for v in raw[:5]) or not home or not away or home == away:
         return
-    result_row = feed.get(day_scores.key(LEAGUES[league], raw))
-    if result_row and result_row[4] and not 0 <= now-result_row[4] <= day_scores.FRESH:
-        result_row = None
-    if result_row and result_row[0]:
-        clock = result_row[0]
     try:
         dt = datetime.strptime(day, "%Y-%m-%d")
         if clock and re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", clock):
@@ -77,7 +70,6 @@ def _fixture(raw, league, games, updates, feed, now):
     except ValueError:
         return
     score = result(games.get(str(gid)), day, home, away) if league == 0 else None
-    protocol = score is not None
     club = CLUBS[league]
     if club in (home, away):
         # Только та же игра и сторона площадки. Завершённый протокол приоритетнее табло.
@@ -91,30 +83,18 @@ def _fixture(raw, league, games, updates, feed, now):
         pair = [extra.get("us"), extra.get("them")]
         if not score and _pair(pair) and not extra.get("cancelled"):
             live = bool(extra.get("on") and not extra.get("fin"))
-            ts = extra.get("ts")
-            recent = not ts or (type(ts) in (int, float) and -5 <= now-ts <= day_scores.FRESH)
-            if extra.get("fin") or (live and recent and (extra.get("period") or extra.get("goals"))):
+            if extra.get("fin") or (live and (extra.get("period") or extra.get("goals"))):
                 orient = lambda v: (v if first else v[::-1]) if _pair(v) else []
                 per = extra.get("per")
                 part = per if isinstance(per, dict) else {}
                 periods = [orient(p["sc"]) for p in part.get("ps", []) if isinstance(p, dict) and _pair(p.get("sc"))]
                 shots = orient((part.get("now") or {}).get("sog"))
                 score = [orient(pair), extra.get("x") or "", periods[:4], shots, [], live]
-    if result_row and not protocol:
-        _, totals, kind, periods, stamp = result_row
-        # Финал сохраняется при потере эфира. Статистику переносим только при том же счёте.
-        if not score or score[5] or not stamp:
-            same = score if score and score[0] == totals else None
-            score = [totals, kind or (same[1] if same else ""), periods or (same[2] if same else []),
-                     same[3] if same else [], same[4] if same else [], bool(stamp)]
     return dt.date().isoformat(), [clock, home, away, city, score]
 
 
-def build(season, games, clubs, feed=None, now=None):
+def build(season, games, clubs):
     days = {}
-    if now is None:
-        now = time.time()
-    feed = feed or {}
     for lg, key in enumerate(LEAGUES):
         updates = {}
         for x in clubs[lg]:
@@ -126,7 +106,7 @@ def build(season, games, clubs, feed=None, now=None):
             elif x.get("kickoff") and not updates.get(k, {}).get("kickoff"):
                 updates.setdefault(k, {})["kickoff"] = x["kickoff"]
         for raw in season.get(key) or []:
-            row = _fixture(raw, lg, games, updates, feed, now)
+            row = _fixture(raw, lg, games, updates)
             if row:
                 d, match = row
                 days.setdefault(d, [[], [], []])[lg].append(match)
@@ -139,14 +119,12 @@ def build(season, games, clubs, feed=None, now=None):
 def public(api):
     with _lock:
         cal = api.season()
-        feed = day_scores.board.rows
         try:
             stamp = PROTOCOLS.stat().st_mtime_ns
         except OSError:
             stamp = None
         now = time.monotonic()
-        if (_cache.get("season") is cal and _cache.get("stamp") == stamp
-                and _cache.get("feed") is feed and now < _cache["until"]):
+        if (_cache.get("season") is cal and _cache.get("stamp") == stamp and now < _cache["until"]):
             return _cache["data"]
         try:
             games = json.loads(PROTOCOLS.read_text(encoding="utf-8")).get("g", {})
@@ -156,6 +134,6 @@ def public(api):
         for k in ("toros", "tolpar"):
             upcoming, completed = api._t_games.get(k, ([], []))
             clubs.append([*upcoming, *(dict(row, fin=True) for row in completed), dict(api.TL.get(k) or {})])
-        days = build(cal, games, clubs, feed)
-        _cache.update(season=cal, stamp=stamp, feed=feed, until=now+12, data={"days": days})
+        days = build(cal, games, clubs)
+        _cache.update(season=cal, stamp=stamp, until=now+30, data={"days": days})
         return _cache["data"]

@@ -501,9 +501,6 @@ html:has(#zvPlayer[open]){overflow:hidden}
 #dayView details[open] summary>.d-ico{transform:rotate(90deg)}
 #dayView .d-time{display:flex;align-items:center;flex-direction:column;gap:1px;font-size:13px;letter-spacing:-.26px;color:var(--ink);font-weight:670;border-right:1px solid var(--line);font-variant-numeric:tabular-nums}
 #dayView .d-time small{font-size:10.5px;color:var(--muted);font-weight:580}
-#dayView .d-time .d-live{display:inline-flex;align-items:center;gap:4px;font-weight:760;color:var(--ink)}
-#dayView .d-live::before{content:"";background:#db293a;width:6px;height:6px;border-radius:100%}
-#dayView .d-source a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 #dayView .d-teams{display:grid;gap:5px}
 #dayView .d-club{display:flex;gap:7px;align-items:center;min-width:0;color:var(--ink);font-weight:585;font-size:14px;line-height:1.18;overflow-wrap:anywhere}
 #dayView .d-badge{display:grid;place-items:center;flex:none;border-radius:6px;width:29px;height:18px;color:white;font-weight:770;font-size:9.5px;letter-spacing:.06px}
@@ -1786,7 +1783,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.201";
+const APP_VERSION="1.115.202";
 const UPDATED={n:10,date:"20 декабря 2026",table:"20 декабря",after:"матча с Адмирал (19 декабря, 2:1 ОТ)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7144,21 +7141,14 @@ const matchDays=(()=>{
     const names=[home,away],own=names.some(n=>["Салават Юлаев","Торос","Толпар"].includes(n));
     const past=selected<ufaDay(Date.now()), x=r?.[1]||"", live=r?.[5], showScore=r&&(!live||!error);
     let badge=clock?t("Уфа","Ufa"):t("Время","Time"), status=clock?t("По расписанию","Scheduled"):t("Время уточняется","Time TBD");
-    const started=clock&&Date.now()>=Date.parse(selected+"T"+clock+":00+05:00");
-    if(past||started){badge=past?t("Архив","Archive"):"—";status=t("Счёт уточняется","Score pending")}
+    if(past){badge=t("Архив","Archive");status=t("Результат пока недоступен","Result unavailable")}
     if(showScore){
       badge=live?t("Эфир","Live"):x==="Б"?t("Б","SO"):x==="ОТ"?t("ОТ","OT"):t("Итог","Final");
       status=live?t("Идёт игра","In progress"):x==="Б"?t("Буллиты","Shootout"):x==="ОТ"?t("Овертайм","Overtime"):t("Завершён","Final")
-      if(live){
-        if(/^[1-3]$/.test(x)){badge=t(x+" пер.","P"+x);status=t("Идёт "+x+"-й период","Period "+x)}
-        if(x==="П")badge=status=t("Перерыв","Break");
-        if(x==="ОТ"){badge=t("ОТ","OT");status=t("Идёт овертайм","Overtime in progress")}
-        if(x==="Б"){badge=t("Буллиты","SO");status=t("Идут буллиты","Shootout in progress")}
-      }
     }else if(live){badge="—";status=t("Нет свежего счёта","Score unavailable")}
     const caption=names.map((team,k)=>`<span class="d-club">${mark(team)}<span>${teamName(team)}</span>${showScore?`<b class="${r[0][k]>r[0][1-k]?"won":""}">${esc(String(r[0][k]))}</b>`:""}</span>`).join("");
     const location=[teamName(city),clock?esc(clock)+t(" по Уфе"," Ufa"):"",status].filter(Boolean).join(" · ");
-    return `<details class="d-game${own?" d-our":""}" data-fixture="${esc(names.join("|"))}"><summary><span class="d-time">${esc(clock||"—")}<small class="${live&&showScore?"d-live":""}">${badge}</small></span><span class="d-teams">${caption}</span>${prev}</summary><div class="d-details"><div class="d-location">${location}</div>${showScore?details(r):""}</div></details>`
+    return `<details class="d-game${own?" d-our":""}" data-fixture="${esc(names.join("|"))}"><summary><span class="d-time">${esc(clock||"—")}<small>${badge}</small></span><span class="d-teams">${caption}</span>${prev}</summary><div class="d-details"><div class="d-location">${location}</div>${showScore?details(r):""}</div></details>`
   }
   function paint(focus="",keep=false){
     lang=LANG;
@@ -7185,7 +7175,7 @@ const matchDays=(()=>{
     </div>
     <div class="d-count"><b role="status">${leagues()[league]} · ${total(list.length)}</b><span>${t("Время Уфы","Ufa time")}</span></div>
     <div class="d-list">${list.length?list.map(row).join(""):empty}</div>
-    <p class="d-source">${t("Хозяева указаны первыми.","Home team listed first.")} <a href="${["https://www.khl.ru/","https://www.vhlru.ru/","https://mhl.khl.ru/"][league]}" target="_blank" rel="noopener noreferrer">${t("Источник","Source")} · ${leagues()[league]}</a> ${list.some(m=>!m[0])?t("Прочерк означает, что время игры не указано.","A dash means the time is unavailable."):""}</p>`;
+    <p class="d-source">${t("Хозяева указаны первыми.","Home team listed first.")} ${list.some(m=>!m[0])?t("Прочерк означает, что время игры не указано.","A dash means the time is unavailable."):""}</p>`;
     if(saved.length)day.querySelectorAll("details").forEach(d=>{if(saved.includes(d.dataset.fixture))d.open=true});
     if(focus)day.querySelector(focus)?.focus({preventScroll:true})
   }
@@ -7221,23 +7211,22 @@ const matchDays=(()=>{
       if(!reply.ok)throw new Error("schedule");
       const obj=await reply.json(),prev=JSON.stringify(data(selected)),old=error;
       if(!install(obj))throw new Error("data");
-      error=false;until=Date.now()+20000;
+      error=false;until=Date.now()+60000;
       try{localStorage.setItem(cacheKey,JSON.stringify(obj))}catch(_){}
-      if(old||prev!==JSON.stringify(data(selected))||!day.querySelector("#dateTitle"))paint("",true);
+      if(old||prev!==JSON.stringify(data(selected))||opened||!day.querySelector("#dateTitle"))paint("",true);
       if(initial&&!day.hidden&&window.scrollY===y)day.previousElementSibling?.scrollIntoView({block:"start"})
     }catch(_){
       error=true;until=Date.now()+30000;paint("",true)
     }finally{clearTimeout(timer);pending=false}
   }
   function show(active){
-    if(active&&day.hidden)until=0;
     day.hidden=!active;
     if(!active)return;
     const today=ufaDay(Date.now());
     if(!asOf){
       try{if(install(JSON.parse(localStorage.getItem(cacheKey))))error=true}catch(_){}
       paint()
-    }else if(dates.length&&asOf!==today&&selected===asOf&&!opened&&!data(selected)[league].some(m=>m[4]?.[5]))select(clampDay(today));
+    }else if(dates.length&&asOf!==today&&selected===asOf&&!opened)select(clampDay(today));
     else if(lang!==LANG)paint("",true);
     asOf=today;refresh()
   }
@@ -7262,10 +7251,7 @@ const matchDays=(()=>{
     const space=box.bottom-base+15;
     if(space>0&&box.top<base)window.scrollBy(0,Math.min(space,Math.max(0,box.top-10)))
   },true);
-  // Отдельное обновление календаря не зависит от наличия матча «Салавата».
-  setInterval(()=>{if(!document.hidden&&!day.hidden)show(true)},5000);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!day.hidden){until=0;show(true)}});
-  window.addEventListener("offline",()=>{error=true;if(!day.hidden)paint("",true)});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!day.hidden)show(true)});
   window.addEventListener("online",()=>{until=0;refresh()});
   return {show}
 })();

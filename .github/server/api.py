@@ -42,7 +42,6 @@ import sal_feed
 import lineup_match
 import lineup_card
 import matchdays
-import day_scores
 import owner_center
 
 _THIS = sys.modules[__name__]
@@ -7540,6 +7539,5 @@ if __name__ == "__main__":
     threading.Thread(target=reminders, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
     threading.Thread(target=nat_loop, daemon=True).start()
-    threading.Thread(target=day_scores.watch, args=(season, DATA), daemon=True, name="matchdays").start()
     print(f"api на 127.0.0.1:{PORT}, матчей в календаре: {len(calendar())}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
