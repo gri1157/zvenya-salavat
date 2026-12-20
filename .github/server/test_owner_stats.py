@@ -63,7 +63,7 @@ class OwnerStats(unittest.TestCase):
         self.assertEqual(result["health"], {"ok": True, "games": 0, "uptime": 900})
         self.assertEqual(result["version"], "1.115.183")
         self.assertEqual(result["bot_version"], "1.115.182")
-        self.assertEqual(result["telegram_setup"], {"checked": None, "webhook": None, "commands": None})
+        self.assertEqual(result["telegram_setup"], {"checked": None, "webhook": None, "commands": None, "menu": None})
         self.assertIsNone(result["users"]["delta"])
         self.assertEqual(result["delivery"], [])
         self.assertFalse(result["priority"])
@@ -77,7 +77,7 @@ class OwnerStats(unittest.TestCase):
             self.assertFalse(team["sources"])
 
     def test_counts_and_issues_are_aggregated(self):
-        api.BOT_SETUP.update(webhook=True, commands=False, checked=NOW-810, url=PRIVATE)
+        api.BOT_SETUP.update(webhook=True, commands=False, menu=True, checked=NOW-810, url=PRIVATE)
         api._cache.update(
             names={UID: PRIVATE, "2": "A", "3": "B"},
             subs={UID: {"on": True}, "2": {"on": True, "goals": False}, "3": {"on": False}},
@@ -89,7 +89,7 @@ class OwnerStats(unittest.TestCase):
         result = self.read()
         self.assertEqual(result["users"], dict(opened=3, subscribers=2, online=1, delta=-1, players=2,
                                                leagues=1, groups=1, forecasts=[{"d": DAY, "count": 2}]))
-        self.assertEqual(result["telegram_setup"], dict(checked=NOW-810, webhook=True, commands=False))
+        self.assertEqual(result["telegram_setup"], dict(checked=NOW-810, webhook=True, commands=False, menu=True))
         self.assertEqual(result["last_alert"], NOW-30)
         self.assertEqual(result["issues"], ["Торос — расходятся источники",
                                            "Есть сообщения без подтверждения Telegram · /delivery",

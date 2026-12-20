@@ -69,12 +69,14 @@ const attention=t=>t.stale||t.sync==='conflict'||t.fallback;
 const delayText=t=>t.stale?'Нет свежего табло':t.sync==='conflict'?'Счёт расходится':t.fallback?'Резервный источник':'';
 const history=()=>s.delivery;
 const unreviewed=()=>history().find(r=>r.fail&&!s.ack.includes(r.id));
-const tgOk=()=>s.telegram_setup.webhook&&s.telegram_setup.commands;
+const tgOk=()=>s.telegram_setup.webhook&&s.telegram_setup.commands&&s.telegram_setup.menu;
+const releaseLabel=()=>({match:'После матча',busy:'Завершаются операции',checking:'Проверяем выпуск',invalid:'Ошибка проверки'})[s.version_sync]||
+ (s.version===s.bot_version?'Версии совпадают':'Ожидается обновление');
 function warnings(){
  const a=[];
  if(stale)a.push(['refresh','Данные устарели','Связь с сервером прервалась. Обновите показатели.']);
- if(!tgOk())a.push(['bot','Нужна проверка Telegram','Адрес или команды бота не подтверждены.']);
- if(s.version!==s.bot_version)a.push(['versions','Версии различаются','Бот мог ожидать завершения матча.']);
+ if(!tgOk())a.push(['bot','Нужна проверка Telegram','Проверьте вебхук, команды и кнопку «Играть».']);
+ if(s.version!==s.bot_version||s.version_sync==='invalid')a.push(['versions','Обновление бота',releaseLabel()]);
  if(!s.backup.today)a.push(['backup','Суточная копия','Сегодняшний архив ещё не подтверждён.']);
  for(const k of keys)if(attention(s.teams[k]))a.push(['sources:'+k,titleOf(k)+' · '+delayText(s.teams[k]),'Проверить источники']);
  if(s.issues.length)a.push(['log','Сигнал мониторинга',esc(s.issues[0])]);
@@ -182,7 +184,7 @@ function content(kind,arg){
   (warnings().length?warnings().filter(w=>w[0]!=='refresh').map(w=>msg(...w)).join(''):msg('','Проверки пройдены','Нет активных предупреждений.','green'))+
   action('refresh','Обновить показатели','refresh')+action('log','Журнал событий','list','secondary')];
  case 'bot':return ['Telegram-бот',
-  kv('Версия при запуске',esc(s.bot_version||'—'))+kv('Адрес обработчика',s.telegram_setup.webhook?'Подтверждён':'Не подтверждён')+kv('Меню команд',s.telegram_setup.commands?'Установлено':'Нет подтверждения')+
+  kv('Версия при запуске',esc(s.bot_version||'—'))+kv('Адрес обработчика',s.telegram_setup.webhook?'Подтверждён':'Не подтверждён')+kv('Меню команд',s.telegram_setup.commands?'Подтверждено':'Нет подтверждения')+kv('Кнопка «Играть»',s.telegram_setup.menu?'Подтверждена':'Нет подтверждения')+
   kv('Проверено',local(s.telegram_setup.checked,true))+desc('Регистрация проверяется при запуске бота. Для проверки конкретного сообщения запустите личный тест.')+action('test','Проверить доставку','send')];
  case 'test':return ['Проверить доставку',
   desc('Бот отправит одно тестовое сообщение только в ваш личный чат. Подписчики ничего не получат.')+card(item('',plane,'Звенья Салавата','Личный чат владельца',pill('1 чат')))+
@@ -244,7 +246,7 @@ function content(kind,arg){
   desc('В архив входят данные сервера, включая подписки и историю отправок. Исходный код хранится в GitHub, личные схемы — на устройстве.')+
   desc('Храним три последние ручные копии отдельно от суточных. При создании проверяем ZIP и JSON. Это проверка целостности файлов.')+
   action('makeCopy','Создать копию данных','copy')+action('versions','Версии приложения','undo','secondary')];
- case 'versions':return ['Версии и откат',kv('Приложение',esc(s.version||'—'))+kv('Бот при запуске',esc(s.bot_version||'—'))+kv('Копия данных',local(Math.max(s.manual?.t||0,s.backup.last||0),true))+
+ case 'versions':return ['Версии и откат',kv('Приложение',esc(s.version||'—'))+kv('Бот при запуске',esc(s.bot_version||'—'))+kv('Синхронизация',releaseLabel())+kv('Копия данных',local(Math.max(s.manual?.t||0,s.backup.last||0),true))+
   (s.rollback?desc('Предыдущая версия '+esc(s.rollback.base)+' сохранена в GitHub. Центр подготовит копию данных и откроет сравнение версий.')+action('rollback','Подготовить откат','undo','secondary bad'):desc('Для этой версии проверьте историю изменений в GitHub.'))+
   action('backup','Проверить копии','copy','secondary')];
  case 'rollback':return ['Подготовка отката',kv('Сейчас',esc(s.version))+kv('Возврат к коду',esc(s.rollback?.base))+

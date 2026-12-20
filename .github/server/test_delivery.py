@@ -61,7 +61,7 @@ class Delivery(unittest.TestCase):
                 api.bot_setup()
                 self.assertEqual(api.BOT_SETUP["webhook"], verified)
                 self.assertFalse(api.BOT_SETUP["commands"])
-                self.assertEqual(set(api.BOT_SETUP), {"webhook", "commands", "checked"})
+                self.assertEqual(set(api.BOT_SETUP), {"webhook", "commands", "menu", "checked"})
 
     def test_limit(self):
         def limit():
