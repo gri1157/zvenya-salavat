@@ -319,7 +319,7 @@ def refresh(api, day, game, now, get, get_bytes, readers=None):
     result = choose(rows, old)
     if not result:
         if old.get("revision") and api.TOKEN and day in api.load("lineup_notices"):
-            lineup_notice.send(api, old)
+            lineup_notice.send(api, old, now)
         return False
     changed = not old or fingerprint(old) != fingerprint(result)
     if changed:
@@ -334,5 +334,5 @@ def refresh(api, day, game, now, get, get_bytes, readers=None):
             api.load("lineups")[day] = rec
             api.save("lineups")
     if rec.get("revision") and api.TOKEN:
-        lineup_notice.send(api, rec)
+        lineup_notice.send(api, rec, now)
     return changed
