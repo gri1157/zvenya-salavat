@@ -23,7 +23,7 @@ $BUSY"
 say "1/6 Ставлю git, распознавание картинок составов (tesseract) и веб-сервер Caddy (сам получает https-сертификат)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git curl python3 ca-certificates tesseract-ocr tesseract-ocr-rus python3-pil debian-keyring debian-archive-keyring apt-transport-https gnupg >/dev/null
+apt-get install -y -qq git curl python3 ca-certificates tesseract-ocr tesseract-ocr-rus python3-pil fonts-dejavu-core debian-keyring debian-archive-keyring apt-transport-https gnupg >/dev/null
 if ! command -v caddy >/dev/null; then
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list

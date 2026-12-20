@@ -1,5 +1,9 @@
 """Проверяем выбор версии, распознавание правок и адресатов без сети."""
 import copy
+import io
+import json
+from email import policy
+from email.parser import BytesParser
 import os
 import tempfile
 import unittest
@@ -7,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import lineup_match as lm
+import lineup_notice
 
 with tempfile.TemporaryDirectory() as _tmp, patch.dict(os.environ, ZV_DATA=_tmp, BOT_TOKEN="test"):
     import api
@@ -105,6 +110,69 @@ class MatchLineup(unittest.TestCase):
         self.assertEqual(self.current()["f"], PHOTO["f"])
         self.assertNotIn("receipts", self.current())
 
+    def test_photo_multipart_buttons_and_deadline(self):
+        from PIL import Image
+        self.posts[api.TG_CHANNEL] = [post()]
+        self.assertTrue(self.tick())
+        for method, params in self.calls:
+            self.assertEqual(method, "sendPhoto")
+            body, kind = api._tg_payload(params)
+            msg = BytesParser(policy=policy.default).parsebytes(
+                ("Content-Type: " + kind + "\r\n\r\n").encode() + body)
+            fields = {p.get_param("name", header="Content-Disposition"):p.get_payload(decode=True)
+                      for p in msg.iter_parts()}
+            self.assertEqual(fields["photo"], params["photo"])
+            image = Image.open(io.BytesIO(fields["photo"]))
+            self.assertEqual(image.size, (1080, 1596))
+            image.verify()
+            self.assertIn("22 игрока", fields["caption"].decode())
+            self.assertIn("16:20 по Уфе", fields["caption"].decode())
+            buttons = json.loads(fields["reply_markup"])["inline_keyboard"][0]
+            self.assertEqual([b["text"] for b in buttons], ["Открыть состав", "Мой прогноз"])
+            self.assertEqual([b["web_app"]["url"].split("#")[1] for b in buttons], ["lineup-"+DAY, "game"])
+        rec = dict(PHOTO, ok=True, revision=2, date=DAY, kickoff=KO, home=True, opp="Северсталь", cap={})
+        lineup_notice.send(api, rec, KO-api.GDEAD)
+        edit = next(p for t,p in self.calls if t=="editMessageMedia")
+        self.assertEqual(edit["media"]["media"], "attach://photo")
+        self.assertEqual(len(edit["reply_markup"]["inline_keyboard"][0]), 1)
+        self.assertNotIn("Прогнозы", edit["media"]["caption"])
+
+    def test_explicit_rejection_vs_lost_answer(self):
+        def fake(method, **p):
+            self.calls.append((method, p))
+            if p["chat_id"] == 101:
+                raise TimeoutError()
+            if method == "sendPhoto":
+                return {"ok":False, "error_code":400}
+            return {"ok":True, "result":{"message_id":2}}
+        api.tg.side_effect = fake
+        self.posts[api.TG_CHANNEL] = [post()]
+        self.assertTrue(self.tick())
+        api._cache.clear()
+        self.assertFalse(self.tick())
+        self.assertEqual([t for t,p in self.calls if p["chat_id"]==101], ["sendPhoto"])
+        self.assertEqual([t for t,p in self.calls if p["chat_id"]==102], ["sendPhoto", "sendMessage"])
+        self.assertIn("Егор Сучков", next(p["text"] for t,p in self.calls if t=="sendMessage"))
+
+    def test_no_resend_after_upgrade_or_mid_batch_restart(self):
+        api.save("subs")
+        rec = dict(PHOTO, ok=True, revision=1, date=DAY, kickoff=KO, home=True, opp="Северсталь")
+        with patch.object(lineup_notice.lineup_card, "build", return_value=None):
+            self.assertEqual(lineup_notice.send(api, rec, self.at)["ok"], 2)
+        api._cache.clear()
+        self.assertEqual(lineup_notice.send(api, rec, self.at)["ok"], 2)
+        self.assertEqual([t for t,p in self.calls], ["sendMessage"]*2)
+        state = api.load("lineup_notices")[DAY]
+        state.pop("done")
+        state["targets"] = ["101","102"]
+        state["receipts"] = {"101":"Нет подтверждения Telegram"}
+        state["sent"] = {}
+        api.save("lineup_notices")
+        api._cache.clear()
+        self.calls.clear()
+        self.assertEqual(lineup_notice.send(api, rec, self.at)["fail"], 1)
+        self.assertEqual([(t,p["chat_id"]) for t,p in self.calls], [("sendPhoto",102)])
+
     def test_correction_same_post_same_url_restart(self):
         self.posts[api.TG_CHANNEL] = [post()]
         self.assertTrue(self.tick())
@@ -124,7 +192,9 @@ class MatchLineup(unittest.TestCase):
         self.assertEqual(self.current()["revision"], 2)
         self.assertIn("В заявке — Глеб Кузьмин", self.current()["changes"])
         self.assertIn("Вне заявки — Максим Кузнецов", self.current()["changes"])
-        self.assertEqual(sum(t=="editMessageText" for t,_ in self.calls), 2)
+        self.assertEqual(sum(t=="sendPhoto" for t,_ in self.calls), 2)
+        self.assertEqual(sum(t=="editMessageMedia" for t,_ in self.calls), 2)
+        self.assertEqual(sum(t=="sendMessage" and "Глеб Кузьмин" in p["text"] for t,p in self.calls), 2)
         self.assertEqual(len(self.calls), 6)
         api._cache.clear()
         self.assertFalse(self.tick())

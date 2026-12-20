@@ -1,4 +1,6 @@
 """Личная рассылка заявки «Салавата». Квитанции Telegram не попадают в публичный состав."""
+import lineup_card
+
 import hashlib
 import json
 import re
@@ -91,18 +93,53 @@ def _summary(state):
                 fail=failed, edited=state["edited"])
 
 
-def _deliver(api, uid, owner, mid, full, brief, button):
+def _caption(rec, deadline, can_predict):
+    count = len(rec.get("roster") or []) or len(rec.get("g", [])) + sum(
+        len(row) for role in ("f", "d") for row in rec.get(role, []))
+    result = [f"В заявке «Салавата» {count} " + ("игрок" if count == 21 else "игрока" if count == 22 else "игроков")]
+    if can_predict:
+        result.append(datetime.fromtimestamp(deadline, _UFA).strftime("Прогнозы принимаем до %H:%M по Уфе."))
+    if rec.get("starters"):
+        result.append("В старте · " + ", ".join(rec["starters"]))
+    if rec.get("changes"):
+        result.append("Изменения в составе · " + "; ".join(rec["changes"]))
+    caption = "\n".join(result)
+    return caption if len(caption.encode("utf-16-le")) <= 2048 else result[0] + "\nПодробности в приложении."
+
+
+def _deliver(api, uid, owner, mid, full, brief, button, card, caption):
     """Одна новая отправка за версию. При удалённом оригинале заменяем уточнение полным составом."""
     params = dict(chat_id=int(uid), reply_markup=button)
     edited = False
     try:
+        photo = card.get("photo")
         if mid:
-            r = api.tg("editMessageText", message_id=mid, text=full, **params) or {}
+            if photo:
+                media = dict(type="photo", media=photo if isinstance(photo, str) else "attach://photo", caption=caption)
+                upload = {"photo": photo} if isinstance(photo, bytes) else {}
+                r = api.tg("editMessageMedia", message_id=mid, media=media, **upload, **params) or {}
+            else:
+                r = api.tg("editMessageText", message_id=mid, text=full, **params) or {}
             if r.get("error_code") == 403:
                 api.set_sub(uid, False)
                 return mid, "Telegram 403", False
             edited = bool(r.get("ok") or "message is not modified" in str(r.get("description", "")).lower())
-        r = api.tg("sendMessage", text=brief if edited else full, disable_notification=uid != owner, **params) or {}
+            if photo and not edited and r.get("error_code") != 400:
+                return mid, _UNKNOWN, False
+        params["disable_notification"] = uid != owner
+        if photo and not edited:
+            r = api.tg("sendPhoto", photo=photo, caption=caption, **params) or {}
+            if r.get("ok"):
+                # Telegram разрешает переиспользовать file_id для той же карточки в этой рассылке.
+                result = r.get("result") or {}
+                sizes = result.get("photo") or []
+                if sizes and sizes[-1].get("file_id"):
+                    card["photo"] = sizes[-1]["file_id"]
+            elif r.get("error_code") == 400:
+                # Только явный отказ принять фото. Потеря ответа не разрешает вторую отправку.
+                r = api.tg("sendMessage", text=full, **params) or {}
+        else:
+            r = api.tg("sendMessage", text=brief if edited else full, **params) or {}
         new_id = (r.get("result") or {}).get("message_id")
         if r.get("ok") and new_id:
             return mid if edited else new_id, "", edited
@@ -115,7 +152,7 @@ def _deliver(api, uid, owner, mid, full, brief, button):
         return mid, _UNKNOWN, edited
 
 
-def send(api, rec):
+def send(api, rec, now=None):
     """Можно вызывать на каждом тике. На дату и версию фиксируем аудиторию один раз.
 
     Для каждой новой заявки возвращает сводку Telegram, для повторной — прежнюю сводку.
@@ -151,8 +188,14 @@ def send(api, rec):
 
         full, brief = text(rec), _message(rec, short=True)
         button = api.kb("Открыть состав", "#lineup-" + day)
+        deadline = rec["kickoff"] - api.GDEAD
+        can_predict = (now if now is not None else time.time()) < deadline
+        if can_predict:
+            button["inline_keyboard"][0].append(api.kb("Мой прогноз", "#game")["inline_keyboard"][0][0])
         receipts, sent = state["receipts"], state["sent"]
         pending = [u for u in state["targets"] if u not in receipts]
+        card = {"photo": lineup_card.build(rec, api.PAGE) if pending else None}
+        caption = _caption(rec, deadline, can_predict) if card["photo"] else ""
         with ThreadPoolExecutor(max_workers=4) as pool:
             for i in range(0, len(pending), 4):
                 with api.LOCK:
@@ -160,7 +203,7 @@ def send(api, rec):
                     # Запись до вызова Telegram исключает дубли при перезапуске посреди запроса.
                     receipts.update(dict.fromkeys(batch, _UNKNOWN))
                     api.save(_STORE)
-                jobs = {u: pool.submit(_deliver, api, u, owner, sent.get(u), full, brief, button) for u in batch}
+                jobs = {u: pool.submit(_deliver, api, u, owner, sent.get(u), full, brief, button, card, caption) for u in batch}
                 results = {u: job.result() for u, job in jobs.items()}
                 with api.LOCK:
                     for uid, (mid, error, edited) in results.items():
