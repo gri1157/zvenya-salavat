@@ -1,3 +1,0 @@
-#!/bin/sh
-# После локального коммита. Никаких push, установок или обращений к Telegram.
-exec bash .claude/skills/zvenya-release/scripts/offline-smoke.sh

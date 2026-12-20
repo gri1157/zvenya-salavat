@@ -28,13 +28,6 @@ function missing(html, today) {
   return CAL.filter(c => c[0] < today && c[0] > last && !have.has(c[0])).map(c => ({ d: c[0], o: c[2], h: c[3] }));
 }
 
-// Список матчей и сводная таблица КХЛ обновляются независимо.
-function needsStandings(html, todo) {
-  if (!todo.length) return false;
-  const gp = constOf(html, 'LTS').t?.['Салават Юлаев']?.gp;
-  return !Number.isInteger(gp) || gp < constOf(html, 'GAMES').length + todo.length;
-}
-
 async function main() {
   const file = process.argv[2] || 'index.html', dir = process.argv[3] || '/tmp/match';
   fs.mkdirSync(dir, { recursive: true });
@@ -43,7 +36,7 @@ async function main() {
   const todo = missing(html, today);
   // Поздний протокол может опередить утреннюю таблицу. Обновляем её до
   // add_game, который сверяет очки, число матчей и баланс голов с TEAMS.
-  if (needsStandings(html, todo)) {
+  if (todo.length && constOf(html,'LTS').t['Салават Юлаев'].gp < constOf(html,'GAMES').length + todo.length) {
     console.log('Обновляем отстающую статистику КХЛ перед добавлением протоколов');
     require('node:child_process').execFileSync(process.execPath,[path.join(__dirname,'league_build.js'),file],
       {stdio:'inherit', timeout:360000});
@@ -99,5 +92,5 @@ async function main() {
   await b.close();
 }
 
-module.exports = { missing, constOf, needsStandings };
+module.exports = { missing, constOf };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });

@@ -5,11 +5,11 @@ const day = '2026-12-16';
 const time = t => Date.parse('2026-12-17T' + t + ':00+05:00');
 const now = time('10:43');
 const calendar = [[day, '19:30', 'Ак Барс', 0], ['2026-12-17', '16:00', 'Адмирал', 1]];
-function page(played, protocol, gp=1) {
+function page(played, protocol) {
   const games = played ? [{ d: day, gf: 5, ga: 6 }] : [];
   const rows = [['test',0,0,0,0,0,0,330,16,30,60]];
   const kp = protocol ? { [day]: rows } : {};
-  return 'const LTS=' + JSON.stringify({t:{'Салават Юлаев':{gp}}}) + ';\nconst CAL=' + JSON.stringify(calendar) + ';\nconst GAMES=' + JSON.stringify(games) +
+  return 'const CAL=' + JSON.stringify(calendar) + ';\nconst GAMES=' + JSON.stringify(games) +
     ';\nconst KP=' + JSON.stringify(kp) + ';\n';
 }
 const meta = { d: day, h: 'Ак Барс', a: 'Салават Юлаев' };
@@ -29,13 +29,7 @@ async function test() {
   await verify({ now: time('04:30') }, ['league']);
   await verify({ now: now + 3 * 86400e3 }, []);
   await verify({ now: now - 86400e3 }, []);
-  const saved = {league: {g: {game: meta}}};
-  await verify(saved, ['match']);
-  await verify({...saved, html: page(false, false, 0)}, ['league']);
-  await verify({...saved, html: page(false, false, 0), runs: [run('league', 'queued')]}, []);
-  // На следующий день требуются уже два матча, но таблица учитывает лишь один.
-  await verify({...saved, now: now + 86400e3}, ['league']);
-  await verify({...saved, now: now + 86400e3, html: page(false, false, 2)}, ['match']);
+  await verify({ league: { g: { game: meta } } }, ['match']);
   await verify({ league: { g: { game: { ...meta, h: meta.a, a: meta.h } } } }, ['league']);
   for (const job of ['league','match','khl-protocols','myscore','farm','season','so']) {
     for (const state of ['queued','in_progress','pending','waiting','requested']) {

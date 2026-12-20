@@ -63,7 +63,6 @@ nav a[aria-current="page"]{background:var(--accent);color:var(--accent-ink);bord
 .subtabs{display:flex;gap:6px;padding-block:8px;overflow-x:auto}.subtabs a{flex:none;font:600 13px var(--body);padding:6px 12px;border-radius:999px;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--surface)}.subtabs a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .view{display:flex;flex-direction:column;gap:18px}
-#gameBody>[data-game-part]{display:contents}
 .sec{display:flex;flex-direction:column;gap:10px}
 .sec-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -1523,13 +1522,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
   <!-- ЛИДЕРЫ ЛИГИ -->
   <section class="view" id="v-game" aria-label="Моя игра" hidden>
     <div class="livefeed" id="zvFeedGame" role="log" aria-live="polite" hidden></div>
-    <div id="gameBody" class="view">
-      <div data-game-part="forecast"></div>
-      <div data-game-part="mvp"></div>
-      <div data-game-part="remind"></div>
-      <div data-game-part="goals"></div>
-      <div data-game-part="results"></div>
-    </div>
+    <div id="gameBody" class="view"></div>
   </section>
 
   <section class="view" id="v-leaders" aria-label="Лидеры КХЛ" hidden>
@@ -1721,7 +1714,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.198";
+const APP_VERSION="1.115.199";
 const UPDATED={n:10,date:"20 декабря 2026",table:"20 декабря",after:"матча с Адмирал (19 декабря, 2:1 ОТ)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7483,17 +7476,6 @@ async function gameSave(nx){
     if(e.status===403&&(e.code==="vote_disabled"||e.message==="Прогнозы временно отключены")){setAppFeatures({vote:false});toast(votePaused())}
     else toast("Не сохранилось: нужен доступ участника к приложению")
   }finally{GSAVING=false}}
-// Ответы профиля, лиг и рейтинга приходят независимо. Не отсоединяем поле
-// или кнопку от DOM в середине ввода/нажатия, если их раздел не изменился.
-// Сравниваем шаблоны до перевода, чтобы английский интерфейс тоже сохранял фокус.
-const gameMarkup=new WeakMap();
-function paintGamePart(root,key,html){
-  const slot=root.querySelector('[data-game-part="'+key+'"]');
-  if(gameMarkup.get(slot)===html)return false;
-  slot.innerHTML=html;
-  gameMarkup.set(slot,html);
-  return true
-}
 function renderGame(){const el=document.getElementById("gameBody");if(!el||!STATE.LU)return;gSealBuild();const nx=gameNext();
   const mine=(GMINE&&GMINE.picks)||{};const cur=nx?mine[nx.d]:null;
   if(nx&&(!GSEL||GSEL._d!==nx.d)){const dr=gDraftLoad(nx.d);GSEL=cur?{w:cur.w,gf:String(cur.gf),ga:String(cur.ga),a:cur.a||"",fg:cur.fg||null,ot:cur.ot||null,sh:cur.sh||null,lu:gNorm(cur),_d:nx.d,locked:true}:{w:dr?dr.w:null,gf:dr?dr.gf:"",ga:dr?dr.ga:"",a:dr?dr.a:"",fg:dr?dr.fg||null:null,ot:dr?dr.ot||null:null,sh:dr?dr.sh||null:null,lu:gNorm(dr&&dr.lu),_d:nx.d,locked:false}}
@@ -7508,7 +7490,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
   const notice=paused?`<div class="panel" id="gPaused" role="status" data-notr><h3>${votePaused()}</h3>
    ${nx&&!lock?`<p class="note">${esc(LANG==="en"?trText(dLong(nx.d)):dLong(nx.d))} · ${LANG==="en"?"Salavat Yulaev":"Салават Юлаев"} — ${esc(lvName(nx.o))}</p>`:""}
    <p class="note">${LANG==="en"?"Your submitted predictions, results and rankings remain available.":"Отправленные прогнозы, результаты и рейтинг по-прежнему доступны."}</p></div>`:"";
-  const form=paused&&(!nx||!lock)?"":nx?`<div class="panel" data-game-day="${esc(nx.d)}">
+  const form=paused&&(!nx||!lock)?"":nx?`<div class="panel">
    <div class="sec-head"><h2>Твой прогноз на матч</h2><span class="eyebrow">${lock?"принят":today?"сегодня":"в день матча"}</span></div>
    <div class="plan-head"><b>${esc(dLong(nx.d))}${nx.t?`, ${ufaT(nx.t)} по Уфе`:""}</b>${tlLoc(nx)?`<div class="note">${tlLoc(nx)}</div>`:""}<div class="note">Салават Юлаев — ${esc(nx.o)} · ${nx.h?"дома":"в гостях"}</div></div>
    ${lock?`<p class="note">${filled?"Полный режим: с твоим составом.":"Быстрый режим: без состава."}</p>`:`<div class="seg gm-mode" id="gMode"><button data-gmode="quick" aria-pressed="${GMODE==="quick"}">Быстрый</button><button data-gmode="full" aria-pressed="${GMODE==="full"}">Полный, с составом</button></div>
@@ -7520,7 +7502,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
    <h3>${qn()}. Кто победит <small class="note">+100</small></h3>
    <div class="gm-pick"><button data-gw="S" style="--tc:#00843d;--tx:#fff" aria-pressed="${GSEL.w==="S"}"${lock?" disabled":""}>Салават</button><button data-gw="O" style="--tc:${teamColor(nx.o)[0]};--tx:${teamColor(nx.o)[1]}" aria-pressed="${GSEL.w==="O"}"${lock?" disabled":""}>${esc(nx.o)}</button></div>
    <h3>${qn()}. Счёт <small class="note">точный +50, разница +20</small></h3>
-   <div class="gm-score"><label class="vh" for="gGf">Голы Салавата</label><input id="gGf" type="number" inputmode="numeric" min="0" max="15" step="1"${lock?" disabled":""}><span>Салават : ${esc(nx.o)}</span><label class="vh" for="gGa">Голы соперника</label><input id="gGa" type="number" inputmode="numeric" min="0" max="15" step="1"${lock?" disabled":""}></div>
+   <div class="gm-score"><label class="vh" for="gGf">Голы Салавата</label><input id="gGf" type="number" inputmode="numeric" min="0" max="15" step="1" value="${esc(GSEL.gf)}"${lock?" disabled":""}><span>Салават : ${esc(nx.o)}</span><label class="vh" for="gGa">Голы соперника</label><input id="gGa" type="number" inputmode="numeric" min="0" max="15" step="1" value="${esc(GSEL.ga)}"${lock?" disabled":""}></div>
    <p class="legend">Ничьих не бывает: если думаешь, что будет овертайм, ставь счёт с победой в один гол, например 3:2.</p>
    <h3>${qn()}. Кто забьёт первым <small class="note">+20</small></h3>
    <div class="gm-pick"><button data-gq="fg:S" style="--tc:#00843d;--tx:#fff" aria-pressed="${GSEL.fg==="S"}"${lock?" disabled":""}>Салават</button><button data-gq="fg:O" style="--tc:${teamColor(nx.o)[0]};--tx:${teamColor(nx.o)[1]}" aria-pressed="${GSEL.fg==="O"}"${lock?" disabled":""}>${esc(nx.o)}</button></div>
@@ -7556,18 +7538,13 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
   const nm=x=>x.id===UID?"Ты":(GNAMES[x.id]||"Болельщик");
   const best=k=>{const r=[...rows].filter(x=>x.s.n).sort((a,b)=>b.s[k]-a.s[k])[0];return r&&r.s[k]>0?`${esc(nm(r))}, ${r.s[k]} ${pl(r.s[k],GPTS)}`:"пока никого"};
   const tbl=rows.length?`<div class="tablewrap"><table class="gm-board tight"><thead><tr><th>#</th><th class="l">Игрок</th>${[["mgr","Генм."],["coach","Трен."],["agent","Агент"],["tot","Всего"]].map(([k,t])=>`<th${GSORT===k?' aria-sort="descending"':""}><button data-gs="${k}">${t}</button></th>`).join("")}<th>М</th></tr></thead><tbody>${rows.slice(0,50).map((x,i)=>`<tr class="${x.id===UID?"me":""}"><td>${i+1}</td><td class="l">${esc(nm(x))}${star&&star.id===x.id?` <span aria-label="Прогнозист недели">🏅</span>`:""}</td><td>${x.s.mgr}</td><td>${x.s.coach}</td><td>${x.s.agent}</td><td><b>${x.s.tot}</b></td><td>${x.s.n}</td></tr>`).join("")}</tbody></table></div>`:`<p class="note">${GLOAD?"Загружаю рейтинг…":GERR&&!GERR.startsWith("!")?esc(GERR):paused?(LANG==="en"?"No results yet.":"Пока нет результатов."):"Пока никто не играл. Сделай прогноз первым."}</p>`;
-  const newForecast=paintGamePart(el,'forecast',`<div class="panel"><div class="sec-head"><h2 class="gm-title">${UI==="lite"?"Моя игра: угадай счёт и состав":"Моя игра: кто лучший генменеджер, тренер и агент"}</h2><button class="btn" data-onb>Как играть</button></div>
+  el.innerHTML=`<div class="panel"><div class="sec-head"><h2 class="gm-title">${UI==="lite"?"Моя игра: угадай счёт и состав":"Моя игра: кто лучший генменеджер, тренер и агент"}</h2><button class="btn" data-onb>Как играть</button></div>
    ${paused?"":`<p class="note">Собери свой состав на матч с нуля, угадай результат и выбери своего игрока. После матча приложение начислит очки в трёх зачётах, и ты увидишь своё место среди других болельщиков. Один прогноз на матч — в день игры.</p>`}</div>
-  ${notice}${form}`);
-  // Цифры вводятся в живые поля, поэтому не включаем их в ключ перерисовки.
-  if(newForecast&&nx&&(!paused||lock)){
-    el.querySelector('#gGf').value=GSEL.gf;
-    el.querySelector('#gGa').value=GSEL.ga;
-  }
-  paintGamePart(el,'mvp',TGMVP?`<div class="card tg-remind tg-mvp"><h3>⭐ Лучший игрок матча</h3><p class="note"><span>${dShort(TGMVP.d)}</span>, <span>${esc(TGMVP.o)}</span>: <span>по версии болельщиков</span></p>${TGMVP.c.filter(c=>c.n).slice(0,4).map((c,i)=>`<div class="mvp-row${i?"":" first"}"><span>${esc(c.name)}</span><i style="width:${Math.round(c.n/TGMVP.total*100)}%"></i><b>${c.n}</b></div>`).join("")}<p class="legend">${TGMVP.open?"Голосование ещё идёт — кнопки в сообщении бота после матча.":"Голосование закрыто."} <span>Всего голосов:</span> <span>${TGMVP.total}</span></p></div>`:"");
-  paintGamePart(el,'remind',TG&&TGSUB===false?`<div class="card tg-remind"><h3>🔔 Напоминания о прогнозах</h3><p class="note">Бот напишет в день матча, во сколько начало и до скольких принимается прогноз. Отключить можно командой /remind в боте.</p><button class="btn pri" id="tgRemind">Включить напоминания</button></div>`:"");
-  paintGamePart(el,'goals',TG&&TGGOALS===false?`<div class="card tg-remind"><h3>⚡ Матч «Салавата» онлайн выключен</h3><p class="note">Бот напишет о начале матча, каждого периода и овертайма и о каждом голе: счёт и автор. Голы соперника приходят без звука. Отключить можно командой /goals в боте.</p><button class="btn" id="tgGoals">Включить матч онлайн</button></div>`:"");
-  paintGamePart(el,'results',`<div class="sec"><div class="sec-head"><h2>Рейтинг болельщиков</h2><span class="eyebrow">нажми на зачёт, чтобы отсортировать</span></div>
+  ${notice}${form}
+  ${TGMVP?`<div class="card tg-remind tg-mvp"><h3>⭐ Лучший игрок матча</h3><p class="note"><span>${dShort(TGMVP.d)}</span>, <span>${esc(TGMVP.o)}</span>: <span>по версии болельщиков</span></p>${TGMVP.c.filter(c=>c.n).slice(0,4).map((c,i)=>`<div class="mvp-row${i?"":" first"}"><span>${esc(c.name)}</span><i style="width:${Math.round(c.n/TGMVP.total*100)}%"></i><b>${c.n}</b></div>`).join("")}<p class="legend">${TGMVP.open?"Голосование ещё идёт — кнопки в сообщении бота после матча.":"Голосование закрыто."} <span>Всего голосов:</span> <span>${TGMVP.total}</span></p></div>`:""}
+  ${TG&&TGSUB===false?`<div class="card tg-remind"><h3>🔔 Напоминания о прогнозах</h3><p class="note">Бот напишет в день матча, во сколько начало и до скольких принимается прогноз. Отключить можно командой /remind в боте.</p><button class="btn pri" id="tgRemind">Включить напоминания</button></div>`:""}
+  ${TG&&TGGOALS===false?`<div class="card tg-remind"><h3>⚡ Матч «Салавата» онлайн выключен</h3><p class="note">Бот напишет о начале матча, каждого периода и овертайма и о каждом голе: счёт и автор. Голы соперника приходят без звука. Отключить можно командой /goals в боте.</p><button class="btn" id="tgGoals">Включить матч онлайн</button></div>`:""}
+  <div class="sec"><div class="sec-head"><h2>Рейтинг болельщиков</h2><span class="eyebrow">нажми на зачёт, чтобы отсортировать</span></div>
    <div class="seg" id="gPer">${[["all","Сезон"],["month","Месяц"],["week","Неделя"]].map(([k,t])=>`<button data-gper="${k}" aria-pressed="${GPER===k}">${t}</button>`).join("")}</div>
    ${TG&&DB?`<div class="seg" id="gLg"><button data-glg="" aria-pressed="${!GLEAGUE}">Все</button>${GLEAGUES.map(l=>`<button data-glg="${esc(l.id)}" aria-pressed="${GLEAGUE===l.id}">${esc(l.name)}</button>`).join("")}<button data-glnew>+ Лига</button></div>
    ${lg?`<p class="note">Лига «${esc(lg.name)}»: ${lg.members.length} ${pl(lg.members.length,["участник","участника","участников"])}. <button class="btn" data-glinv>Пригласить друзей</button> <button class="btn" data-glleave>Выйти из лиги</button></p>`:""}`:""}
@@ -7581,8 +7558,7 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
    <li><b>Тренер (твой состав):</b> гол игрока из твоего состава — 10, передача — 5, игрок не сыграл — минус 5, каждый игрок, которого Козлов поставил в то же звено, — 3, угадал стартового вратаря — 10, и ещё 20, если он выиграл.</li>
    <li><b>Виртуальный матч (полный режим):</b> при отправке прогноза твой состав один раз играет матч с соперником по модели приложения. Сила состава — шанс победы по модели: 50% — 20 очков тренера, 60% — 40, 65% и выше — 50, меньше 40% — 0. Виртуальный матч угадал победителя реального — ещё 20, точный счёт — 50.</li>
    <li><b>Агент (твой игрок):</b> гол — 30, передача — 15, плюс-минус — 5 за каждое очко, попал в тройку самых быстрых по слежению КХЛ — 10, не сыграл — минус 10.</li>
-   <li>${TG?"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается, и все прогнозы фиксируются в отдельном хранилище, которое участники изменить не могут. Очки считаются только по зафиксированным прогнозам, поэтому поменять прогноз после начала матча нельзя.":"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается. Очки приложение считает само и только по прогнозам, отправленным до этого срока."}</li><li>Очки появляются после утреннего обновления данных.</li></ul></div>`);
-}
+   <li>${TG?"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается, и все прогнозы фиксируются в отдельном хранилище, которое участники изменить не могут. Очки считаются только по зафиксированным прогнозам, поэтому поменять прогноз после начала матча нельзя.":"Один прогноз на матч: отправляется в день игры и потом не меняется. За 10 минут до начала матча приём закрывается. Очки приложение считает само и только по прогнозам, отправленным до этого срока."}</li><li>Очки появляются после утреннего обновления данных.</li></ul></div>`}
 document.addEventListener("click",e=>{
   if(!appFeatures.vote&&e.target.closest("[data-gslot],[data-gp],[data-gps],[data-ga],[data-gas],[data-gw],[data-gq],[data-gmode],#gAgentBtn,#gClear,#gAuto,#gAutoC,#gSave"))return;
   const gs_=e.target.closest("[data-gslot]");if(gs_&&GSEL&&!GSEL.locked){const [t,i,j]=gs_.dataset.gslot.split(":");GSLOT={t,i:+i,j:+j};gamePickSheet();return}

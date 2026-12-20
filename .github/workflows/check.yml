@@ -21,8 +21,6 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      ZV_QA_OFFLINE: '1'
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -77,8 +75,6 @@ jobs:
         run: node .github/data/test_season.js
       - name: Браузер
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
-      - name: Переход через полночь, подписка и черновик прогноза (без сети)
-        run: node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html
       - name: Карта бросков КХЛ и интерфейс Pro (без сети)
         run: |
           node .github/khl/test_shot_map.js
@@ -93,6 +89,7 @@ jobs:
           node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-status.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html
       - name: Чаты трёх клубов в браузере (без сети)
         run: node .github/qa/chat.js

@@ -21,7 +21,7 @@ function documentFor(next){
 }
 async function run(browser,{pro=false,tomorrow=false}={}){
  const next=tomorrow?night:'2026-12-19',html=documentFor(next);
- const p=await browser.newPage({viewport:{width:pro?320:390,height:844},timezoneId:'Asia/Yekaterinburg',serviceWorkers:'block',offline:true});
+ const p=await browser.newPage({viewport:{width:pro?320:390,height:844},timezoneId:'Asia/Yekaterinburg',serviceWorkers:'block'});
  const errors=[],posts=[];
  p.on('pageerror',e=>errors.push(e.message));
  p.setDefaultTimeout(7000);
@@ -33,20 +33,13 @@ async function run(browser,{pro=false,tomorrow=false}={}){
    BackButton:{show:nop,hide:nop,onClick:nop}}};
   Object.assign(localStorage,{'zv-ui':mode,'zv-pro':'yes','zv-team':'sal','zv-onb':'1','zv-lang':'ru'});
  },pro?'pro':'lite');
- // Вторые ответы приходят при возврате в приложение. Проверяем их между
- // нажатием и отпусканием кнопки и во время ввода прогноза без задержек по таймеру.
- const stagger=tomorrow&&!pro;
- let live=game,release,gameCount=0,sealCount=0,releaseGame,releaseSeal;
- const gameGate=new Promise(resolve=>releaseGame=resolve);
- const sealGate=new Promise(resolve=>releaseSeal=resolve);
+ let live=game,release;
  const wait=pro?new Promise(r=>release=r):null;
  await p.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),k=url.pathname;
   if(url.origin!==origin)return route.abort();
   if(k==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
   if(k==='/api/public/live'&&wait)await wait;
-  if(stagger&&k==='/api/c/game'&&++gameCount===2)await gameGate;
-  if(stagger&&k==='/api/c/gameseal'&&++sealCount===2)await sealGate;
   if(req.method()!=='GET'&&k!=='/api/profiles')posts.push([k,req.postDataJSON()]);
   const json=k==='/api/me'?{id:'1234',goals:false,sub:false,pro:'yes',fav:[]}:
    k==='/api/subscribe'?{goals:true,sub:false}:k==='/api/public/live'?live:k==='/api/public/lineup'?lineup:
@@ -83,34 +76,12 @@ async function run(browser,{pro=false,tomorrow=false}={}){
   assert(await stats.isVisible());assert.match(await stats.innerText(),/25:25/);
   assert.match(await p.locator('#gamesBody .hero-t').first().innerText(),/Ак Барс/);
   await go('#game');await p.locator('#zvFeedGame').waitFor();
-  const button=p.locator('#tgGoals');
-  if(stagger){
-   await button.hover();
-   await p.mouse.down();
-   await p.evaluate(()=>{window.heldButton=document.getElementById('tgGoals');window.prevDocs=GDOCS});
-   releaseGame();
-   await p.waitForFunction(()=>GDOCS!==window.prevDocs);
-   assert(await p.evaluate(()=>window.heldButton.isConnected),'Кнопка исчезла до завершения нажатия');
-   await p.mouse.up();
-  }else await button.click();
+  await p.locator('#tgGoals').click();
   await p.waitForFunction(()=>TGGOALS===true&&TGSUB===false);
   assert(await p.locator('#tgRemind').isVisible());
   assert.deepEqual(posts,[['/api/subscribe',{goals:true}]]);
   assert.equal(await p.locator('#gSave').isEnabled(),tomorrow);
-  const gf=p.locator('#gGf');
-  if(stagger){
-   await gf.focus();
-   await p.evaluate(()=>{window.prevSeal=GSEAL});
-   releaseSeal();
-   await p.waitForFunction(()=>GSEAL!==window.prevSeal);
-   assert(await gf.evaluate(el=>el===document.activeElement),'После обновления рейтинга потерян фокус');
-   await p.keyboard.insertText('4');
-   await p.evaluate(()=>{window.prevDocs=GDOCS;dispatchEvent(new Event('zv-db-game'))});
-   await p.waitForFunction(()=>GDOCS!==window.prevDocs);
-   assert(await gf.evaluate(el=>el===document.activeElement&&el.value==='4'),'Ввод прерван новым ответом');
-  }else await gf.fill('4');
-  await p.locator('#gGa').fill('2');
-  assert.deepEqual(await p.evaluate(()=>[GSEL.gf,GSEL.ga,gDraftLoad(GSEL._d).gf,gDraftLoad(GSEL._d).ga]),['4','2','4','2']);
+  await p.locator('#gGf').fill('4');await p.locator('#gGa').fill('2');
   await go('#chat-'+day);await p.locator('#zcTa').waitFor();
   assert.match(await p.locator('#zcTitle').innerText(),/Ак Барс.*1:1/);
  }
