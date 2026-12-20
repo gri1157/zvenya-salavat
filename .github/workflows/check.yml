@@ -81,6 +81,7 @@ jobs:
           node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-admiral.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/test-post.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/test-lite-post.cjs index.html
           node .claude/skills/zvenya-goal-replay/scripts/test-all-goals.cjs index.html

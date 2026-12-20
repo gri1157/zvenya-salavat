@@ -56,12 +56,13 @@ if (fs.existsSync(F)) {
   const n = (lg, t) => (j[lg] || []).filter(r => r[2] === t || r[3] === t).length;
   expect('season.json: «Салават» — 68 матчей КХЛ, «Торос» — 58 ВХЛ, «Толпар» — 54 МХЛ', [n('khl', 'Салават Юлаев'), n('vhl', 'Торос'), n('mhl', 'Толпар')], [68, 58, 54]);
 }
-console.log(ok ? 'ВСЁ В ПОРЯДКЕ' : 'ЕСТЬ ОШИБКИ');
-process.exit(ok ? 0 : 1);
-
 const blank = {num:'',t:'',d:'',names:['Динамо-Шинник','Красная машина Юниор'],city:'  '};
 const prior = ['2026-12-19','17:00',...blank.names,'Бобруйск',498];
 const assert = require('node:assert/strict');
-assert.deepEqual(S.mhlMonth([blank],12,[prior],()=>{}),[prior]);
-assert.throws(()=>S.mhlMonth([blank],12,[prior,[...prior.slice(0,5),499]],()=>{}));
-assert.throws(()=>S.mhlMonth([blank],11,[prior],()=>{}));
+expect('МХЛ — неполная карточка с единственным совпадением', S.mhlMonth([blank],12,[prior],()=>{}), [prior]);
+assert.throws(()=>S.mhlMonth([blank],12,[prior,[...prior.slice(0,5),499]],()=>{}), /МХЛ: неоднозначная карточка/);
+assert.throws(()=>S.mhlMonth([blank],11,[prior],()=>{}), /МХЛ: неоднозначная карточка/);
+console.log('✓ МХЛ — неоднозначная пара и совпадение в другом месяце отклонены');
+
+console.log(ok ? 'ВСЁ В ПОРЯДКЕ' : 'ЕСТЬ ОШИБКИ');
+process.exitCode = ok ? 0 : 1;
