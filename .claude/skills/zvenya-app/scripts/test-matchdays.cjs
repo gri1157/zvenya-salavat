@@ -37,6 +37,7 @@ async function run(b,width,lang,theme){
    calls++;assert.equal(req.method(),'GET');
    return offline?r.fulfill({status:503,json:{}}):r.fulfill({json:{days:plan}})
   }
+  if(k.startsWith('/api/public/matchdays/'))return offline?r.fulfill({status:503,json:{}}):r.fulfill({json:{game:null,pending:false,stale:false}});
   if(req.method()!=='GET'&&k!=='/api/profiles')errors.push(k);
   const json=k==='/api/me'?{id:'1234',pro:'yes',fav:[]}:k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
   return r.fulfill({json})
@@ -55,12 +56,14 @@ async function run(b,width,lang,theme){
  assert.equal(await L('.d-week [aria-pressed=true]').getAttribute('data-dpick'),first);
  assert.equal(await p.locator('.d-game').count(),2);
  await snap('calendar');
- await click('.d-our summary');await L('.d-goals').waitFor();
- assert.match(await L('.d-mini').innerText(),/34:22/);
- assert.equal(await p.locator('.d-goals>div').count(),3);
- await snap('details');
+ const back=()=>click('[data-dayback]');
+ await click('.d-our summary');await L('#dayDetail').waitFor();
+ assert.deepEqual(await p.locator('[data-key=sog] b').allTextContents(),['34','22']);
+ await click('[data-dt="1"]');
+ assert.equal(await p.locator('.dc-entry').count(),3);
+ await snap('details');await back();
  await click('[data-dleague="1"]');await click('.d-game summary');
- assert.match(await L(day).innerText(),en?/Time TBD/i:/Время уточняется/);
+ assert.match(await L(day).innerText(),en?/Time TBD/i:/Время уточняется/);await back();
  await click('[data-dleague="2"]');assert.equal(await p.locator('.d-game').count(),1);
  await click('[data-dleague="0"]');await click('[data-dstep="1"]');await L('.d-blank').waitFor();
  await click('.d-blank button');assert.match(await L(day).innerText(),/21:10/);
@@ -73,7 +76,7 @@ async function run(b,width,lang,theme){
  game[4]=[[0,0],'1',[],[],[],true];
  const refresh=async()=>p.evaluate(()=>window.dispatchEvent(new Event('online')));
  await refresh();await L(match+' .d-live').waitFor();await click(match+' summary');
- assert.match(await L(match+' .d-location').innerText(),en?/Period 1/:/Идёт 1-й период/);
+ assert.match(await L(match+' .d-location').textContent(),en?/Period 1/:/Идёт 1-й период/);
  const getScore=()=>p.locator(match+' .d-club b').allTextContents();
  assert.deepEqual(await getScore(),['0','0']);
  game[4]=[[1,0],'2',[[0,0],[1,0]],[],[],true];
@@ -83,15 +86,15 @@ async function run(b,width,lang,theme){
  assert.deepEqual(await getScore(),['1','0']);
  assert(await L(match).evaluate(d=>d.open),'Обновление закрыло игру');
  await snap('live');
- offline=true;await refresh();await L('[data-dretry]').waitFor();
+ offline=true;await refresh();await L('[data-dayretry]').waitFor();
  assert.deepEqual(await getScore(),[]);assert.equal(await p.locator('.d-live').count(),0);
- assert.match(await L(match+' .d-location').innerText(),en?/Score unavailable/:/Нет свежего счёта/);
+ assert.match(await L(match+' .d-location').textContent(),en?/Score unavailable/:/Нет свежего счёта/);
  assert.equal(await p.locator('.d-our .d-club b').count(),2);
  game[4]=[[1,2],'ОТ',[[0,0],[1,0],[0,1],[0,1]],[],[],false];
- offline=false;await click('[data-dretry]');await L('[data-dretry]').waitFor({state:'hidden'});
+ offline=false;await click('[data-dayretry]');await p.waitForFunction(()=>!document.querySelector('[data-dretry]'));
  assert.deepEqual(await getScore(),['1','2']);
  assert.equal(await p.locator('.d-live').count(),0);
- assert.match(await L(match+' .d-location').innerText(),en?/Overtime/:/Овертайм/);
+ assert.match(await L(match+' .d-location').textContent(),en?/Overtime/:/Овертайм/);
  await click('#v-games [data-team=toros]');await L(day).waitFor({state:'hidden'});
  await click(pick);assert.equal(await p.evaluate(()=>localStorage.getItem('zv-team')),'toros');
  offline=true;await p.reload();await click(pick);await L('[data-dretry]').waitFor();

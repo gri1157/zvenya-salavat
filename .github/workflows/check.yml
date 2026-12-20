@@ -67,7 +67,12 @@ jobs:
           python3 .github/server/test_lineup_se.py
           python3 .github/server/test_lineup_sports.py
           python3 .github/server/test_lineup_notice.py
+      - name: Расписание и протоколы КХЛ, ВХЛ и МХЛ (без сети)
+        run: |
           python3 .github/server/test_matchdays.py
+          python3 .github/server/test_day_details.py
+          python3 .github/server/test_day_mobile.py
+          python3 .github/server/test_day_vhl.py
       - name: Сборная, Торос и Толпар (без сети)
         run: python3 .github/server/test_teams.py
       - name: Чат болельщиков (без сети)
@@ -98,6 +103,7 @@ jobs:
           node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-matchdays.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-day-card.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-status.cjs index.html
           node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html
       - name: Чаты трёх клубов в браузере (без сети)

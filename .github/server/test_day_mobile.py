@@ -1,0 +1,177 @@
+"""Карточка матча КХЛ и МХЛ. Все ответы автономны, без Telegram и сети."""
+import json
+import unittest
+from datetime import datetime
+from unittest.mock import Mock, patch
+
+import day_mobile as mobile
+import day_scores as ds
+
+
+DAY = "2026-12-20"
+START = int(datetime.fromisoformat(DAY+"T17:00:00+03:00").timestamp())
+ROW = [DAY, "17:00", "Северсталь", "СКА", "Череповец", 902374]
+MHL = [DAY, "", "Локо", "Сахалинские Акулы", "Ярославль", 503]
+
+
+def team(name, tid, shots):
+    return dict(name=name, id=tid, khl_id=tid+5, shots=shots, hits=3, shots_all=20, vbr=6, pim=2)
+
+
+def goal(n, score, home=True, p=1):
+    return dict(time=n, period=p, score=score, status="В равенстве", status_abbr="рав",
+                author=dict(team_id=42 if home else 44, name="Иванов Иван А.", shirt_number=19),
+                assistants=[dict(name="Смирнов Сергей", shirt_number=3), dict(name="Петров Пётр", shirt_number=20)])
+
+
+def game(lg, row, event_id=3001655):
+    return dict(id=event_id, khl_id=row[5] if lg == "khl" else 903521, outer_stage_id=ds.STAGE[lg],
+                team_a=team(row[2], 42, 12), team_b=team(row[3], 44, 5),
+                start_at=START*1000, score="1:0", game_state_key="finished", period=-1,
+                scores=dict(first_period="1:0", second_period="0:0", third_period="0:0"),
+                goals=[goal(60, "1:0")], violations=[], text_events=[])
+
+
+class DayMobile(unittest.TestCase):
+    def setUp(self):
+        self.guard = patch.object(mobile, "_DAYS", mobile.OrderedDict())
+        self.guard.start()
+        self.addCleanup(self.guard.stop)
+        self.card = game("khl", ROW)
+        self.schedule = [dict(event=game("khl", ROW))]
+        self.get = Mock(side_effect=self.fake_get)
+
+    def fake_get(self, url):
+        if "/events_v2.json?" in url:
+            return json.dumps(self.schedule)
+        if "/event_v2.json?id=" in url:
+            return json.dumps(dict(event=self.card))
+        raise AssertionError(url)
+
+    def read(self, lg="khl", row=ROW, now=START+8000):
+        return mobile.load(lg, row, now, self.get)
+
+    def test_orientation_and_protocol(self):
+        self.card["violations"] = [
+            dict(time=2276, period=2, penalty_reason="Задержка игры", penalty_time=2,
+                 violator={"team_id": 44, "name": "Петров Пётр", "shirt_number": 24}),
+            dict(time=870, period=1, penalty_reason="Задержка игры", penalty_time=2, violator=None)]
+        self.card["text_events"] = [dict(type="violation", seconds=870,
+                                          text="Удаление. Командный штраф (Северсталь). 2 мин. Задержка игры.")]
+        r = self.read()
+        self.assertEqual([r["league"], r["home"], r["away"], r["time"]], ["КХЛ", "Северсталь", "СКА", "19:00"])
+        self.assertEqual(r["logoUrls"][0], "https://img.khl.ru/teams/ru/1436/47/200.png")
+        self.assertEqual(r["stats"]["sog"], [12, 5])
+        self.assertEqual(r["goals"][0]["who"], "Иван Иванов")
+        self.assertEqual(r["goals"][0]["assists"], ["Сергей Смирнов", "Пётр Петров"])
+        self.assertEqual(r["goals"][0]["assistNums"], [3, 20])
+        self.assertEqual([(p["time"], p["side"], p["who"]) for p in r["pens"]],
+                         [("14:30", 0, "Командный штраф"), ("37:56", 1, "Пётр Петров")])
+        self.card["text_events"] = []
+        self.assertEqual(len(self.read()["pens"]), 1)
+        self.assertEqual(self.read()["stats"]["pim"], [2, 2])
+
+    def test_mhl_numbers_are_not_mobile_ids(self):
+        self.card = game("mhl", MHL, 3023047)
+        self.schedule = [dict(event=self.card)]
+        r = self.read("mhl", MHL)
+        self.assertEqual((r["league"], r["score"]), ("МХЛ", [1, 0]))
+        self.assertTrue(r["source"].endswith("/mhl_mobile/event_v2.json?id=3023047"))
+        self.card = dict(self.card, khl_id=903522)
+        self.assertIsNone(self.read("mhl", MHL))
+        self.assertIsNone(self.read("khl", MHL))
+
+    def test_guard_teams_stage_date_and_both_ids(self):
+        for bad in (dict(game_state_key="not_yet_started"), dict(start_at=(START+86400)*1000),
+                    dict(team_b=team("Чужая команда", 44, 9)), dict(team_a=team("Северсталь", 44, 9)),
+                    dict(id=999), dict(khl_id=999), dict(outer_stage_id=1440), dict(score="1:1")):
+            self.card = dict(game("khl", ROW), **bad)
+            self.assertIsNone(self.read(), bad)
+        self.card = game("khl", ROW)
+        self.assertIsNone(self.read(row=ROW[:5]+[902375]))
+        self.assertIsNone(self.read(now=START-1))
+        self.assertIsNone(self.read("vhl"))
+        self.assertIsNone(self.read(row=ROW[:3]))
+
+    def test_ambiguous_schedule_and_bad_reply(self):
+        self.schedule.append(dict(event=game("khl", ROW, 999)))
+        self.assertIsNone(self.read())
+        for data in ("{}", "[]", "<!doctype html>", None):
+            self.assertIsNone(mobile.load("khl", ROW, START, lambda _: data))
+        self.assertIsNone(mobile.load("khl", ROW, START, Mock(side_effect=TimeoutError())))
+
+    def test_only_schedule_cached(self):
+        self.card.update(game_state_key="in_progress", period=1, score="0:0", scores={"first_period":"0:0"},
+                         goals=[], text_events=[dict(text="Статистика матча: Броски в створ: 3-2")])
+        self.assertEqual(self.read(now=START)["periods"], [[0, 0]])
+        self.card.update(score="1:0", goals=[goal(60, "1:0")], scores={"first_period":"1:0"})
+        r = self.read(now=START+90)
+        self.assertEqual((r["stage"], r["score"], r["live"]), ("1", [1, 0], True))
+        self.assertEqual(r["stats"]["sog"], [12, 5])
+        self.assertEqual(self.get.call_count, 3)
+        self.read(now=START+1801)
+        self.assertEqual(self.get.call_count, 5)
+
+    def test_live_period_break_and_final(self):
+        self.card.update(game_state_key="in_progress", period=2, goals=[goal(1630, "1:1", False, 2), goal(60, "1:0")],
+                         score="1:1", scores={"first_period":"1:0", "second_period":"0:1", "third_period":"0:0"})
+        r = self.read()
+        self.assertEqual((r["stage"], r["periods"]), ("2", [[1, 0], [0, 1]]))
+        self.assertEqual(r["goals"][1]["side"], 1)
+        self.card["scores"].pop("third_period")
+        self.card["period"] = 10
+        self.assertEqual(self.read()["stage"], "П")
+        self.card["scores"].update(third_period="0:0", overtime="0:0")
+        self.card["period"] = 4
+        self.assertEqual(self.read()["stage"], "ОТ")
+        self.card.update(game_state_key="finished", period=-1, score="2:1")
+        self.card["scores"]["overtime"] = "1:0"
+        self.card["goals"].insert(0, goal(3715, "2:1", True, 4))
+        r = self.read()
+        self.assertFalse(r["live"])
+        self.assertEqual((r["stage"], r["extra"], r["goals"][-1]["time"]), ("", "ОТ", "61:55"))
+
+    def test_shootout_score_is_separate(self):
+        self.card.update(game_state_key="in_progress", period=5, score="1:1",
+                         scores=dict(first_period="1:1", second_period="0:0", third_period="0:0", overtime="0:0"),
+                         goals=[goal(740, "1:1", False), goal(60, "1:0")])
+        self.assertEqual(self.read()["stage"], "Б")
+        self.card.update(game_state_key="finished", period=-1, score="1:2")
+        self.card["scores"]["bullitt"] = "1:3"
+        self.card["goals"].insert(0, dict(goal(3900, "1:2", False, None), status_abbr="шб"))
+        r = self.read()
+        self.assertEqual((r["extra"], r["shootout"], r["score"]), ("Б", [1, 3], [1, 2]))
+        self.assertEqual(r["stats"]["goals"], [1, 1])
+        self.assertEqual((len(r["goals"]), len(r["periods"])), (2, 4))
+
+    def test_avoid_conflicting_statistics(self):
+        self.card["text_events"] = [dict(text="Статистика матча: Голы: 1-0 ; Время в атаке: 09:32-05:23")]
+        for i in range(1, 4):
+            self.card["text_events"].append(dict(text=f"Статистика {i}-го периода: Броски в створ: 4-2 ; Вбрасывания: 2-2"))
+        r = self.read()
+        self.assertEqual(r["stats"]["attack"], [572, 323])
+        self.assertEqual(r["stats"]["sog"], [12, 5])
+        self.assertTrue(all(v.get("fo") == [2, 2] and "sog" not in v for v in r["periodStats"]))
+
+    def test_live_current_stats_only_with_confirmed_previous_values(self):
+        self.card.update(game_state_key="in_progress", period=2,
+                         text_events=[dict(text="Статистика 1-го периода: Броски в створ: 7-4 ; Вбрасывания: 7-4")])
+        r = self.read()
+        self.assertEqual(r["periodStats"][1]["sog"], [5, 1])
+        self.assertNotIn("fo", r["periodStats"][1])  # Противоречивый итог, отрицательные значения запрещены.
+        self.assertNotIn("pim", r["periodStats"][1])  # Нет данных за первый период.
+        self.card.update(scores={}, goals=[], score="0:0")
+        r = self.read()
+        self.assertEqual(r["periods"], [[0, 0], [0, 0]])
+
+    def test_cancelled_goal_or_wrong_author(self):
+        self.card["goals"].append(goal(79, "2:0"))
+        self.assertFalse(self.read()["goals"])
+        self.card["goals"] = [goal(90, "1:0", False)]
+        self.assertFalse(self.read()["goals"])
+        self.card["goals"] = [dict(goal(60, "1:0"), author=None, assistants=[])]
+        self.assertEqual(self.read()["goals"][0]["who"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()
