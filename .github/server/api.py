@@ -42,7 +42,6 @@ import sal_feed
 import lineup_match
 import lineup_card
 import matchdays
-import day_details
 import day_scores
 import owner_center
 
@@ -7171,9 +7170,6 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {k: with_replays(k, v) for k, v in teams_public().items()})
         if p[:3] == ["api", "public", "paths"]:
             return self.send(200, paths_public())
-        if len(p) == 7 and p[:3] == ["api", "public", "matchdays"]:
-            card = day_details.cards.public(_THIS, *p[3:])
-            return self.send(200 if card is not None else 404, card or {})
         if p == ["api", "public", "matchdays"]:
             data = matchdays.public(_THIS)
             return self.send(200 if data["days"] else 503, data)

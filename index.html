@@ -461,138 +461,6 @@ html:has(#zvPlayer[open]){overflow:hidden}
 #dayView :is(button,summary){-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #dayView .d-ico{width:19px;height:19px;stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
 #dayView .d-card,#dayView .d-list{padding:9px;background:var(--surface);border:1.5px solid var(--glass-b);border-radius:21px;box-shadow:var(--glass-sh)}
-
-#dayView.d-show{display:grid;align-items:start;grid-template-columns:minmax(285px,37%) minmax(0,1fr);gap:14px;scroll-margin-top:8px}
-#dayList,#dayDetail{min-width:0}
-#dayView .d-game[open]{background:var(--sy-soft);border:1px solid var(--accent);border-radius:15px}
-#dayDetail .d-tools{display:flex;align-items:center;gap:8px;margin:0 0 8px;min-height:43px}
-#dayDetail .d-tools button{color:var(--accent);display:inline-flex;align-items:center;font-weight:720;gap:3px;min-height:43px;white-space:nowrap}
-#dayDetail [data-dayback] svg{transform:rotate(180deg)}
-#dayDetail .d-status{flex:1;text-align:right;color:var(--muted);font-size:12px}
-#dayView .d-tools button[hidden]{display:none}
-#dayView.d-show .d-location{padding:0 8px 8px}
-@media(max-width:775px){
- #dayView.d-show{display:block}
- #dayView.d-show #dayList{display:none}
- #dayDetail{min-height:calc(100vh - 90px);min-height:calc(100dvh - 90px)}
-}
-@media(max-width:365px){#dayDetail .d-tools{gap:4px;font-size:13px}}
-
-
-/* Матчи дня. Протокол матча внутри календаря Lite. */
-.dc-view{display:grid;gap:13px;min-width:0;container:dc / inline-size;color:var(--ink);font:16px/1.35 var(--body);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;--dc-tone:#006d36;--dc-a:#008449;--dc-b:#4677bf;--dc-bg2:#ffffff7a;--dc-active:#092e22;--dc-contrast:#fff;--dc-surface2:#f8fffbcc}
-:root:is([data-zt=dark],[data-theme=dark]:not([data-zt=light])) .dc-view{--dc-tone:#62e994;--dc-a:#36d681;--dc-b:#87b7ff;--dc-bg2:#ffffff10;--dc-active:#44dd85;--dc-contrast:#082518;--dc-surface2:#152722e8}
-.dc-view :is(h2,h3,h4,p){margin:0;color:inherit}
-.dc-view :is(h2,h3){font-family:var(--display);line-height:1.14;letter-spacing:-.035em}
-.dc-league-top,.dc-board-state,#dayView .dc-goalpoint{display:flex;align-items:center}
-.dc-sticker{display:grid;position:relative;place-items:center;flex:none;color:var(--ink)}
-.dc-sticker .dc-fallback{font:800 10px var(--display);color:#006d36;line-height:1}
-.dc-sticker.dc-crest .dc-fallback{font-size:19px}
-.dc-sticker img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.dc-sticker:has(img) .dc-fallback{visibility:hidden}
-.dc-sticker:not(:has(img)){background:#f6fbf8}
-.dc-live:before{content:"";width:7px;height:7px;background:var(--red);border-radius:50%;margin-right:5px}
-.dc-shootout{position:relative;margin:10px auto 1px;text-align:center;font-weight:630;font-size:14px}
-
-
-.dc-ico{width:21px;height:21px;stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-.dc-card{background:var(--surface);border:1.5px solid var(--glass-b);border-radius:23px;box-shadow:var(--glass-sh);min-width:0}
-.dc-mark{width:26px;height:26px;display:block;object-fit:contain;flex-shrink:0}
-:root:is([data-zt=dark],[data-theme=dark]:not([data-zt=light])) .dc-mark{background:#f6fbf8;padding:2px;border-radius:7px}
-.dc-top{position:relative;overflow:hidden;padding:19px 19px 15px;background:linear-gradient(165deg,var(--dc-surface2),var(--surface))}
-.dc-ice{position:absolute;pointer-events:none;inset:0;width:100%;height:calc(100% - 85px);color:var(--accent);opacity:.102}
-.dc-league-top{isolation:isolate;justify-content:center;gap:7px;font-size:13px;line-height:1.4;font-weight:570;color:var(--muted);flex-wrap:wrap}
-.dc-league-top strong{font-weight:760;color:var(--dc-tone)}
-.dc-league-top i{display:block;width:3px;height:3px;background:var(--muted);border-radius:100%}
-.dc-headscore{display:grid;grid-template-columns:1fr minmax(120px,.8fr) 1fr;align-items:start;gap:6px;margin:17px 0 19px;isolation:isolate;text-align:center}
-.dc-club{display:grid;justify-items:center;gap:8px;font-weight:740;font-size:18px;letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere}
-.dc-crest{height:82px;width:85px;object-fit:contain;filter:drop-shadow(0 4px 5px #062b2117)}
-:root:is([data-zt=dark],[data-theme=dark]:not([data-zt=light])) .dc-crest{padding:5px;background:#f6fbf8;border-radius:23px}
-.dc-center{display:grid;justify-items:center;gap:6px;margin-top:6px}
-.dc-main-score{display:flex;justify-content:center;align-items:center;gap:10px;font:800 56px/1.1 var(--display);letter-spacing:-.04em}
-.dc-main-score i{font-style:normal;color:var(--muted);font-size:.72em;line-height:1;font-weight:560;transform:translateY(-.09em)}
-.dc-board-state{color:var(--dc-tone);background:var(--sy-soft);min-height:26px;padding:4px 10px;border-radius:14px;font-size:13px;font-weight:660;letter-spacing:-.015em}
-.dc-periods{gap:4px;display:flex;position:relative}
-#dayView .dc-periods button{border-radius:13px;flex:1;background:var(--dc-bg2);border:1px solid var(--line);display:grid;justify-content:center;align-content:center;gap:3px;min-height:61px;font-weight:590;font-size:13px;color:var(--muted);white-space:nowrap}
-#dayView .dc-periods button b{font-size:17px;font-weight:770;color:var(--ink)}
-#dayView .dc-periods button[aria-pressed=true]{background:var(--dc-active);color:var(--dc-contrast);border-color:transparent}
-#dayView .dc-periods button[aria-pressed=true] b{color:inherit}.dc-periods .dc-ico{width:20px;height:20px;margin:auto}
-.dc-information{overflow:hidden;background:var(--dc-surface2)}
-.dc-tabs{display:grid;grid-template-columns:1.1fr .84fr 1fr;gap:10px;border-bottom:1px solid var(--line);padding:0 22px}
-#dayView .dc-tabs button{font-size:16px;font-weight:660;padding:0;letter-spacing:-.025em;position:relative;min-height:58px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:5px}
-.dc-tabs span{background:var(--sunk);font-size:13px;font-weight:690;line-height:1.4;padding:0 5px;border-radius:6px}
-#dayView .dc-tabs button[aria-pressed=true]{color:var(--dc-tone)}
-#dayView .dc-tabs button[aria-pressed=true] span{background:var(--sy-soft)}
-#dayView .dc-tabs button[aria-pressed=true]::after{position:absolute;bottom:-1px;left:3px;right:3px;height:3px;content:"";background:var(--accent);border-radius:4px}
-.dc-compare{padding:0 25px 18px}.dc-legend,.dc-lineval,.dc-headchart{display:flex;align-items:center;justify-content:space-between;gap:7px}
-.dc-legend{font-size:14px;font-weight:700;padding:19px 0 9px;line-height:1.18;letter-spacing:-.017em}
-.dc-legend span{display:flex;gap:7px;align-items:center}.dc-legend span:last-child{text-align:right}
-.dc-legend span:before,.dc-legend span:last-child:after{content:"";flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:var(--dc-a)}
-.dc-legend span:last-child:before{display:none}.dc-legend span:last-child:after{background:var(--dc-b)}
-.dc-stat{padding:10px 0}.dc-lineval{font-size:15px;font-weight:520;text-align:center;line-height:1.22;letter-spacing:-.006em}
-.dc-lineval b{font-weight:760;font-size:17px;letter-spacing:-.03em;min-width:26px;text-align:left}
-.dc-lineval b:last-child{text-align:right}
-.dc-meter{display:flex;gap:3px;border-radius:6px;overflow:hidden;height:7px;margin-top:7px}
-.dc-meter span{display:block;background:var(--dc-a);border-radius:5px}.dc-meter span+span{background:var(--dc-b)}
-.dc-meter.dc-zero,.dc-meter.dc-empty{background:var(--line)}.dc-meter.dc-empty{height:1px}
-.dc-notes{padding:12px 0;color:var(--muted);font-size:13px}
-.dc-chart{padding:17px 19px 16px}.dc-chart h3{font-size:18px}.dc-headchart span{font-size:13px;color:var(--muted)}
-.dc-graph{position:relative;width:100%;margin:14px 0 4px}.dc-graph svg{display:block;width:100%;height:93px;overflow:visible}
-.dc-graph input{position:absolute;inset:-5px 0 0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
-.dc-graph:focus-within{outline:2px solid var(--dc-b);outline-offset:6px;border-radius:4px}
-.dc-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;font-weight:530}
-#dayView .dc-goalpoint{margin-top:13px;width:100%;border-top:1px solid var(--line);text-align:left;padding-top:12px;gap:10px}
-#dayView .dc-goalpoint>span{display:grid;gap:1px;font-weight:670;font-size:14px;line-height:1.21}
-#dayView .dc-goalpoint small{color:var(--muted);font-size:12px;font-weight:530}
-#dayView .dc-goalpoint b{background:var(--sy-soft);padding:7px 10px;border-radius:11px;color:var(--dc-tone);margin-left:auto;white-space:nowrap}
-.dc-events{padding:0 22px 6px}
-.dc-events h3{font-size:14px;letter-spacing:-.016em;color:var(--dc-tone);padding:15px 0 7px;display:flex;justify-content:space-between;gap:14px;align-items:center}
-.dc-events h3:after{content:"";height:1px;background:var(--line);flex:1}
-.dc-entry{display:grid;grid-template-columns:51px 30px minmax(0,1fr) auto;gap:10px;align-items:start;padding:16px 0;line-height:1.32}
-.dc-entry+.dc-entry{border-top:1px solid var(--line)}
-.dc-entry time{font-size:14px;font-weight:630;color:var(--muted);padding-top:2px}.dc-entry .dc-mark{width:29px;height:29px}
-.dc-entry h4{font-size:16px;margin:0;letter-spacing:-.023em;line-height:1.28}.dc-entry h4 span{font-size:13px;color:var(--muted);font-weight:600;white-space:nowrap}
-.dc-entry p{font-size:14px;color:var(--muted);line-height:1.4;margin-top:5px}
-.dc-result{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;min-width:56px;min-height:32px;border-radius:10px;font-size:16px;font-weight:780;color:var(--dc-tone);background:var(--sy-soft)}
-.dc-result.dc-pen{font-size:14px;color:var(--ink);background:var(--sunk);border:1px solid var(--line)}
-.dc-situation{font-size:12px;display:inline-flex;color:var(--dc-tone);font-weight:660;margin-top:6px}
-.dc-noevents{text-align:center;padding:38px 10px;font-weight:570;color:var(--muted)}
-.dc-entry.dc-selected{background:var(--sy-soft);box-shadow:12px 0 var(--sy-soft),-12px 0 var(--sy-soft);border-radius:11px}
-#dayView .dc-tabs button[aria-pressed=true]{box-shadow:none;background:transparent}#dayView .dc-periods button[aria-pressed=true]{box-shadow:none}.dc-view .dc-sticker{display:grid}.dc-sticker.dc-mark,.dc-sticker.dc-crest{border-radius:8px;overflow:hidden}.dc-crest img{padding:2px}.dc-mark img{padding:1px}.dc-view h2.dc-main-score{color:var(--ink)}.dc-view .dc-entry p{overflow-wrap:anywhere}.dc-view .dc-main-score{white-space:nowrap}.dc-wide .dc-main-score{font-size:clamp(24px,8.5cqw,47px);gap:3px}.dc-view .dc-entry h4{font-family:var(--body)}.dc-view .dc-lineval b{white-space:nowrap}.dc-view .dc-graph input{touch-action:pan-y}.dc-legend span{min-width:0}.dc-legend span:last-child{justify-content:flex-end}
-.dc-chart{display:block;padding:17px 16px 13px;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none}
-.dc-day-short,.dc-all-short,.dc-p-short{display:none}
-@container dc (max-width:490px){
-.dc-graph svg{height:73px}#dayView .dc-goalpoint{margin-top:6px;padding-top:8px;min-height:46px}
-.dc-top{padding:15px 11px 11px}.dc-ice{height:calc(100% - 65px)}.dc-headscore{margin:15px 0 17px;grid-template-columns:1fr minmax(91px, .83fr) 1fr;gap:4px}
-.dc-crest{width:66px;height:65px}.dc-club{font-size:15px;gap:6px;line-height:1.12;text-wrap:balance}.dc-main-score{font-size:43px;gap:6px;line-height:1.04}
-.dc-board-state{font-size:12px;padding:3px 8px;min-height:23px}#dayView .dc-periods button{min-height:55px;gap:2px;letter-spacing:-.025em}#dayView .dc-periods button b{font-size:16px}.dc-periods .dc-ico{width:18px;height:18px}
-#dayView .dc-tabs button{font-size:15px;min-height:52px}.dc-tabs{padding:0 10px;gap:6px}
-.dc-compare{padding:0 16px 13px}.dc-stat{padding:9px 0}.dc-lineval{font-size:14px}.dc-legend{font-size:14px;padding-top:17px}
-.dc-events{padding:0 15px 8px}.dc-entry{gap:7px;grid-template-columns:43px 25px minmax(0,1fr) auto;padding:14px 0}.dc-entry time{font-size:13px}.dc-entry h4{font-size:15px}.dc-entry p{font-size:14px}.dc-entry .dc-mark{width:24px;height:24px}.dc-result,.dc-result.dc-pen{font-size:14px;min-height:29px;min-width:47px}
-}
-@container dc (max-width:332px){.dc-league-top{gap:5px;font-size:12px}.dc-club{font-size:14px}.dc-main-score{font-size:36px}.dc-headscore{grid-template-columns:1fr 77px 1fr}.dc-crest{width:57px;height:57px}.dc-board-state{font-size:12px;padding:3px 5px;letter-spacing:-.04em}.dc-periods{gap:3px}#dayView .dc-periods button{font-size:12px;border-radius:10px}#dayView .dc-periods button b{font-size:15px}.dc-top{padding-inline:6px}.dc-tabs{padding-inline:5px;gap:3px}#dayView .dc-tabs button{font-size:14px;gap:3px}.dc-tabs span{font-size:12px;padding-inline:3px}.dc-events,.dc-compare{padding-inline:12px}.dc-entry{gap:5px;grid-template-columns:40px 22px minmax(0,1fr) auto}.dc-entry .dc-mark{width:21px;height:21px}.dc-legend,.dc-lineval{font-size:13px}.dc-entry h4{font-size:14px}}
-@container dc (max-width:419px){
- .dc-periods:has([data-dp="4"]) .dc-all-long{display:none}
- .dc-periods:has([data-dp="4"]) .dc-all-short{display:block}
- #dayView .dc-periods button[data-dp="4"]{flex:.79;min-width:44px}
- #dayView .dc-periods:has([data-dp="4"]) button[data-dp="0"]{flex:.88;min-width:46px}
-}
-@container dc (max-width:348px){.dc-day-full{display:none}.dc-day-short{display:inline}.dc-league-top{gap:4px}}
-@container dc (max-width:319px){
- .dc-periods{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
- .dc-p-long,.dc-all-long{display:none}.dc-p-short,.dc-all-short{display:block}
- .dc-mark .dc-fallback{font-size:8px;letter-spacing:-.03em;white-space:nowrap}
- #dayView .dc-periods button{white-space:nowrap;padding:1px;line-height:1.12}
- #dayView .dc-tabs button{font-size:13px}
- .dc-club{font-size:13px}
- .dc-entry{grid-template-columns:38px 22px minmax(0,1fr) auto}
-}
-@container dc (max-width:279px){
- #dayView .dc-tabs button{flex-wrap:wrap;align-content:center;gap:3px;font-size:12px}
- .dc-entry{grid-template-columns:36px 18px minmax(0,1fr) auto}.dc-entry .dc-mark{width:18px;padding:0}.dc-mark .dc-fallback{font-size:7px}
- .dc-headscore{grid-template-columns:1fr 76px 1fr}.dc-events,.dc-compare{padding-inline:7px}
-}
-
 #dayView .d-head{display:grid;grid-template-columns:36px auto 36px;min-height:36px;align-items:center}
 #dayView .d-head button{display:flex;align-items:center;justify-content:center;min-height:36px;border-radius:13px;background:var(--sunk);border:1px solid var(--line);color:var(--ink)}
 #dayView .d-left svg{transform:rotate(180deg)}
@@ -604,8 +472,8 @@ html:has(#zvPlayer[open]){overflow:hidden}
 #dayView .d-week button,#dayView .d-grid button{height:48px;border-radius:13px;align-items:center;justify-content:center;gap:2px;display:flex;flex-direction:column;position:relative}
 #dayView .d-week small,#dayView .d-grid small{color:var(--muted);font-size:11.5px;font-weight:560;text-align:center}
 #dayView .d-week b,#dayView .d-grid b{font:700 15px/1.15 var(--display);font-variant-numeric:tabular-nums}
-#dayView #dayList button[aria-pressed=true]{color:var(--accent-ink);background:var(--accent);box-shadow:0 3px 10px #00361a1c}
-#dayView #dayList button[aria-pressed=true] small{color:var(--accent-ink)}
+#dayView button[aria-pressed=true]{color:var(--accent-ink);background:var(--accent);box-shadow:0 3px 10px #00361a1c}
+#dayView button[aria-pressed=true] small{color:var(--accent-ink)}
 #dayView .dm{border-top:1px solid var(--line);margin:8px 0 10px;padding-top:8px}
 #dayView .dm .d-head{text-align:center;font-size:14px}
 #dayView .d-grid{gap:2px}
@@ -642,7 +510,13 @@ html:has(#zvPlayer[open]){overflow:hidden}
 #dayView .d-club b{margin-left:auto;font-size:16px;font-family:var(--display);color:var(--muted);font-weight:620}
 #dayView .d-club b.won{color:var(--ink);font-weight:830}
 #dayView .d-our .d-club b.won{color:var(--accent)}
-#dayView .d-location{color:var(--muted);font-size:12px;font-weight:580;text-align:center}
+#dayView .d-details{border-top:1px solid var(--line);margin:0 9px;padding:10px 0;font-size:12px}
+#dayView .d-location{color:var(--muted);font-weight:580;text-align:center}
+#dayView .d-mini{display:flex;gap:4px;margin-top:9px}
+#dayView .d-mini span{flex:1;display:flex;flex-direction:column;align-items:center;padding:6px 0;background:var(--sunk);font-size:11.5px;color:var(--muted);border-radius:9px}
+#dayView .d-mini b{font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+#dayView .d-goals>div{display:grid;grid-template-columns:45px 35px 1fr;gap:7px;align-items:baseline;font-weight:630;margin-top:9px;font-size:13px}
+#dayView .d-goals time,#dayView .d-goals small{color:var(--muted);font-size:12px;display:block;font-weight:490}
 #dayView .d-blank{display:grid;justify-items:center;gap:13px;padding:24px 12px;text-align:center}
 #dayView .d-blank .d-ico{color:var(--accent);width:34px;height:34px}
 #dayView .d-blank button{padding:12px;font-size:13px;font-weight:660;background:var(--accent);color:var(--accent-ink);border-radius:13px}
@@ -1616,14 +1490,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
   <!-- ПЛАН НА МАТЧ -->
   <section class="view" id="v-games" aria-label="Матч" hidden>
     <div class="teampick lite-only"></div>
-    <div class="lite-only" id="dayView" data-notr hidden>
-      <div id="dayList"></div>
-      <div id="dayDetail" hidden>
-        <div class="d-tools"><button type="button" data-dayback><svg class="d-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Матчи дня</span></button>
-          <span class="d-status" role="status"></span><button data-dayretry type="button" hidden>Обновить</button></div>
-        <div class="d-protocol"></div>
-      </div>
-    </div>
+    <div class="lite-only" id="dayView" data-notr hidden></div>
     <div class="zc-list lite-only" id="zcList" hidden></div>
     <div class="tmbox lite-only" id="teamGames" hidden></div>
     <div class="livefeed" id="zvFeedGames" role="log" aria-live="polite" hidden></div>
@@ -1919,7 +1786,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.202";
+const APP_VERSION="1.115.203";
 const UPDATED={n:10,date:"20 декабря 2026",table:"20 декабря",after:"матча с Адмирал (19 декабря, 2:1 ОТ)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7257,288 +7124,23 @@ const matchDays=(()=>{
       <div class="d-grid">${weekday().map(x=>"<small>"+x+"</small>").join("")}${cells}</div>
       <div class="d-foot"><span>${t("Точка — есть игры","Dot marks games in")} ${leagues()[league]}</span>${clampDay(today)===today?`<button data-dpick="${today}">${t("Сегодня","Today")}</button>`:""}</div></div>`
   }
-  // Выбор периода и события локален. Протокол не участвует в работе бота.
-  const dayCard=(()=>{
-    let view,g,period=0,tab=0,point=0,picked="",marked="";
-    const pair=a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isInteger(n)&&n>=0);
-    const compact=a=>pair(a)?a.join(" : "):"";
-    const stage=n=>n===4?t("ОТ","OT"):t(n+" период","P"+n);
-    const clock=s=>[Math.floor(s/60),s%60].map(n=>String(n).padStart(2,"0")).join(":");
-    const who=s=>s==="Командный штраф"?t(s,"Bench minor"):teamName(String(s||""));
-    const person=(s,n)=>who(s)+(n?` <span>${t("№","#")}${esc(n)}</span>`:"");
-    const eventKey=e=>pair(e?.score)?e.score.join(":"):"";
-    function logo(side,big=false){
-      const n=side?g.away:g.home, u=String(g.logoUrls?.[side]||"");
-      const img=/^https:\/\/img\.khl\.ru\/teams\/ru\/\d+\/\d+\/\d+\.png$/.test(u)?`<img src="${esc(u)}" alt="" referrerpolicy="no-referrer">`:"";
-      const letters=String(n||"").replace(/^(?:ХК|МХК) /,"").slice(0,3).toUpperCase();
-      return `<span class="dc-sticker dc-${big?"crest":"mark"}" ${big?'aria-hidden="true"':'role="img" aria-label="'+who(n)+'"'}><span class="dc-fallback">${who(letters)}</span>${img}</span>`
-    }
-    function board(){
-      const team=side=>`<div class="dc-club">${logo(side,true)}<span>${who(side?g.away:g.home)}</span></div>`;
-      const got=pair(g.score), live=got&&g.live&&!g.stale;
-      const status=()=>{
-        if(g.stale)return t("Нет обновлений","Not updated");
-        if(!got){
-          const future=g.date>ufaDay(Date.now())||Date.parse(g.date+"T"+g.time+":00+05:00")>Date.now();
-          return future?t("По расписанию","Scheduled"):t("Счёт уточняется","Score pending")
-        }
-        const s=live?g.stage:g.extra;
-        if(s==="Б")return t("Буллиты","Shootout");
-        if(s==="ОТ")return t("Овертайм","Overtime");
-        if(!live)return t("Завершён","Final");
-        if(s==="П")return t("Перерыв","Break");
-        return /^[1-3]$/.test(s)?stage(+s):t("В игре","Live")
-      };
-      const league=LANG==="en"?({"КХЛ":"KHL","ВХЛ":"VHL","МХЛ":"MHL"}[g.league]||g.league):g.league;
-      const info=[`<strong>${esc(league)}</strong>`,`<span class="dc-day-full">${esc(title(g.date,{day:"numeric",month:"long"}))}</span><span class="dc-day-short">${esc(g.date.slice(5).split("-").reverse().join("."))}</span>`,who(g.city),g.time?esc(g.time)+t(" по Уфе"," Ufa"):""].filter(Boolean);
-      const score=got?g.score.join("<i>:</i>"):"—";
-      const periods=g.periods?.slice(0,4)||[];
-      const series=g.extra==="Б"||g.stage==="Б";
-      const rink=`<svg class="dc-ice" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="0 0 600 200">
- <g fill="none" stroke="currentColor" stroke-width="1.35">
- <rect x="3" y="3" width="594" height="194" rx="52"/><circle cx="300" cy="100" r="41"/><circle cx="300" cy="100" r="4" fill="currentColor"/>
- <path d="M300 3v194M186 3v194M414 3v194M47 4v192M553 4v192M47 80a20 20 0 0 1 0 40M553 80a20 20 0 0 0 0 40"/>
- <circle cx="104" cy="52" r="33"/><circle cx="104" cy="148" r="33"/><circle cx="496" cy="52" r="33"/><circle cx="496" cy="148" r="33"/>
- <g fill="currentColor"><circle cx="104" cy="52" r="3"/><circle cx="104" cy="148" r="3"/><circle cx="496" cy="52" r="3"/><circle cx="496" cy="148" r="3"/><circle cx="218" cy="52" r="3"/><circle cx="218" cy="148" r="3"/><circle cx="382" cy="52" r="3"/><circle cx="382" cy="148" r="3"/></g></g></svg>`;
-      const puck=`<svg class="dc-ico" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="0 0 24 24"><ellipse cx="12" cy="9" rx="9" ry="4"/><path d="M3 9v6c0 2.2 4 4 9 4s9-1.8 9-4V9"/></svg>`;
-      return `${rink}<div class="dc-league-top">${info.join("<i></i>")}</div>
-        <div class="dc-headscore">${team(0)}<div class="dc-center${got&&Math.max(...g.score)>9?" dc-wide":""}"><h2 class="dc-main-score" aria-live="polite">${score}</h2><div class="dc-board-state${live?" dc-live":""}">${status()}</div></div>${team(1)}</div>
-        ${periods.length?`<div class="dc-periods" role="group" aria-label="${t("Счёт и выбор периода","Scores and period filter")}">
-          <button type="button" data-dp="0" aria-pressed="${!period}">${puck}<span class="dc-all-long">${t("Весь матч","All")}</span><span class="dc-all-short">${t("Матч","All")}</span></button>
-          ${periods.map((a,i)=>`<button type="button" data-dp="${i+1}" aria-pressed="${period===i+1}"><span class="dc-p-long">${stage(i+1)}</span><span class="dc-p-short">${i===3?stage(4):t((i+1)+"-й",stage(i+1))}</span><b>${compact(a)||"—"}</b></button>`).join("")}</div>`:""}
-        ${series&&pair(g.shootout)?`<div class="dc-shootout">${t("Буллиты","Shootout")} · ${compact(g.shootout)}</div>`:""}`
-    }
-    const fields=[
-      ["sog","Броски в створ","Shots on goal"],["shots","Все броски","Shot attempts"],["fo","Выигранные вбрасывания","Faceoffs won"],
-      ["blocks","Блокированные броски","Blocked shots"],["hits","Силовые приёмы","Hits"],["pim","Штраф, мин","Penalty minutes"],
-      ["pp","Голы в большинстве","Power play goals"],["ppc","Попытки большинства","Power plays"],["sh","Голы в меньшинстве","Short-handed goals"],
-      ["takeaways","Отборы","Takeaways"],["interceptions","Перехваты","Interceptions"],["giveaways","Потери","Giveaways"],["attack","Время в атаке","Time on attack"]
-    ];
-    const empty=s=>`<p class="dc-noevents">${s}</p>`;
-    function stats(){
-      const s=period?g.periodStats?.[period-1]:g.stats;
-      if(!fields.some(([k])=>pair(s?.[k])))return empty(period?t("Статистика периода пока недоступна","Period stats unavailable"):t("Статистика появится после публикации лигой","Waiting for league statistics"));
-      let missing=false;
-      const rows=fields.map(([k,ru,en])=>{
-        const vals=pair(s[k])?s[k]:null;
-        if(!vals&&(!period||!pair(g.stats?.[k])||k==="ppc"||k==="sh"))return "";
-        if(!vals)missing=true;
-        const display=vals?.map(n=>k==="attack"?clock(n):n)||["—","—"], sum=vals?vals[0]+vals[1]:0;
-        return `<div class="dc-stat" data-key="${k}"><div class="dc-lineval"><b>${display[0]}</b>${t(ru,en)}<b>${display[1]}</b></div>
-          <div aria-hidden="true" class="dc-meter${!vals?" dc-empty":!sum?" dc-zero":""}">${sum?`<span style="flex:${vals[0]}"></span><span style="flex:${vals[1]}"></span>`:""}</div></div>`
-      }).join("");
-      return `<div class="dc-compare"><div class="dc-legend"><span>${who(g.home)}</span><span>${who(g.away)}</span></div>${rows}${missing?`<div class="dc-notes">${t("Показатели с прочерком подтверждены только за весь матч.","Values marked with a dash are available for the full game only.")}</div>`:""}</div>`
-    }
-    const penalties={"Толчок клюшкой":"Cross-checking","Атака в область головы и шеи":"Checking to the head or neck","Неспортивное поведение":"Unsportsmanlike conduct","Драка":"Fighting","Игра высоко поднятой клюшкой":"High-sticking","Задержка соперника":"Holding","Задержка игры":"Delay of game","Сдвиг ворот":"Displacing the goal","Задержка соперника клюшкой":"Hooking","Подножка":"Tripping","Грубость":"Roughing","Нарушение численного состава":"Too many players on the ice","Удар клюшкой":"Slashing","Блокировка":"Interference","Выброс шайбы":"Puck over glass","Атака игрока, не владеющего шайбой":"Interference","Задержка клюшки соперника":"Holding the stick","Толчок на борт":"Boarding","Атака сзади":"Checking from behind","Удар локтем":"Elbowing","Атака коленом":"Kneeing","Неправильная атака":"Charging","Дисциплинарный штраф":"Misconduct"};
-    function events(rows,goals,pending){
-      if(!rows.length){
-        if(pending)return empty(goals?t("Ожидаем данные о голах","Waiting for scoring details"):t("Ожидаем данные об удалениях","Waiting for penalty details"));
-        return empty(goals?t("Голов нет","No goals"):t("Удалений нет","No penalties"))
-      }
-      let prev=0;
-      return `<div class="dc-events">`+rows.map(e=>{
-        const h=prev!==e.period?`<h3>${e.period===4?t("Овертайм","Overtime"):stage(e.period)}</h3>`:"";
-        prev=e.period;
-        const a=e.assists||[],strength=e.strength||"";
-        const sl=strength.includes("БОЛ")?t("В большинстве","Power play"):strength.includes("МЕН")?t("В меньшинстве","Short-handed"):"";
-        const note=[sl,e.empty||strength.includes("ПВ")?t("В пустые ворота","Empty net"):""].filter(Boolean).join(" · ");
-        const reason=LANG==="en"&&Object.hasOwn(penalties,e.reason)?penalties[e.reason]:esc(e.reason||"");
-        const detail=goals?(a.length?`<p>${a.length>1?t("Передачи","Assists"):t("Передача","Assist")}<br>${a.map((n,j)=>person(n,e.assistNums?.[j])).join(", ")}</p>`:
-          g.live||pending||!Array.isArray(e.assists)?"":`<p>${t("Без передач","Unassisted")}</p>`):
-          `<p>${reason}</p>${e.servedBy?`<p>${t("Отбывал","Served by")} ${person(e.servedBy,e.servedNum)}</p>`:""}`;
-        const key=goals?eventKey(e):"",value=goals?compact(e.score):e.min?esc(e.min)+t(" мин"," min"):"";
-        return h+`<div class="dc-entry${key&&key===marked?" dc-selected":""}" ${key?'data-de="'+key+'"':""}><time>${esc(e.time||"")}</time>${logo(e.side)}<div>
-          <h4>${e.who?person(e.who,e.num):t("Игрок уточняется","Player pending")}</h4>${detail}${note?`<span class="dc-situation">${note}</span>`:""}</div>
-          ${value?`<span class="dc-result${goals?"":" dc-pen"}">${value}</span>`:""}</div>`
+  function details(r){
+    if(!r)return "";
+    const [,extra,periods,shots,goals]=r;
+    const mini=(name,pair)=>`<span>${name}<b>${esc(pair.join(":"))}</b></span>`;
+    const stats=periods.map((pair,j)=>mini(j===3?t("ОТ","OT"):j+1+t(" пер."," P"),pair));
+    if(shots.length)stats.push(mini(t("В створ","SOG"),shots));
+    let html=stats.length?'<div class="d-mini">'+stats.join("")+"</div>":"";
+    if(goals.length){
+      const sum=[0,0];
+      html+='<div class="d-goals">'+goals.map(([s,k,p,assists,power])=>{
+        sum[k]++;const time=String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
+        return `<div><time>${esc(time)}</time><b>${sum.join(":")}</b><span>${teamName(p)}${power==="БОЛ"?t(" · БОЛ"," · PP"):""}${assists.length?"<small>"+assists.map(teamName).join(", ")+"</small>":""}</span></div>`
       }).join("")+"</div>"
     }
-    const endTime=()=>Math.max(g.extra||g.stage==="ОТ"||g.stage==="Б"?3900:3600,g.goals[g.goals.length-1].seconds);
-    function chart(){
-      const end=endTime(),max=Math.max(...g.score,1);
-      const x=s=>6+288*s/end,y=n=>84-74*n/max;
-      let shape="";
-      for(const sec of [0,1200,2400,3600]){
-        shape+=`<path stroke="var(--line)" stroke-dasharray="3 3" d="M${x(sec)} 3V87"/>`
-      }
-      // Не продлеваем линию живого счёта до финальной сирены.
-      const last=g.live?Math.max(...g.goals.map(e=>e.seconds)):end;
-      for(const side of [0,1]){
-        const color=side?"var(--dc-b)":"var(--dc-a)";
-        const line=g.goals.filter(z=>z.side===side);
-        shape+=`<path fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M6 84${line.map(e=>`H${x(e.seconds)}V${y(e.score[side])}`).join("")}H${x(last)}"/>`;
-        for(const e of line)shape+=`<circle cx="${x(e.seconds)}" cy="${y(e.score[side])}" r="3.8" fill="${color}" stroke="var(--solid)" stroke-width="1.4"/>`
-      }
-      return `<div class="dc-chart"><div class="dc-headchart"><h3>${t("Ход счёта","Scoring timeline")}</h3><span>${t("Выберите гол","Select a goal")}</span></div>
-        <div class="dc-graph"><svg viewBox="0 0 300 92" preserveAspectRatio="none" aria-hidden="true">${shape}<g class="dc-target"></g></svg>
-        <input type="range" min="0" max="${end}" value="${g.goals[point].seconds}" aria-label="${t("Гол на графике","Goal on timeline")}"></div>
-        <div class="dc-axis" aria-hidden="true"><span>0′</span><span>20′</span><span>40′</span><span>${end>3600?stage(4):"60′"}</span></div>
-        <button type="button" class="dc-goalpoint" title="${t("Открыть гол и передачи","See scorer and assists")}"></button></div>`
-    }
-    function trace(){
-      const el=view.querySelector(".dc-chart");if(!el)return;
-      const e=g.goals[point],slider=el.querySelector("input");
-      const cx=6+288*e.seconds/endTime(),cy=84-74*e.score[e.side]/Math.max(...g.score,1);
-      el.querySelector(".dc-target").innerHTML=`<circle cx="${cx}" cy="${cy}" r="6" fill="var(--solid)" stroke="${e.side?"var(--dc-b)":"var(--dc-a)"}" stroke-width="3"/>`;
-      slider.setAttribute("aria-valuetext",e.time+" "+e.who+" "+compact(e.score));
-      el.querySelector(".dc-goalpoint").innerHTML=logo(e.side)+`<span>${who(e.who)}<small>${esc(e.time)} · ${stage(e.period)}</small></span><b>${compact(e.score)}</b>`;
-      slider.oninput=()=>{
-        const val=+slider.value;
-        point=g.goals.reduce((best,r,j)=>Math.abs(r.seconds-val)<Math.abs(g.goals[best].seconds-val)?j:best,0);
-        picked=eventKey(g.goals[point]);trace()
-      };
-      slider.onchange=()=>{slider.value=g.goals[point].seconds};
-      slider.onkeydown=ev=>{
-        if(!["ArrowLeft","ArrowDown","ArrowRight","ArrowUp","End","Home"].includes(ev.key))return;
-        ev.preventDefault();point=ev.key==="Home"?0:ev.key==="End"?g.goals.length-1:Math.max(0,Math.min(g.goals.length-1,point+(["ArrowLeft","ArrowDown"].includes(ev.key)?-1:1)));
-        picked=eventKey(g.goals[point]);slider.value=g.goals[point].seconds;trace()
-      }
-    }
-    function put(selector,html){
-      const node=view.querySelector(selector);
-      if(node._dcHtml!==html){node.innerHTML=html;node._dcHtml=html}
-    }
-    function render(){
-      const active=document.activeElement;
-      const focus=view.contains(active)?active:null;
-      const oldPoint=g.goals.findIndex(e=>picked&&eventKey(e)===picked);
-      point=oldPoint<0?g.goals.length-1:oldPoint;
-      if(oldPoint<0)picked=marked="";
-      const rows=[g.goals,g.pens].map(a=>a.filter(e=>!period||e.period===period));
-      const totals=period?g.periods?.[period-1]:g.score;
-      const series=!period&&(g.extra==="Б"||g.stage==="Б")&&pair(totals)&&totals[0]!==totals[1];
-      const expected=pair(totals)?totals.map((n,i)=>n-(series&&n>totals[1-i]?1:0)):null;
-      const goalsOK=expected&&expected.every((n,i)=>rows[0].filter(e=>e.side===i).length===n);
-      const pim=(period?g.periodStats?.[period-1]:g.stats)?.pim;
-      const pending=[!goalsOK||g.partial||!g.score, g.partial||!g.score||!rows[1].length&&(!pair(pim)||pim.some(Boolean))];
-      put(".dc-top",board());
-      put(".dc-tabs",[t("Статистика","Stats"),t("Голы","Goals"),t("Удаления","Penalties")].map((n,i)=>{
-        const show=i&&(!pending[i-1]||rows[i-1].length);
-        return `<button type="button" data-dt="${i}" aria-pressed="${i===tab}">${n}${show?`<span>${rows[i-1].length}</span>`:""}</button>`
-      }).join(""));
-      const plot=tab===1&&!period&&goalsOK&&g.goals.length&&g.goals.every(e=>pair(e.score)&&Number.isInteger(e.seconds));
-      put(".dc-plot",plot?chart():"");
-      put(".dc-body",tab?events(rows[tab-1],tab===1,pending[tab-1]):stats());
-      trace();
-      if(focus&&!focus.isConnected){
-        const d=focus.dataset;
-        const q=d.dp!=null?'[data-dp="'+d.dp+'"]':d.dt!=null?'[data-dt="'+d.dt+'"]':focus.matches("input")?".dc-graph input":focus.matches(".dc-goalpoint")?".dc-goalpoint":".dc-selected";
-        view.querySelector(q)?.focus({preventScroll:true})
-      }
-    }
-    function choose(ev){
-      const btn=ev.target.closest("button");if(!btn)return;
-      if("dp" in btn.dataset){period=+btn.dataset.dp;marked="";render()}
-      else if("dt" in btn.dataset){tab=+btn.dataset.dt;marked="";render()}
-      else if(btn.matches(".dc-goalpoint")){
-        picked=marked=eventKey(g.goals[point]);render();
-        const row=view.querySelector(".dc-selected");
-        if(row){row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:"center"})}
-      }
-    }
-    function clear(){
-      view?.remove();view=g=null;period=tab=point=0;picked=marked=""
-    }
-    function draw(root,data,reset){
-      if(reset)clear();
-      if(!view||view.parentElement!==root){
-        view=document.createElement("div");view.className="dc-view";view.setAttribute("data-notr","");
-        view.innerHTML=`<div class="dc-top dc-card"></div><div class="dc-card dc-information"><div class="dc-tabs" role="group" aria-label="${t("Раздел матча","Game section")}"></div><div class="dc-plot"></div><div class="dc-body"></div></div>`;
-        view.addEventListener("click",choose);
-        view.addEventListener("error",ev=>{if(ev.target.matches(".dc-sticker img"))ev.target.remove()},true);
-        root.replaceChildren(view)
-      }
-      g={...data,goals:data.goals||[],pens:data.pens||[]};
-      if(period>(g.periods?.length||0))period=0;
-      render()
-    }
-    return {draw,clear}
-  })();
-
-  // Лента и открытая карточка запрашиваются отдельно. Обновление ленты не пересоздаёт вкладки.
-  const dayList=day.querySelector("#dayList"),detail=day.querySelector("#dayDetail");
-  const region=detail.querySelector(".d-protocol"),note=detail.querySelector(".d-status");
-  let current=null;
-  function scoreboard(item){
-    const [time,home,away,city,r]=item, score=r?.[0], live=!!r?.[5], sum=[0,0];
-    const goals=(r?.[4]||[]).map(([seconds,side,who,assists,strength],id)=>{
-      sum[side]++;
-      const time=[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
-      return {time,seconds,period:Math.min(4,Math.floor(seconds/1200)+1),who,side,assists,strength,id,score:sum.slice()}
-    });
-    return {date:selected,time,home,away,city,score:score||null,live,league:leagues()[league],partial:true,
-      extra:live?"":r?.[1]||"",stage:live?r[1]:"",periods:r?.[2]||[],stats:r?.[3]?.length?{sog:r[3]}:{},goals,pens:[],periodStats:[]}
+    return html
   }
-  function renderCard(reset=false){
-    if(!current)return;
-    const c=current,item=data(selected)[league].find(m=>m[1]===c.home&&m[2]===c.away);
-    if(!item||selected!==c.date||league!==c.league){closeCard(false);return}
-    const base=scoreboard(item),g=c.game;
-    const conflict=base.score&&g&&(!base.live&&(g.live||String(g.score)!==String(base.score))||
-      base.live&&g.live&&!error&&c.stale);
-    const game=g&&!conflict?g:base;
-    const stale=c.stale||error&&!g;
-    const msg=conflict&&!base.live?t("Сверяем итоговый протокол","Checking final report"):
-      stale?t("Нет свежих данных","Updates unavailable"):
-      c.pending&&!g?t("Загружаем протокол…","Loading details…"):
-      game.partial&&game.score?t("Лига уточняет протокол","Awaiting full report"):"";
-    note.textContent=msg||(!game.score&&!game.time?t("Время уточняется","Time TBD"):"");
-    detail.querySelector("[data-dayretry]").hidden=!stale;
-    detail.querySelector("[data-dayretry]").textContent=t("Обновить","Retry");
-    detail.querySelector("[data-dayback] span").textContent=t("Матчи дня","Games of the day");
-    dayCard.draw(region,{...game,stale:!!(stale&&game.live&&(!conflict||error))},reset)
-  }
-  function closeCard(restore=true){
-    if(!current)return false;
-    const c=current;current=null;
-    c.abort?.abort();clearTimeout(c.timer);dayCard.clear();
-    day.classList.remove("d-show");detail.hidden=true;
-    const old=dayList.querySelector(".d-game[open]");
-    if(old)old.open=false;
-    if(restore){old?.querySelector("summary")?.focus({preventScroll:true});window.scrollTo(0,c.y)}
-    return true
-  }
-  async function loadCard(){
-    const c=current;
-    if(!c||c.abort||document.hidden||day.hidden)return;
-    clearTimeout(c.timer);
-    const controller=c.abort=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
-    let delay=15000;
-    try{
-      const query=[["khl","vhl","mhl"][c.league],c.date,c.home,c.away].map(encodeURIComponent).join("/");
-      const response=await fetch("/api/public/matchdays/"+query,{cache:"no-store",signal:controller.signal});
-      if(!response.ok)throw Error("protocol");
-      const body=await response.json(),g=body.game;
-      if(current!==c)return;
-      if(g){
-        if(g.home!==c.home||g.away!==c.away||g.date!==c.date||!Array.isArray(g.score)||g.score.length!==2||
-            !g.score.every(Number.isInteger)||![g.periods,g.goals,g.pens,g.periodStats].every(Array.isArray)||!g.stats)throw Error("game");
-        if(!c.game||c.game.live||!g.live)c.game=g
-      }else if(!body.pending&&c.game?.live)c.game=null;
-      c.pending=!!body.pending;c.stale=!!body.stale;
-      if(body.pending)delay=2000;
-      else if(g&&!g.live&&!g.partial&&!c.stale)delay=c.date<next(ufaDay(Date.now()),-1)?300000:60000;
-    }catch(_){
-      c.stale=true;c.pending=false
-    }finally{
-      clearTimeout(timer);c.abort=null;
-      if(current===c){
-        c.timer=setTimeout(loadCard,delay);
-        renderCard()
-      }
-    }
-  }
-  function openCard(el){
-    if(el.open){closeCard();return}
-    closeCard(false);el.open=true;
-    const item=data(selected)[league][Number(el.dataset.row)];
-    current={home:item[1],away:item[2],league,date:selected,y:scrollY,pending:true};
-    day.classList.add("d-show");detail.hidden=false;renderCard(true);
-    detail.querySelector("[data-dayback]").focus({preventScroll:true});
-    day.scrollIntoView({block:"start"});loadCard()
-  }
-
-
-  function row([clock,home,away,city,r],index){
+  function row([clock,home,away,city,r]){
     const names=[home,away],own=names.some(n=>["Салават Юлаев","Торос","Толпар"].includes(n));
     const past=selected<ufaDay(Date.now()), x=r?.[1]||"", live=r?.[5], showScore=r&&(!live||!error);
     let badge=clock?t("Уфа","Ufa"):t("Время","Time"), status=clock?t("По расписанию","Scheduled"):t("Время уточняется","Time TBD");
@@ -7556,23 +7158,23 @@ const matchDays=(()=>{
     }else if(live){badge="—";status=t("Нет свежего счёта","Score unavailable")}
     const caption=names.map((team,k)=>`<span class="d-club">${mark(team)}<span>${teamName(team)}</span>${showScore?`<b class="${r[0][k]>r[0][1-k]?"won":""}">${esc(String(r[0][k]))}</b>`:""}</span>`).join("");
     const location=[teamName(city),clock?esc(clock)+t(" по Уфе"," Ufa"):"",status].filter(Boolean).join(" · ");
-    return `<details class="d-game${own?" d-our":""}" data-row="${index}" data-fixture="${esc(names.join("|"))}"><summary><span class="d-time">${esc(clock||"—")}<small class="${live&&showScore?"d-live":""}">${badge}</small></span><span class="d-teams">${caption}</span>${prev}</summary><div class="d-location">${location}</div></details>`
+    return `<details class="d-game${own?" d-our":""}" data-fixture="${esc(names.join("|"))}"><summary><span class="d-time">${esc(clock||"—")}<small class="${live&&showScore?"d-live":""}">${badge}</small></span><span class="d-teams">${caption}</span>${prev}</summary><div class="d-details"><div class="d-location">${location}</div>${showScore?details(r):""}</div></details>`
   }
   function paint(focus="",keep=false){
     lang=LANG;
     const retry=`<button class="btn" data-dretry>${t("Обновить","Retry")}</button>`;
     if(!dates.length){
-      dayList.innerHTML=`<div class="d-card d-blank" role="status">${error?t("Не удалось загрузить расписание","Schedule unavailable")+retry:t("Загружаем расписание…","Loading schedule…")}</div>`;
+      day.innerHTML=`<div class="d-card d-blank" role="status">${error?t("Не удалось загрузить расписание","Schedule unavailable")+retry:t("Загружаем расписание…","Loading schedule…")}</div>`;
       return
     }
-    if(!keep)closeCard(false);
+    const saved=keep?[...day.querySelectorAll("details[open]")].map(d=>d.dataset.fixture):[];
     const lg=data(selected),list=lg[league],nextDate=dates.find(d=>d>selected&&count(d));
     const jump=nextDate||dates.slice().reverse().find(d=>d<selected&&count(d));
     const lanes=leagues().map((l,n)=>`<button data-dleague="${n}" aria-pressed="${n===league}">${l} <span>${lg[n].length}</span></button>`).join("");
     let start=next(selected,-3);if(start<lo)start=lo;if(next(start,6)>hi)start=next(hi,-6);
     const cells=Array.from({length:7},(_,n)=>dateButton(next(start,n),false)).join("");
     const empty=`<div class="d-blank">${cal}<b>${t("В этот день игр нет","No games on this date")}</b>${jump?`<button data-dpick="${jump}">${nextDate?t("Следующий игровой день","Next game day"):t("Предыдущий игровой день","Previous game day")} · ${title(jump,{day:"numeric",month:"long"})}</button>`:""}</div>`;
-    dayList.innerHTML=`${error?`<div class="d-foot" role="status">${t("Сохранённое расписание","Saved schedule")} ${retry}</div>`:""}
+    day.innerHTML=`${error?`<div class="d-foot" role="status">${t("Сохранённое расписание","Saved schedule")} ${retry}</div>`:""}
     <div class="d-card">
       <div class="d-head">${backButton("dstep",selected===lo)}
         <button id="dateTitle" aria-expanded="${opened}" aria-label="${title(selected)} · ${opened?t("Закрыть календарь","Close calendar"):t("Выбрать дату","Pick date")}">${cal}${title(selected)}<svg class="d-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -7584,10 +7186,7 @@ const matchDays=(()=>{
     <div class="d-count"><b role="status">${leagues()[league]} · ${total(list.length)}</b><span>${t("Время Уфы","Ufa time")}</span></div>
     <div class="d-list">${list.length?list.map(row).join(""):empty}</div>
     <p class="d-source">${t("Хозяева указаны первыми.","Home team listed first.")} <a href="${["https://www.khl.ru/","https://www.vhlru.ru/","https://mhl.khl.ru/"][league]}" target="_blank" rel="noopener noreferrer">${t("Источник","Source")} · ${leagues()[league]}</a> ${list.some(m=>!m[0])?t("Прочерк означает, что время игры не указано.","A dash means the time is unavailable."):""}</p>`;
-    if(current){
-      const entry=[...dayList.querySelectorAll(".d-game")].find(d=>d.dataset.fixture===current.home+"|"+current.away);
-      if(entry){entry.open=true;renderCard()}else closeCard(false)
-    }
+    if(saved.length)day.querySelectorAll("details").forEach(d=>{if(saved.includes(d.dataset.fixture))d.open=true});
     if(focus)day.querySelector(focus)?.focus({preventScroll:true})
   }
   function select(d,focus){
@@ -7633,20 +7232,16 @@ const matchDays=(()=>{
   function show(active){
     if(active&&day.hidden)until=0;
     day.hidden=!active;
-    if(!active){closeCard(false);return}
+    if(!active)return;
     const today=ufaDay(Date.now());
     if(!asOf){
       try{if(install(JSON.parse(localStorage.getItem(cacheKey))))error=true}catch(_){}
       paint()
-    }else if(dates.length&&asOf!==today&&selected===asOf&&!current&&!opened&&!data(selected)[league].some(m=>m[4]?.[5]))select(clampDay(today));
+    }else if(dates.length&&asOf!==today&&selected===asOf&&!opened&&!data(selected)[league].some(m=>m[4]?.[5]))select(clampDay(today));
     else if(lang!==LANG)paint("",true);
     asOf=today;refresh()
   }
   day.addEventListener("click",e=>{
-    const match=e.target.closest(".d-game summary");
-    if(match){e.preventDefault();openCard(match.parentElement);return}
-    if(e.target.closest("[data-dayback]")){closeCard();return}
-    if(e.target.closest("[data-dayretry]")){loadCard();until=0;refresh();return}
     const b=e.target.closest("button");if(!b)return;
     const a=b.dataset;
     if(a.dretry!==undefined){until=0;refresh()}
@@ -7657,17 +7252,22 @@ const matchDays=(()=>{
     else if(a.dm){const d=at(month+"-01");d.setUTCMonth(d.getUTCMonth()+Number(a.dm));month=iso(d).slice(0,7);paint('[data-dm="'+a.dm+'"]')}
   });
   day.addEventListener("keydown",e=>{
-    if(e.key==="Escape"&&current){closeCard();e.preventDefault()}
-    else if(e.key==="Escape"&&opened){opened=false;paint("#dateTitle");e.preventDefault()}
+    if(e.key==="Escape"&&opened){opened=false;paint("#dateTitle");e.preventDefault()}
     else if(e.target.matches(".d-week button")&&["ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();select(next(selected,e.key==="ArrowRight"?1:-1))}
   });
+  day.addEventListener("toggle",e=>{
+    if(e.target.tagName!=="DETAILS"||!e.target.open||day.hidden)return;
+    const box=e.target.getBoundingClientRect(),nav=document.querySelector(".wrap>nav");
+    const base=nav&&getComputedStyle(nav).position==="fixed"?nav.getBoundingClientRect().top:innerHeight;
+    const space=box.bottom-base+15;
+    if(space>0&&box.top<base)window.scrollBy(0,Math.min(space,Math.max(0,box.top-10)))
+  },true);
   // Отдельное обновление календаря не зависит от наличия матча «Салавата».
   setInterval(()=>{if(!document.hidden&&!day.hidden)show(true)},5000);
-  const resume=()=>{if(!document.hidden&&!day.hidden){until=0;show(true);loadCard()}};
-  document.addEventListener("visibilitychange",resume);
-  window.addEventListener("offline",()=>{error=true;if(current)current.stale=true;if(!day.hidden)paint("",true)});
-  window.addEventListener("online",resume);
-  return {show,back:closeCard}
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!day.hidden){until=0;show(true)}});
+  window.addEventListener("offline",()=>{error=true;if(!day.hidden)paint("",true)});
+  window.addEventListener("online",()=>{until=0;refresh()});
+  return {show}
 })();
 
 const TMK=["sal","toros","tolpar"];
@@ -8815,7 +8415,7 @@ function dragMove(name,from,to){
   new MutationObserver(paint).observe(root,{attributes:true,attributeFilter:["data-zt"]});paint();
   const home=()=>{const h=location.hash.slice(1);return !h||h==="board"||h==="game"};
   const back=()=>{try{home()?TG.BackButton.hide():TG.BackButton.show()}catch(_){}};
-  TG.BackButton.onClick(()=>{if(matchDays.back()||window.closeGoalPro?.()||closeReplay()||dynamicsApp?.back()||tacticsApp?.back())return;if(UI==="lite"&&/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
+  TG.BackButton.onClick(()=>{if(window.closeGoalPro?.()||closeReplay()||dynamicsApp?.back()||tacticsApp?.back())return;if(UI==="lite"&&/^#chat/.test(location.hash)){if(typeof zcMenu==="function"&&!document.getElementById("zcMenu").hidden)zcMenu(null);else zcClose();return}
     if(document.querySelector(".sheet:not([hidden]) [data-close]")){document.querySelector(".sheet:not([hidden]) [data-close]").click();return}location.hash=UI==="lite"?"#game":"#board"});
   addEventListener("hashchange",back);back();
 })();
