@@ -1,10 +1,14 @@
 #!/bin/bash
-# Прогон проверок CI локально: bash runchecks.sh <каталог отчёта вне репозитория>
+# Локальный запуск — bash runchecks.sh [внешний каталог отчёта].
 # В <каталог>/summary.txt — код выхода каждой проверки. index.html не должен меняться тестом add_game.
 set -u
-cd "$(git rev-parse --show-toplevel)"
-out=${1:?каталог отчёта}; mkdir -p "$out"; : > "$out/summary.txt"
-cp index.html "$out/before.html"
+cd "$(dirname "$0")/../../../.." || exit 1
+# Только уже установленные инструменты. Восстановление из ZIP тоже допустимо.
+source .claude/skills/zvenya-release/scripts/offline-env.sh || exit 1
+out=${1:-$(mktemp -d)}
+mkdir -p "$out" && : > "$out/summary.txt" || exit 1
+echo "Отчёт: $out/summary.txt"
+cp index.html "$out/before.html" || exit 1
 python3 .claude/skills/zvenya-release/scripts/check-records.py > "$out/records.txt" 2>&1; echo "records exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_owner.py > "$out/owner.txt" 2>&1; echo "owner exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_owner_stats.py > "$out/owner-stats.txt" 2>&1; echo "owner-stats exit=$?" >> "$out/summary.txt"
@@ -57,4 +61,9 @@ python3 .github/data/test_add_game.py index.html > "$out/addgame.txt" 2>&1; echo
 cmp -s index.html "$out/before.html" || echo "WARN index.html changed by test_add_game" >> "$out/summary.txt"
 node .github/data/test_season.js > "$out/season.txt" 2>&1; echo "season exit=$?" >> "$out/summary.txt"
 node .github/qa/check.js index.html "$out/shots" > "$out/check.txt" 2>&1; echo "check exit=$?" >> "$out/summary.txt"
-cat "$out/summary.txt"
+cat "$out/summary.txt" || exit 1
+# Ошибка теста или сравнения исходников должна быть видна вызывающему процессу.
+if grep -Ev '^[^ ]+ exit=0( |$)' "$out/summary.txt" >&2; then
+  echo 'Проверка не завершена полностью. См. журналы в каталоге отчёта.' >&2
+  exit 1
+fi

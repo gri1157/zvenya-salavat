@@ -1,6 +1,6 @@
 // Только диагностика. Команды запуска ограничены списком в gate.yml.
 const fs = require('node:fs');
-const { constOf, missing } = require('./match_fetch.js');
+const { constOf, missing, needsStandings } = require('./match_fetch.js');
 const { todo } = require('../khl/khl_protocols.js');
 
 const writers = ['league', 'match', 'khl-protocols', 'myscore', 'farm', 'season', 'so'];
@@ -25,12 +25,14 @@ async function plan({ html, need, league, recap, results, runs, seal, now }) {
   const first = ufa(now - 3 * 86400e3).slice(0, 10);
   // Даём закончить игру после полуночи. Сегодняшний матч никогда не собираем.
   if (local.slice(11, 16) < '04:30') return [];
-  const absent = missing(html, today).find(g => g.d >= first);
+  const pending = missing(html, today);
+  const absent = pending.find(g => g.d >= first);
   const ready = job => available(job, runs, now) ? [job] : [];
   if (absent) {
     const saved = Object.values(league.g || {}).some(g => g.d === absent.d &&
       (absent.h ? g.h : g.a) === 'Салават Юлаев' && (absent.h ? g.a : g.h) === absent.o);
-    if (saved) return ready('match');
+    // Сначала обновляем отстающую таблицу. После league сборщик запустится сам.
+    if (saved) return ready(needsStandings(html, pending) ? 'league' : 'match');
     // Повторно используем подтверждённую дату даже при неизменившемся need.json.
     if (need['нет_в_приложении']?.includes(absent.d)) return ready('league');
     return [];
