@@ -10,7 +10,7 @@ _UFA = timezone(timedelta(hours=5))
 _LIMIT = 2 * 1024 * 1024
 _BLOCKED = re.compile(r"protected|no[_-]?(?:copy|save|forward)|restricted|deleted|"
                       r"message_forwarded|message_reply|message_paid|sponsored", re.I)
-_SKIP = re.compile(r"\b(?:реклам\w*|erid|бонус\w*|гол[\s‐‑–—-]*(?:сонг|song)\w*|песн\w*|медиакуб\w*|на кубе|реакци\w*|промокод\w*|ставк\w*|winline|фонбет|"
+_SKIP = re.compile(r"\b(?:реклам\w*|erid|бонус\w*|промокод\w*|ставк\w*|winline|фонбет|"
                    r"отмен\w*|незасчит\w*|не засчит\w*|не заб\w*|чуть не|едва|"
                    r"пропуска\w*|в наши ворота|обзор|архив\w*|вспомина\w*)\b")
 _GOAL = re.compile(r"\b(?:го+л+|забива\w*|забил\w*|забросил\w*|заброшенн\w+ шайб\w*|"

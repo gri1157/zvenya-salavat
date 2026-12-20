@@ -35,19 +35,14 @@ def _dir(api):
     return Path(api.DATA) / "goal-media"
 
 
-# Съёмка трибун и гол-сонга на кубе 19.12. Отзываем только конкретный файл.
-_REJECTED = frozenset({"fccea711638d2bad63bac68b37b3d81e"})
-
-
 def lookup(api, team, d, us, them):
     """Только для отправки через Bot API."""
     with api.LOCK:
-        item = api.load(STORE).get(_key(team, d, us, them), {})
-        return {} if item.get("id") in _REJECTED else dict(item)
+        return dict(api.load(STORE).get(_key(team, d, us, them), {}))
 
 
 def _by_id(api, clip):
-    if ID.fullmatch(clip or "") and clip not in _REJECTED:
+    if ID.fullmatch(clip or ""):
         with api.LOCK:
             return next((r for r in api.load(STORE).values() if r["id"] == clip), None)
 

@@ -101,15 +101,6 @@ class GoalMedia(unittest.TestCase):
         api.load("finals")[DAY] = final
         return final
 
-    def test_withdrawn_clip(self):
-        self.finished_game()
-        bad = next(iter(clips._REJECTED))
-        api.load(clips.STORE)[clips._key(*GOAL)] = {"id": bad, "file_id": "invalid"}
-        self.assertFalse(clips.lookup(api, *GOAL))
-        self.assertFalse(clips._by_id(api, bad))
-        self.assertFalse(api._goal_file(*GOAL))
-        self.assertFalse(clips.recent(api, "sal"))
-
     def test_public_final_replays(self):
         path = "/api/public/goal-replays/" + DAY
         self.finished_game()
