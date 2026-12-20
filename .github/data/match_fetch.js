@@ -34,6 +34,13 @@ async function main() {
   const html = fs.readFileSync(file, 'utf8');
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   const todo = missing(html, today);
+  // Поздний протокол может опередить утреннюю таблицу. Обновляем её до
+  // add_game, который сверяет очки, число матчей и баланс голов с TEAMS.
+  if (todo.length && constOf(html,'LTS').t['Салават Юлаев'].gp < constOf(html,'GAMES').length + todo.length) {
+    console.log('Обновляем отстающую статистику КХЛ перед добавлением протоколов');
+    require('node:child_process').execFileSync(process.execPath,[path.join(__dirname,'league_build.js'),file],
+      {stdio:'inherit', timeout:360000});
+  }
   // ZV_FORCE=2026-12-04: выгрузить протокол матча, который уже внесён (например, дописать серию буллитов)
   for (const d of (process.env.ZV_FORCE || '').split(',').filter(Boolean)) {
     const c = constOf(html, 'CAL').find(c => c[0] === d);

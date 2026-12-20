@@ -7212,7 +7212,24 @@ class H(BaseHTTPRequestHandler):
                 for d, x in v.get("picks", {}).items():
                     if deadline_passed(d):
                         seal.setdefault(d, {})[k] = x
-            return [{"id": d, "data": {"d": d, "o": calendar().get(d, {}).get("o"), "n": len(ps), "picks": ps}} for d, ps in seal.items()]
+            # Та же зафиксированная разбивка, что и в /table. Не отдаём внутренние pid.
+            docs, ledger, pids = [], results(), load("pids")
+            # При равенстве очков /table сохраняет порядок первого появления в журнале.
+            sequence = {}
+            for match in ledger.values():
+                for pid in match.get("s", {}):
+                    sequence.setdefault(pid, len(sequence))
+            for d, ps in seal.items():
+                rows = ledger.get(d, {}).get("s", {})
+                points = {}
+                for uid in ps:
+                    row = rows.get(pids.get(uid))
+                    if row:
+                        points[uid] = {k: row[k] for k in ("mgr", "coach", "agent", "tot")}
+                docs.append({"id": d, "data": {"d": d, "o": calendar().get(d, {}).get("o"),
+                             "n": len(ps), "picks": ps, "points": points,
+                             "order": {uid: sequence[pids[uid]] for uid in points}}})
+            return docs
         return []
 
     # ----- запись
