@@ -70,6 +70,24 @@ class ParallelMatches(unittest.TestCase):
         self.sources.return_value = self.games[team][DAY], board, feed, info
         api.team_tick(team, KO + sec)
 
+    def test_old_national_settings_only_refresh_club_menu(self):
+        old = dict(on=True, m_nat="all", events_nat=["goal"], events_toros=["pen"], events_tolpar=["final"])
+        self.subs["1"] = old.copy()
+        chat = {"id": 1, "type": "private"}
+        for cmd in ("/settings", "/nat", "/check"):
+            view = api.bot_update({"message": {"chat": chat, "text": cmd}})
+            self.assertNotIn("nt|nat", str(view))
+            self.assertNotIn("Сборн", str(view))
+            self.assertNotIn("Россия", str(view))
+        for btn in ("all", "events", "goal.1", "off"):
+            api.notify_callback({"id": "q", "from": chat, "data": "nt|nat|" + btn,
+                                 "message": {"message_id": 22, "chat": chat}})
+            method, msg = self.calls[-1]
+            self.assertEqual(method, "editMessageText")
+            self.assertNotIn("nt|nat", str(msg))
+            self.assertIn("nt|tolpar|events", str(msg))
+            self.assertEqual(self.subs["1"], old)
+
     def test_national_team_during_priority_with_individual_settings_and_group(self):
         self.subs.update({
             "1": dict(on=True, events_nat=["goal"]),
@@ -81,26 +99,16 @@ class ParallelMatches(unittest.TestCase):
         self.assertTrue(api.sal_priority(KO + 5))
         board = dict(api.board_state("1-й период", 0, 0), score_only=False)
         self.tick("nat", 5, board)
-        self.assertEqual(self.recipients(), [-10])
-        self.calls.clear()
         board.update(a=1, goals=[dict(t=80, p=1, home=False, who="Иванов", ast=["Петров"], h=0, a=1)])
         self.tick("nat", 82, board)
         self.tick("nat", 90, board)
-        self.assertEqual(self.recipients(), [-10, 1])
-        for _, msg in self.calls:
-            self.assertTrue(msg["disable_notification"])
-            self.assertIn("Иванов (Петров)", msg["text"])
-        self.assertEqual(api.TL["nat"]["goals"][0]["a"], ["Петров"])
-        self.calls.clear()
         board.update(code="break_first", pens=[dict(t=95, home=True, who="Орлов", why="Подножка", min=2)])
         self.tick("nat", 1300, board)
-        self.tick("nat", 1320, board)
-        self.assertEqual(self.recipients(), [5, 5])
-        self.assertTrue(any("Подножка" in m["text"] for _, m in self.calls))
-        self.calls.clear()
         board.update(code="finished", period=3)
         self.tick("nat", 6800, board)
-        self.assertEqual(self.recipients(), [-10, 2, 5])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(api.BOTLOG, [])
+        self.assertFalse(api.load("goal_notices"))
         self.assertTrue(api.TL["nat"]["fin"])
         self.assertNotIn("nat", api.chat_tabs(KO + 6800))
 
@@ -108,7 +116,7 @@ class ParallelMatches(unittest.TestCase):
         self.games["sal"].clear()
         self.subs.update({"1": dict(on=True), "2": dict(on=True), "3": dict(on=False)})
         self.blocked.update({1, -10})
-        api.push_team("nat", "Начало матча сборной", kind="start")
+        api.push("Начало матча", kind="start")
         self.assertEqual(self.recipients(), [-10, 1, 2])
         self.assertFalse(self.subs["1"]["on"])
         self.assertFalse(api.load("groups")["-10"]["on"])
@@ -116,27 +124,28 @@ class ParallelMatches(unittest.TestCase):
         api._cache.clear()
         for key in ("toros", "tolpar", "nat"):
             api.push_team(key, "Итог", kind="final")
-        self.assertEqual(self.recipients(), [2, 2, 2])
+        self.assertEqual(self.recipients(), [2, 2])
 
     def test_new_assist_edits_only_original_still_subscribed_recipients(self):
-        self.subs.update({"1": dict(on=True, events_nat=["goal"]),
-                          "2": dict(on=True, events_nat=["goal"]),
-                          "3": dict(on=True, m_nat="off"),
-                          "4": dict(on=True, events_nat=["goal"])})
+        self.games["sal"].clear()
+        self.subs.update({"1": dict(on=True, events_toros=["goal"]),
+                          "2": dict(on=True, events_toros=["goal"]),
+                          "3": dict(on=True, m_toros="off"),
+                          "4": dict(on=True, events_toros=["goal"])})
         goal = dict(t=55, p=1, home=True, who="Иванов", ast=[], h=1, a=0)
         board = dict(api.board_state("1-й период", 1, 0), score_only=False, goals=[goal])
-        self.tick("nat", 60, board)
-        original = api.load("goal_notices")[api._notice_key("nat", DAY, 1, 0)]["sent"]
-        self.assertEqual(set(original), {"1", "2", "4", "-10"})
+        self.tick("toros", 60, board)
+        original = api.load("goal_notices")[api._notice_key("toros", DAY, 1, 0)]["sent"]
+        self.assertEqual(set(original), {"1", "2", "4"})
         target = original["2"][0]
         self.calls.clear()
-        api.event_setting("1", "nat", "goal", False)
-        api.event_setting("3", "nat", "goal", True)
+        api.event_setting("1", "toros", "goal", False)
+        api.event_setting("3", "toros", "goal", True)
         api.set_sub("4", False)
         api.load("groups")["-10"]["on"] = False
         goal["ast"] = ["Петров"]
-        self.tick("nat", 90, board)
-        self.tick("nat", 100, board)
+        self.tick("toros", 90, board)
+        self.tick("toros", 100, board)
         self.assertEqual([(method, m["chat_id"], m["message_id"]) for method, m in self.calls],
                          [("editMessageText", 2, target)])
         self.assertIn("Петров", self.calls[0][1]["text"])
@@ -152,7 +161,7 @@ class ParallelMatches(unittest.TestCase):
         self.games["sal"].clear()
         api.load("groups").clear()
         self.subs["1"] = dict(on=True, events_nat=["pen"], events_toros=["pen"], events_tolpar=["pen"])
-        for team in ("nat", "toros", "tolpar"):
+        for team in api.CHAT_FARM:
             with self.subTest(team=team):
                 self.calls.clear()
                 p = dict(t=80, team=api.CLUBS[team], home=True, who="", served="", min=2, why="Подножка")
@@ -279,8 +288,14 @@ class ParallelMatches(unittest.TestCase):
     def test_backup_score_and_correction_are_not_replayed_after_restart(self):
         self.subs.update({"1": dict(on=True, events_toros=["goal"]), "2": dict(on=True, m_toros="fin"),
                           "3": dict(on=True, m_toros="off"), "4": dict(on=False)})
-        for sec, h in [(5, 0), (20, 1), (40, 0), (80, 1)]:
+        for sec, h in [(5, 0), (20, 1), (40, 0), (60, 1)]:
             self.tick("toros", sec, api.board_state("1-й период", h, 0), sync="agree", correction=sec == 40)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(api.chat_lv("toros", DAY)["us"], 0)
+        # Одно табло после отмены не возвращает шайбу. Новый эпизод подтверждён ВХЛ.
+        goal = dict(t=72, h=1, a=0, home=True, team="Торос", who="Иванов", ast=[])
+        self.tick("toros", 80, dict(api.board_state("1-й период", 1, 0), score_only=False),
+                  dict(comp={"A": [], "B": []}, goals=[goal], pens=[]), source="ВХЛ")
         self.assertEqual(self.calls, [])
         self.assertEqual(api.chat_lv("toros", DAY)["us"], 1)
         api.LIVE.update(d=DAY, fin=True)

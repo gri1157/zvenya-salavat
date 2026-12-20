@@ -89,7 +89,7 @@ class MatchCycle(unittest.TestCase):
                     api.set_goals("111", on)
                 else:
                     api.set_team("111", k, on)
-                self.assertEqual(api.wants(self.users["111"], k, "lineup"), on)
+                self.assertEqual(api.wants(self.users["111"], k, "lineup"), on and k != "nat")
                 self.assertFalse(api.wants(self.users["111"], k, "goal"))
 
     def test_interrupted_broadcast(self):
@@ -113,6 +113,10 @@ class MatchCycle(unittest.TestCase):
                     api.push("Старт", kind="start", team=team, delivery_key=team + "|" + DAY + "|start")
                     api.push("Гол", kind="goal", team=team, goal=(DAY, 0, 1))
                     api._cache.clear()
+                if team == "nat":
+                    self.assertEqual(self.calls, [])
+                    self.assertNotIn(api._notice_key(team, DAY, 0, 1), api.load("goal_notices"))
+                    continue
                 self.assertCountEqual([cid for _, cid in self.calls], [111, 222, -1111] * 2)
                 with patch.object(api.goal_media, "cancel"):
                     api._cancel_goal(team, DAY, 0, 1)

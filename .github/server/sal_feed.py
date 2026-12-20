@@ -1,5 +1,6 @@
 """Сверка ленты «Салавата». Счёт в ключах — хозяева:гости, us/them — со стороны клуба."""
 import re
+import goal_review
 
 
 def score_key(us, them, home):
@@ -69,7 +70,7 @@ def prior_score(st, live, home):
         return live
     if st.get("board"):
         return st["board"]
-    pairs = [st.get("reserve_score")]
+    pairs = [st.get("reserve_score"), st.get("last_score")]
     if st.get("goals"):
         h, a = map(int, st["goals"][-1].split(":"))
         pairs.append([h, a] if home else [a, h])
@@ -99,10 +100,14 @@ def select(st, responses, prior, home, now, choose_board, period_codes, breaks):
     official = league_protocol(k, home) if k else None
     if official and not follows(official["goals"], st["goals"]):
         official = None
-    league = {n: k[n] for n in ("period", "code", "h", "a")} if official else None
+    league = {n: k[n] for n in ("period", "code", "h", "a")} if official and not k.get("old") else None
+    if league:
+        league["proof"] = goal_review.protocol(league, official["goals"])
+    if board and se:
+        board["proof"] = goal_review.protocol(board, se["goals"])
     boards = [("КХЛ", league), ("Спорт-Экспресс", board), ("AllHockey", responses.get("AllHockey")),
               ("LiveSport", responses.get("LiveSport"))]
-    chosen, info = choose_board(boards, prior, home, st, now, rollback_wait=30, sal=True)
+    chosen, info = choose_board(boards, prior, home, st, now)
     st["verification"] = info
     if not chosen:
         return None, None
@@ -113,14 +118,7 @@ def select(st, responses, prior, home, now, choose_board, period_codes, breaks):
 
     locked = st.get("fin") and prior.get("us") != prior.get("them")
     if info.get("correction") and not same(league):
-        # Одиночный отставший резерв не может снять гол лиги даже при длительном сбое.
-        confirmed = len(st.get("protocol_goals", [])) > h + a
-        other = len(st.get("srfeed", [])) > h + a and st.get("src") == "sr"
-        score = "%d:%d" % ((h, a) if home else (a, h))
-        votes = sum(r["score"] == score and r["period"] >= prior["period"] for r in info["sources"])
-        if ((confirmed or other) and votes < 2) or (confirmed and now - st["league_seen"] < 180):
-            st.pop("rollback", None)
-            return None, None
+        return None, None
     if locked and score_key(prior["us"], prior["them"], home) != "%d:%d" % (h, a):
         return None, None
     final = chosen["code"] == "finished"

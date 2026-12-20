@@ -110,7 +110,7 @@ class Scoreboard(SourceCase):
           <div class="se-matchcenter-matches__match-score">1 : 0&nbsp;</div></a>"""
         self.assertIsNone(api.nat_scoreboard(board, "13307"))
         self.assertIsNone(api.nat_scoreboard(board.replace("1-й перерыв", "не начался"), rec["id"]))
-        with patch.object(api, "nat_calendar", return_value={d: rec}), patch.object(api, "team_match", return_value=rec), \
+        with patch.dict(api._cache, {"sent": {}}), patch.object(api, "nat_calendar", return_value={d: rec}), patch.object(api, "team_match", return_value=rec), \
                 patch.object(api, "fetch", return_value=""), patch.object(api, "page_cached", return_value=board) as day, \
                 patch.object(api, "push_team") as send:
             api.team_tick("nat", ko + 3300)
@@ -281,7 +281,8 @@ class Resilience(unittest.TestCase):
         self.callback(8, "nt|sal|start.0")
         self.callback(8, "nt|tolpar|lineup.1")
         sb = api.load("subs")["8"]
-        self.assertTrue(api.wants(sb, "nat", "pen"))
+        self.assertFalse(api.wants(sb, "nat", "pen"))
+        self.assertNotIn("events_nat", sb)
         self.assertFalse(api.wants(sb, "toros", "goal"))
         self.assertTrue(api.wants(sb, "tolpar", "goal"))
         self.assertFalse(api.wants(sb, None, "start"))
@@ -299,7 +300,7 @@ class Resilience(unittest.TestCase):
         self.assertTrue(api.wants(sub, "toros", "goal"))
         self.assertTrue(api.wants(sub, "tolpar", "chatinv"))
         self.assertTrue(api.wants(sub, "sal", "chatinv"))
-        self.assertNotIn("chatinv", str(api.event_menu("8", "nat")))
+        self.assertNotIn("nt|nat", str(api.notify_menu("8")))
         self.assertIn("Чат · приглашения и ответы", str(api.event_menu("8", "sal")))
         api.set_team_mode("8", "tolpar", "fin")
         self.assertFalse(api.wants(sub, "tolpar", "chatinv"))
@@ -426,7 +427,27 @@ class Resilience(unittest.TestCase):
         self.assertIsNone(api.choose_board(rows[:1], prev, False, st, 210)[0])
         dropped = [("ВХЛ", dict(second, h=0))]
         self.assertIsNone(api.choose_board(dropped, prev, False, st, 220)[0])
-        self.assertTrue(api.choose_board(dropped, prev, False, st, 270)[1]["correction"])
+        for sec in (270, 320, 370, 420):
+            self.assertIsNone(api.choose_board(dropped, prev, False, st, sec)[0])
+        self.assertNotIn("review", st)
+
+    def test_last_second_review_requires_continuous_league_protocol(self):
+        prev = dict(period=2, us=1, them=0)
+        board = dict(api.board_state("2-й период", 0, 0), score_only=False, proof={})
+        for name in ("КХЛ", "ВХЛ", "МХЛ"):
+            for home in (False, True):
+                key = "1:0" if home else "0:1"
+                st = dict(goals=[key], goal_times={key: 2399})
+                rows = [(name, board), ("Спорт-Экспресс", board)]
+                for sec in (0, 35, 70, 140, 170, 205, 235, 260):
+                    result, meta = api.choose_board(rows, prev, home, st, sec)
+                    self.assertIsNone(result)
+                    self.assertFalse(meta.get("correction"))
+                self.assertTrue(api.choose_board(rows, prev, home, st, 290)[1]["correction"])
+                self.assertNotIn("review", st)
+                for sec in (310, 350, 390, 430, 470):
+                    self.assertIsNone(api.choose_board([(name, dict(board, old=True)), rows[1]], prev, home, st, sec)[0])
+                self.assertNotIn("review", st)
 
     def test_overtime_after_siren(self):
         html = ('<div class="game__status">Матч завершен</div><div class="game__score">2:1</div>'
@@ -514,7 +535,7 @@ class Resilience(unittest.TestCase):
             release.set()
         self.assertEqual(api.read_sources(*key, {"a": lambda: "duplicate"}), {"a": "finished"})
 
-    def test_nat_assist_edit(self):
+    def test_no_legacy_nat_assist_edit(self):
         api.set_sub("71", True)
         st = {"goals": [], "fin": False}
         rec = {"home": True, "o": "Казахстан"}
@@ -526,9 +547,7 @@ class Resilience(unittest.TestCase):
             api.nat_events("nat", rec, se, st, 130, False)
             api.nat_events("nat", rec, se, st, 140, False)
             send.assert_called_once()
-            self.send.assert_called_once()
-            self.assertEqual(self.send.call_args.args[0], "editMessageText")
-            self.assertIn("Никита Гусев", self.send.call_args.kwargs["text"])
+            self.send.assert_not_called()
 
 
 if __name__ == "__main__":

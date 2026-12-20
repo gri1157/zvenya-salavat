@@ -171,6 +171,90 @@ class GoalNotification(unittest.TestCase):
         self.assertFalse(api.replay_known(*GOAL))
         self.assertNotIn(CLIP, json.dumps([api.BOTLOG, api.load("delivery")]))
 
+    def test_tolpar_goal_at_3959_during_intermission(self):
+        # МХЛ 19.12, счёт и секунды по протоколу. Порядок ответов источников моделируется.
+        day = "2026-12-19"
+        rec = dict(home=False, kickoff=api.ko_at(day, "11:00"), o="Мамонты Югры")
+        dkey = day + "t-tolpar"
+        self.subs.clear()
+        self.subs["101"] = dict(on=True, events_tolpar=["goal"])
+        api.load("sent")[dkey] = dict(kick=True, p=2, fin=False, goals=["1:0", "1:1", "2:1", "3:1", "4:1"])
+        goals = []
+        for t, h, a, who in [(441, 1, 0, "Каравдин"), (1269, 1, 1, "Карасёв"), (1936, 2, 1, "Попов"),
+                             (2165, 3, 1, "Андриевский"), (2235, 4, 1, "Старостин"),
+                             (2399, 4, 2, "Михаил Дегтярёв"), (2423, 4, 3, "Ярослав Ахметов")]:
+            away = a > (goals[-1]["a"] if goals else 0)
+            goals.append(dict(t=t, h=h, a=a, who=who, home=not away, ast=[], team="Толпар" if away else rec["o"]))
+        def tick(sec, official, reserve, phase="перерыв"):
+            def board(n):
+                return api.board_state(phase, 4, n, 2)
+            on = dict(comp={"A": [], "B": []}, goals=goals[:4+official], pens=[], board=board(official))
+            reads.return_value = {"лига": on, "СЭ": (rec, dict(board(reserve), goals=goals[:4+reserve])),
+                                  "LiveSport": board(reserve)}
+            api.team_tick("tolpar", rec["kickoff"]+4700+sec)
+
+        with patch.object(api, "TL", {"tolpar": {}}), patch.object(api, "sal_priority", return_value=False), \
+                patch.object(api, "team_live_day", return_value=(day, None)), \
+                patch.object(api, "season_team", return_value={day: rec}), \
+                patch.object(api, "read_sources") as reads, patch.object(api, "farm_tg_lineup", return_value=[]):
+            tick(0, 2, 2)
+            original = api.load("goal_notices")["tolpar|" + day + "|2|4"]["sent"]
+            for sec in (15, 45, 89):
+                tick(sec, 2, 1)
+            tick(100, 1, 1)
+            api._cache.pop("sent")
+            api.TL["tolpar"].clear()
+            tick(115, 1, 1)
+            after_restart = api.TL["tolpar"].get("us")
+            tick(135, 2, 2)
+            goals[5]["ast"] = ["Уточнение"]
+            tick(145, 2, 2)
+            tick(1100, 3, 3, "3-й период")
+            sent = [x["text"].splitlines()[1] for method, x in self.calls if method=="sendMessage"]
+            self.assertEqual(sent, ["Мамонты Югры 4:2 Толпар", "Мамонты Югры 4:3 Толпар"])
+            self.assertEqual(after_restart, 2)
+            self.assertEqual(original, api.load("goal_notices")["tolpar|" + day + "|2|4"]["sent"])
+            self.assertEqual(self.methods().count("editMessageText"), 1)
+
+    def test_toros_real_review_then_old_snapshot_then_new_goal(self):
+        day, key = "2026-12-19", "toros"
+        rec = dict(home=True, kickoff=api.ko_at(day, "11:00"), o="Молот")
+        sk = day + "t-" + key
+        self.subs.clear()
+        self.subs["101"] = dict(on=True, events_toros=["goal"])
+        api.save("subs")
+        api.load("sent")[sk] = dict(kick=True, p=1, fin=False, goals=[])
+
+        def tick(sec, clock):
+            goals = [dict(t=clock, h=1, a=0, home=True, team="Торос", who="Иванов", ast=[])] if clock else []
+            board = api.board_state("1-й период", len(goals), 0)
+            on = dict(comp={"A": [], "B": []}, goals=goals, pens=[], board=board)
+            reads.return_value = {"лига": on, "СЭ": (rec, dict(board, goals=goals, score_only=False))}
+            api.team_tick(key, rec["kickoff"] + sec)
+
+        with patch.object(api, "TL", {key: {}}), patch.object(api, "sal_priority", return_value=False), \
+                patch.object(api, "team_live_day", return_value=(day, None)), \
+                patch.object(api, "season_team", return_value={day: rec}), \
+                patch.object(api, "read_sources") as reads, patch.object(api, "farm_tg_lineup", return_value=[]):
+            tick(85, 73)
+            tick(90, 0)
+            tick(105, 0)
+            self.assertEqual(self.methods(), ["sendMessage"])
+            tick(125, 0)
+            tick(137, 0)
+            api._cache.clear()
+            api.TL[key].clear()
+            tick(160, 73)
+            tick(172, 74)
+            self.assertEqual(api.TL[key]["us"], 0)
+            tick(235, 191)
+            tick(245, 191)
+            texts = [payload["text"] for method, payload in self.calls if method == "sendMessage"]
+            self.assertEqual(len(texts), 3)
+            self.assertIn("1:13", texts[0])
+            self.assertIn("Исправление счёта", texts[1])
+            self.assertIn("3:11", texts[2])
+
     def test_salavat_away_cancellation_and_new_goal(self):
         self.files[GOAL] = dict(file_id=CLIP)
         se = dict(period=1, goals=[(89, "Сучков", 0, 1)], state={"code": "live"})
@@ -182,6 +266,7 @@ class GoalNotification(unittest.TestCase):
             self.assertEqual(self.methods().count("sendVideo"), 2)
             self.calls.clear()
             se["goals"] = []
+            api.read_sources.return_value["КХЛ"] = dict(period=1, code="1st-period", h=0, a=0, goals=[], pens=[], snapshots={})
             api.live_tick(KO + 130)
             self.assertTrue(api.replay_known(*GOAL))
             api.live_tick(KO + 180)
@@ -193,6 +278,11 @@ class GoalNotification(unittest.TestCase):
             self.assertEqual([x["chat_id"] for x in edits], [101])
             self.assertNotIn("#replay-", str(edits[0]["reply_markup"]))
             self.calls.clear()
+            api.read_sources.return_value.pop("КХЛ")
+            se["goals"] = [(89, "Сучков", 0, 1)]
+            api.live_tick(KO + 205)
+            self.assertEqual(self.methods(), [])
+            self.assertEqual(api.LIVE["us"], 0)
             se["goals"] = [(190, "Сучков", 0, 1)]
             api.live_tick(KO + 240)
             self.assertEqual(self.methods(), ["sendMessage"] * 2)
@@ -260,11 +350,13 @@ class GoalNotification(unittest.TestCase):
             self.assertIn("web_app", self.buttons()[0])
             self.assertIn("url", self.buttons()[1])
             se["goals"].clear()
+            api.read_sources.return_value["КХЛ"] = dict(period=1, code="1st-period", h=0, a=0, goals=[], pens=[], snapshots={})
             api.live_tick(KO + 130)
             api.live_tick(KO + 180)
             self.assertNotIn(conceded, self.files)
             self.assertIn(GOAL, self.files)
             self.assertIsNone(api.replay_target(101, 1))
+            api.read_sources.return_value.pop("КХЛ")
             se["goals"].append((201, "Грегуар", 1, 0))
             api.live_tick(KO + 220)
             self.assertEqual(self.methods()[-2:], ["sendMessage"] * 2)
@@ -291,8 +383,8 @@ class GoalNotification(unittest.TestCase):
         api.nat_events("nat", HOME, se, st, KO + 110, False)
         goal["ast"] = ["Жаровский"]
         api.nat_events("nat", HOME, se, st, KO + 130, False)
-        self.assertEqual(self.methods(), ["sendVideo"] * 2 + ["editMessageCaption"] * 2)
-        self.assertTrue(api.replay_known("nat", DAY, 1, 0))
+        self.assertEqual(self.methods(), [])
+        self.assertFalse(api.replay_known("nat", DAY, 1, 0))
         self.calls.clear()
         st = dict(goals=[], fin=False, wait={})
         on = dict(goals=[dict(goal, team="Торос")])
