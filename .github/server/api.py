@@ -7212,7 +7212,18 @@ class H(BaseHTTPRequestHandler):
                 for d, x in v.get("picks", {}).items():
                     if deadline_passed(d):
                         seal.setdefault(d, {})[k] = x
-            return [{"id": d, "data": {"d": d, "o": calendar().get(d, {}).get("o"), "n": len(ps), "picks": ps}} for d, ps in seal.items()]
+            # Та же зафиксированная разбивка, что и в /table. Не отдаём внутренние pid.
+            docs, ledger, pids = [], results(), load("pids")
+            for d, ps in seal.items():
+                rows = ledger.get(d, {}).get("s", {})
+                points = {}
+                for uid in ps:
+                    row = rows.get(pids.get(uid))
+                    if row:
+                        points[uid] = {k: row[k] for k in ("mgr", "coach", "agent", "tot")}
+                docs.append({"id": d, "data": {"d": d, "o": calendar().get(d, {}).get("o"),
+                             "n": len(ps), "picks": ps, "points": points}})
+            return docs
         return []
 
     # ----- запись

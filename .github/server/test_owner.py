@@ -107,7 +107,11 @@ class OwnerCenter(unittest.TestCase):
         uid = str(OWNER)
         api.load("names").update({uid: "Григорий", str(USER): "Иван"})
         api.load("pids").update({uid: "p", str(USER): "q"})
-        with patch.object(api, "results", return_value={"day": {"s": {"p": {"tot": 10}, "q": {"tot": 8}}}}):
+        with patch.object(api, "results", return_value={"day": {"s": {"p": {"mgr": 9, "coach": 2, "agent": -1, "tot": 10}, "q": {"tot": 8}}}}):
+            api.load("game")[uid] = {"picks": {"day": {"w": "S"}}}
+            with patch.object(api, "deadline_passed", return_value=True):
+                doc = api.H.collection(None, "gameseal", {"id": str(USER)})[0]["data"]
+                self.assertEqual(doc["points"], {uid: {"mgr": 9, "coach": 2, "agent": -1, "tot": 10}})
             before = api.season_table()
             self.denied(dict(self.headers, **{"X-Tg-Init": signed(USER)}), self.command("alias", key="Чужой"))
             self.request(ACTION, self.command("alias", key="<bad>"), rejected=True)

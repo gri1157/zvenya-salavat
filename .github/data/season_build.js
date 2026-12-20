@@ -180,21 +180,40 @@ async function mhlPage(p, url) {
     more: [...document.querySelectorAll('a[href*="PAGEN_"]')].map(a => a.href),
   }));
 }
-async function getMhl(p, log) {
+// Во время трансляции МХЛ иногда оставляет только названия двух клубов.
+// Сопоставляем после обхода всех страниц, чтобы не спутать парные встречи.
+function mhlMonth(items, month, old, log) {
+  const blanks = [], rows = [];
+  for (const x of items) {
+    const pair = (x.names || []).map(sp);
+    if (![x.num,x.d,x.t,x.city].some(sp) && pair.length===2 && pair.every(Boolean)) blanks.push(pair);
+    else rows.push(...mhlRows([x]));
+  }
+  const known = new Set(rows.map(r=>r[5]));
+  for (const [h,a] of blanks) {
+    const matches = old.filter(r=>+r[0].slice(5,7)===month && r[2]===h && r[3]===a && !known.has(r[5]));
+    if (matches.length!==1) throw new Error('МХЛ: неоднозначная карточка '+h+' — '+a);
+    const r=matches[0];
+    log('МХЛ: неполная карточка, оставлено прежнее расписание №'+r[5]+' '+r[0]+' '+h+' — '+a);
+    rows.push(r.slice()); known.add(r[5]);
+  }
+  return rows;
+}
+async function getMhl(p, log, old=[]) {
   const all = [];
   for (const m of [9, 10, 11, 12, 1, 2, 3]) {
     const seen = new Set(), todo = [`${SRC.mhl}${m}/0/`];
-    let n = 0;
+    const items = [];
     while (todo.length && seen.size < 25) {
       const u = todo.shift();
       if (seen.has(u)) continue;
       seen.add(u);
       const r = await mhlPage(p, u);
-      n += r.items.length;
-      all.push(...mhlRows(r.items));
+      items.push(...r.items);
       for (const x of r.more) if (!seen.has(x)) todo.push(x);
     }
-    log(`МХЛ, месяц ${m}: страниц ${seen.size}, карточек ${n}`);
+    all.push(...mhlMonth(items,m,old,log));
+    log(`МХЛ, месяц ${m}: страниц ${seen.size}, карточек ${items.length}`);
   }
   return all;
 }
@@ -209,7 +228,7 @@ async function main() {
   const got = {}, errs = [];
   for (const [lg, get] of [['khl', getKhl], ['vhl', getVhl], ['mhl', getMhl]]) {
     try {
-      const f = fillCity(uniq(await get(p, console.log)));
+      const f = fillCity(uniq(await get(p, console.log, old[lg])));
       got[lg] = f.rows;
       if (f.who.length) console.log(`${LEAGUE[lg]}: город не указан у ${f.who.length} матчей — взят домашний город хозяев: ${f.who.slice(0, 12).join('; ')}${f.who.length > 12 ? '…' : ''}`);
     } catch (e) { errs.push(`${LEAGUE[lg]}: сайт не собрался — ${String(e).slice(0, 300)}`) }
@@ -252,5 +271,5 @@ async function main() {
   if (errs.length) { console.log('НЕ СОШЛОСЬ:\n ' + errs.join('\n ')); process.exit(1) }
 }
 
-module.exports = { khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
+module.exports = { mhlMonth, khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });

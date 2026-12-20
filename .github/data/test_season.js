@@ -58,3 +58,10 @@ if (fs.existsSync(F)) {
 }
 console.log(ok ? 'ВСЁ В ПОРЯДКЕ' : 'ЕСТЬ ОШИБКИ');
 process.exit(ok ? 0 : 1);
+
+const blank = {num:'',t:'',d:'',names:['Динамо-Шинник','Красная машина Юниор'],city:'  '};
+const prior = ['2026-12-19','17:00',...blank.names,'Бобруйск',498];
+const assert = require('node:assert/strict');
+assert.deepEqual(S.mhlMonth([blank],12,[prior],()=>{}),[prior]);
+assert.throws(()=>S.mhlMonth([blank],12,[prior,[...prior.slice(0,5),499]],()=>{}));
+assert.throws(()=>S.mhlMonth([blank],11,[prior],()=>{}));

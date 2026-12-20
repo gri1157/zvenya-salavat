@@ -28,7 +28,7 @@ function fixture(matches, received = [], KP = { [today]: [1, 2, 3].map(speed) })
 
 (async () => {
   const never = () => assert.fail('Для пустого окна или старых результатов вызван расчёт');
-  for (const seal of [{}, { [recent]: {} }, { [old]: { [a]: pick } }, { [tomorrow]: { [a]: pick } }]) {
+  for (const seal of [{}, { [recent]: {} }, { [tomorrow]: { [a]: pick } }]) {
     assert.deepEqual(await updateResults(previous, seal, never, now), previous);
   }
   await assert.rejects(updateResults(previous, [], never, now));
@@ -42,9 +42,10 @@ function fixture(matches, received = [], KP = { [today]: [1, 2, 3].map(speed) })
     [today]: { [a]: pick, [b]: { gf: 0, ga: 2, w: 'O' }, 'private_user': pick },
   };
   const updated = await updateResults(previous, seal, fixture(games, received), now);
-  assert.deepEqual(received, [missing, recent, today]);
+  assert.deepEqual(received, [old, missing, recent, today]);
   assert.deepEqual(updated[ancient], row); // вне 60-дневной выдачи
-  assert.deepEqual(updated[old], row); // четвёртый день
+  assert.equal(updated[old].s[a].tot,155); // пересчёт за пределами окна рассылок
+  assert.deepEqual(updated[old].s[b],point);
   assert.equal(updated[missing].s[a].tot, 155); // поздняя первая запись
   assert.equal(updated[recent].s[a].tot, 155); // три календарных дня включительно
   assert.deepEqual(updated[recent].s[b], point);
@@ -70,7 +71,7 @@ function fixture(matches, received = [], KP = { [today]: [1, 2, 3].map(speed) })
   assert.deepEqual(await run({}, deadline - 1, ready), ready);
   assert.deepEqual(await run({}, deadline), ready);
 
-  // Минута до полуночи Уфы. На том же матче после полуночи перестаём менять очки.
+  // Минута до полуночи Уфы. На том же матче после полуночи сверка продолжается.
   const before = await updateResults(previous, { [old]: { [a]: pick } }, fixture(games), now - 60_000);
   assert.equal(before[old].s[a].tot, 155);
   assert.deepEqual(await updateResults(previous, { [recent]: { [a]: pick } }, fixture([]), now), previous);

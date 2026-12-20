@@ -1712,7 +1712,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.195";
+const APP_VERSION="1.115.196";
 const UPDATED={n:9,date:"17 декабря 2026",table:"18 декабря",after:"матча с Ак Барс (16 декабря, 5:6)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -5023,6 +5023,17 @@ function sameGoalName(a,b){
 function latestReviewDay(archive){
  return LIVE?.on&&LIVE.fin&&!LIVE.cancelled&&LIVE.d>archive?LIVE.d:archive;
 }
+function reviewTeams(g){
+ const sal=LANG==='en'?'Salavat Yulaev':'Салават Юлаев',opp=lvName(g.o);
+ return (g.home?[sal,opp]:[opp,sal]).join(' — ')
+}
+// Момент взятия ворот в конкретном клипе КХЛ, секунды от начала ролика.
+// Позиции на схеме остаются моделью по протоколу.
+function clipMoment(day,row){
+ if(day!=='2026-12-19')return;
+ const cue={2966528:[755,1,0,6.6],2967428:[3448,1,1,11.3],2967504:[3780,2,1,10.8]}[row.quote];
+ if(cue&&cue[0]===row.t&&cue[1]===row.us&&cue[2]===row.them)return cue[3]
+}
 function openGameReview(day,button,number=1){
  const game=goalReviewGame(day);
  if(!game?.goals.length||!replayAllowed()||!TG)return;
@@ -5048,7 +5059,7 @@ function syncPostReview(){
  }
  const prepared=isTrackedDerby(game),count=game.goals.length;
  const title=prepared?(en?'Goal breakdowns':'Видеоразбор голов'):(en?'Dynamic goal breakdown':'Динамический разбор голов');
- const label=day.slice(5).split('-').reverse().join('.')+' · '+esc(lvName(game.o));
+ const label=day.slice(5).split('-').reverse().join('.')+' · '+esc(reviewTeams(game));
  const hint=label+' · '+(en?count+' goals':count+' '+pl(count,['гол','гола','голов']))+' · '+(prepared?(en?'Video + board':'Видео и доска'):(en?'Game sheet':'По протоколу'));
  const content='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1.5" y="3.5" width="21" height="17" rx="4"/><path d="M10 8l6 4-6 4Z" fill="currentColor" stroke-linejoin="round"/></svg><span>'+title+'<small>'+hint+'</small></span><i class="next-review" aria-hidden="true"></i>';
  box.hidden=false;box.className='post-video';
@@ -5506,7 +5517,7 @@ function openDerbyReview(requested,button,game=null){
  disposeReplays();
  const dialog=document.createElement('dialog'),host=document.createElement('div');
  dialog.id='zvPlayer';dialog.className='zv-derby';dialog.setAttribute('data-notr','');
- dialog.setAttribute('aria-label',opp+(LANG==='en'?' · Goal breakdowns':' · Разбор голов'));
+ dialog.setAttribute('aria-label',(game?reviewTeams(game):opp)+(LANG==='en'?' · Goal breakdowns':' · Разбор голов'));
  dialog.reviewDay=day;
  host.id='zvDerby';host.lang='ru';dialog.append(host);
  const root=host.attachShadow({mode:'open'});
@@ -5757,12 +5768,12 @@ button,.seg button{font:600 13px/1.25 var(--body)}
  if(model){
   const q=selector=>root.querySelector(selector);
   q('.head div').innerHTML=esc(home?ours:opp)+' <b>'+total+'</b> '+esc(home?opp:ours)+' <span>· '+date+' '+esc(game.x)+'</span>';
-  q('footer span').textContent=opp+' · '+date;
+  q('footer span').textContent=reviewTeams(game)+' · '+date;
   q('#legend .ak').parentNode.lastChild.textContent='Соп.';
   q('#options button').textContent='Схема';
   q('#lineup').previousElementSibling.textContent='Участники гола';
   q('#stage').insertAdjacentHTML('beforebegin','<p id="modelHint">Схема по протоколу · позиции и движение условны</p>');
-  q('#evidence').parentNode.innerHTML='<summary>Как читать доску</summary><p>Зелёные фишки — «Салават», тёмные — соперник. «?» означает, что номер неизвестен. Имена и передачи взяты из событий матча. Бросок отмечен при наличии карты КХЛ.</p><p id="evidence"></p><p>Шайба в кольце и маршрут игроков показывают модель, построенную по участникам гола. Варианты А и Б — возможные решения. Фишка «З» в обороне — условный защитник. Шкала показывает четыре секунды схемы. Для совместного просмотра отметьте момент гола на видео.</p>';
+  q('#evidence').parentNode.innerHTML='<summary>Как читать доску</summary><p>Зелёные фишки — «Салават», тёмные — соперник. «?» означает, что номер неизвестен. Имена и передачи взяты из событий матча. Бросок отмечен при наличии карты КХЛ.</p><p id="evidence"></p><p>Шайба в кольце и маршрут игроков показывают модель, построенную по участникам гола. Варианты А и Б — возможные решения. Фишка «З» в обороне — условный защитник. Шкала показывает четыре секунды схемы. Если у видео нет привязки, отметьте момент гола. Для этого ролика отметка сохранится на устройстве.</p>';
  }
  const salGoals=goals.filter(g=>g.mine).length;
  for(const el of root.querySelectorAll('#filters button')){
@@ -5788,7 +5799,11 @@ let drawing=false,start=null,drag=null,notes=new Map(),speed=1;
 const noteKey=()=>[chosen,idx,mode].join('_');
 let frame=null,ready=false,available=false,requestId=0,failTimer,playing=false,manual=false,playingSince=0,seekTarget=null,lastAnswer=0,priorPoll=0;
 let nativeVideo=null,fileURL='',timeOffset=0,watchFrom=0,recovered=false,offline=false;
-let mp4Only=onlyMp4(),binding=false,bindTimer;
+let mp4Only=onlyMp4(),binding=false,bindTimer,mediaKey='',verifiedMoment;
+function remembered(){
+ try{const s=mediaKey&&localStorage.getItem(mediaKey);if(s&&Number.isFinite(+s)&&+s>=last-first)return +s}catch{}
+ return verifiedMoment
+}
 $('mp4Only').checked=mp4Only;
 const linked=()=>view!=='ice' && available && ready;
 function state(msg,ok=false){$('sync').textContent=msg;$('sync').classList.toggle('ok',ok)}
@@ -5841,7 +5856,8 @@ function cover(message,error=false){
  }
 }
 function releaseMedia(){
- binding=false;clearTimeout(bindTimer);
+ if(model)$('modelHint').textContent='Схема по протоколу · позиции и движение условны';
+ mediaKey='';verifiedMoment=undefined;binding=false;clearTimeout(bindTimer);
  clearTimeout(failTimer);watchFrom=0;
  if(nativeVideo){
   const v=nativeVideo;nativeVideo=null;
@@ -5864,6 +5880,7 @@ function attachVideo(url,local=false,clipId=null){
  mode='fact';render(first);
  if(view==='ice')setView('dual');
  if(local)fileURL=url;
+ if(clipId)mediaKey='zv-bind:'+day+':'+goal.t+':mp4:'+clipId;
  if(clipId&&LIVE?.on&&LIVE.d===day&&LIVE.goals?.some(r=>r.replay?.id===clipId)){dialog.clipId=clipId;dialog.clipDay=day}
  const v=nativeVideo=document.createElement('video');
  v.controls=true;v.playsInline=true;v.preload='metadata';v.setAttribute('aria-label','Видео гола '+goal.score);
@@ -5875,6 +5892,8 @@ function attachVideo(url,local=false,clipId=null){
   if(v!==nativeVideo)return;
   loading=false;queued=false;switchPlay(false);clearTimeout(failTimer);
   if(!v.videoWidth||!Number.isFinite(v.duration)||v.duration<=0){disconnected('В этом файле нет доступной видеодорожки.');return}
+  const cue=remembered();
+  if(cue&&cue<=v.duration){bindMoment(cue);return}
   $('alignRow').hidden=false;
   $('alignHelp').textContent='На видео остановитесь в момент гола '+goal.score+' и нажмите «Здесь гол». Нужен тот же ракурс без склеек.';
   state('MP4 · без привязки');
@@ -5894,6 +5913,8 @@ function bindMoment(sec){
   $('alignHelp').textContent='До гола нужно минимум '+(last-first).toFixed(2).replace('.',',')+' с записи. Перемотайте к голу или выберите более длинный повтор.';return
  }
  // У другого ролика своё начало. Привязка действует только для текущего файла и гола.
+ if(model)$('modelHint').textContent='Схема по протоколу · привязана к моменту гола. Позиции условны.';
+ if(mediaKey)try{localStorage.setItem(mediaKey,String(sec))}catch{}
  timeOffset=sec-last;
  available=ready=true;loading=false;seenPlay=false;observed=-1;lastAnswer=performance.now();
  $('alignRow').hidden=true;$('rebind').hidden=false;
@@ -5913,6 +5934,7 @@ $('align').onclick=()=>{
 $('rebind').onclick=()=>{
  if(!nativeVideo&&!(model&&frame&&ready))return;
  stop();available=false;timeOffset=0;if(nativeVideo)ready=false;
+ if(model)$('modelHint').textContent='Схема по протоколу · отметьте момент гола';
  $('alignRow').hidden=false;$('rebind').hidden=true;
  $('mediaOptions').open=false;state('Без привязки');
  $('alignHelp').textContent='Остановитесь в момент гола '+goal.score+' и нажмите «Здесь гол».'
@@ -5975,6 +5997,10 @@ async function loadClip(fresh=false,reconnecting=false,skipClip=false){
    disconnected('Нет подтверждённого повтора. Попробуйте обновить видео позже.');
    return;
   }
+  if(model){
+   mediaKey='zv-bind:'+day+':'+goal.t+':khl:'+row.quote;
+   verifiedMoment=clipMoment(day,row)
+  }
   frame=document.createElement('iframe');
   frame.setAttribute('title','Повтор КХЛ · '+goal.score+' · '+goal.who);
   frame.setAttribute('sandbox','allow-same-origin allow-scripts allow-presentation');
@@ -6004,7 +6030,14 @@ function playerMessage(e){
   clearTimeout(failTimer);
   ready=true;available=!model;loading=false;lastAnswer=performance.now();
   if(model){
-   send('pause');state('КХЛ · отдельно',true);
+   const cue=remembered();
+   if(cue){
+    timeOffset=cue-last;available=true;$('rebind').hidden=false;
+    $('modelHint').textContent='Схема по протоколу · привязана к моменту гола. Позиции условны.';
+    if(manual||view==='ice'){send('pause');syncStatus();return}
+    syncStatus();jump(t,queued);queued=false;return
+   }
+   queued=false;switchPlay(false);send('pause');state('КХЛ · отдельно');
    $('alignRow').hidden=false;$('align').disabled=false;
    $('alignHelp').textContent='Запустите видео и отметьте гол '+goal.score+' для привязки схемы.';
    help('До привязки схема и видео управляются отдельно.');
@@ -6086,7 +6119,8 @@ function play(){
  setDraw(false);
  if(mode!=='fact')setMode('fact');
  if(t>=last-.04)render(first);
- if(!model&&loading&&view!=='ice'){queued=true;switchPlay(true);help('Повтор начнётся после загрузки плеера КХЛ.');return}
+ if(loading&&view!=='ice'){queued=true;switchPlay(true);help('Повтор начнётся после загрузки плеера КХЛ.');return}
+ if(model&&!linked()&&view!=='ice'&&(frame||nativeVideo)){help('Отметьте гол кнопкой «Здесь гол» или выберите режим «Доска».');return}
  if(linked()){syncStatus();jump(t,true);switchPlay(true);return}
  manual=true;switchPlay(true);syncStatus();
  let prev=performance.now(),id=requestId;
@@ -7015,7 +7049,7 @@ function gStats(d,id){const g=GAMES.find(z=>z.d===d);if(!g)return null;const pl_
   const ah=AHBY[d],row=ah&&ah[4]?ah[4].find(x=>x[0]===id):null;const pm=row?row[2]:0;
   let fast=false;if(typeof KP!=="undefined"&&KP[d]){const t=KP[d].filter(r=>r[10]>0).sort((a,b)=>b[8]-a[8]).slice(0,3).map(r=>r[0]);fast=t.includes(id)}
   return {played:pl_,G:G_,A,pm,fast}}
-function scoreUser(uid,ok){const t={mgr:0,coach:0,agent:0,tot:0,n:0};Object.entries(GSEAL).forEach(([d,sd])=>{if(ok&&!ok(d))return;const pk=sd&&sd.picks&&sd.picks[uid];if(!pk)return;const r=scorePick(d,pk);if(!r)return;t.n++;t.mgr+=r.mgr;t.coach+=r.coach;t.agent+=r.agent;t.tot+=r.tot});return t}
+function scoreUser(uid,ok){const t={mgr:0,coach:0,agent:0,tot:0,n:0};Object.entries(GSEAL).forEach(([d,sd])=>{if(ok&&!ok(d))return;const pk=sd&&sd.picks&&sd.picks[uid];if(!pk)return;const r=sd.points?sd.points[uid]:scorePick(d,pk);if(!r)return;t.n++;t.mgr+=r.mgr;t.coach+=r.coach;t.agent+=r.agent;t.tot+=r.tot});return t}
 function gameInit(){if(!DB)return;GLOAD=true;const t=setTimeout(()=>{GERR="Не удаётся загрузить игру, попробуй позже.";GLOAD=false;if(curView()==="game")renderGame()},10000);
   DB.collection("game").onSnapshot(async s=>{clearTimeout(t);GLOAD=false;if(!GERR.startsWith("!"))GERR="";GDOCS=s.docs.map(d=>({id:d.id,data:d.data()})).filter(x=>x.data);GMINE=(GDOCS.find(x=>x.id===UID)||{}).data||null;
     gSealBuild();
@@ -7087,7 +7121,11 @@ function renderGame(){const el=document.getElementById("gameBody");if(!el||!STAT
     if(!g)return head("ждём матч")+line+`<div class="wf-i"><span class="dot ${sp?"g":"m"}"></span><span>${sp?(TG?"Прогноз зафиксирован и идёт в зачёт.":"Прогноз отправлен вовремя и идёт в зачёт."):sd?"Прогноз не попал в зачёт: он отправлен после закрытия приёма.":TG?"Прогноз будет зафиксирован за 10 минут до начала матча.":"Прогноз принят. Приём закрывается за 10 минут до начала матча."}</span></div></div>`;
     if(!sd)return head("—")+line+`<div class="wf-i"><span class="dot w"></span><span>Прогнозы на этот матч не были зафиксированы, очки за него не начисляются никому.</span></div></div>`;
     if(!sp)return head("0")+line+`<div class="wf-i"><span class="dot w"></span><span>Прогноз не попал в зачёт: он отправлен после закрытия приёма.</span></div></div>`;
+    const saved=sd.points?.[UID];
+    if(sd.points&&!saved)return head("идёт расчёт")+line+'</div>';
     const r=scorePick(d,sp);
+    if(saved&&["mgr","coach","agent","tot"].some(k=>saved[k]!==r[k]))
+      return head(saved.tot)+line+`<div class="wf-i">Генменеджер: ${saved.mgr} · Тренер: ${saved.coach} · Агент: ${saved.agent}</div></div>`;
     return head(r.tot)+r.items.map(x=>`<div class="wf-i"><span class="dot ${x[2]>0?"g":"w"}"></span><span>${x[0]==="mgr"?"Генменеджер":x[0]==="coach"?"Тренер":"Агент"}: ${esc(x[1])} — ${x[2]>0?"+":""}${x[2]}</span></div>`).join("")+`</div>`}).join("");
   const uids=[...new Set([...Object.values(GSEAL).flatMap(v=>Object.keys(v.picks)),...(UID?[UID]:[])])];const lg=GLEAGUE&&GLEAGUES.find(l=>l.id===GLEAGUE);const okP=gPerOk(GPER);const star=gWeekStar();
   const rows=uids.filter(id=>!lg||lg.members.includes(id)).map(id=>({id,s:scoreUser(id,okP)})).filter(x=>x.s.n||x.id===UID);
@@ -9227,7 +9265,7 @@ function latestGoalButton(){
  if(!source?.goals.length||isTrackedDerby(source)){box.replaceChildren();return}
  const b=document.createElement('button');b.type='button';b.className='zv-clip';
  b.dataset.reviewDay=day;b.setAttribute('aria-haspopup','dialog');
- b.textContent=date(day)+' · '+lvName(source.o)+' · '+tx('Динамический разбор голов','Dynamic goal breakdown');
+ b.textContent=date(day)+' · '+reviewTeams(source)+' · '+tx('Динамический разбор голов','Dynamic goal breakdown');
  box.replaceChildren(b)
 }
 function refreshReplays(){
