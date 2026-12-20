@@ -111,6 +111,7 @@ class OwnerCenter(unittest.TestCase):
             api.load("game")[uid] = {"picks": {"day": {"w": "S"}}}
             with patch.object(api, "deadline_passed", return_value=True):
                 doc = api.H.collection(None, "gameseal", {"id": str(USER)})[0]["data"]
+                self.assertEqual(doc["order"], {uid: 0})
                 self.assertEqual(doc["points"], {uid: {"mgr": 9, "coach": 2, "agent": -1, "tot": 10}})
             before = api.season_table()
             self.denied(dict(self.headers, **{"X-Tg-Init": signed(USER)}), self.command("alias", key="Чужой"))
