@@ -63,7 +63,10 @@ async function run(b,width,lang,theme){
  assert.equal(await p.locator('.dc-entry').count(),3);
  await snap('details');await back();
  await click('[data-dleague="1"]');await click('.d-game summary');
- assert.match(await L(day).innerText(),en?/Time TBD/i:/Время уточняется/);await back();
+ // Переход открывает экран сразу. Дождаться ответа, а не проверять промежуточный индикатор.
+ const unknown=en?/Time TBD/i:/Время уточняется/;
+ await p.locator('#dayDetail .d-status').filter({hasText:unknown}).waitFor();
+ assert.match(await L('#dayDetail').innerText(),unknown);await back();
  await click('[data-dleague="2"]');assert.equal(await p.locator('.d-game').count(),1);
  await click('[data-dleague="0"]');await click('[data-dstep="1"]');await L('.d-blank').waitFor();
  await click('.d-blank button');assert.match(await L(day).innerText(),/21:10/);
