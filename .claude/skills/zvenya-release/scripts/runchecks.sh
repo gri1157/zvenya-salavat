@@ -25,7 +25,7 @@ node .github/data/test_league_games.js > "$out/league-games.txt" 2>&1; echo "lea
 python3 .github/data/test_league_leaders.py > "$out/league-leaders.txt" 2>&1; echo "league-leaders exit=$?" >> "$out/summary.txt"
 node .github/data/test_postgame_recovery.cjs > "$out/recovery.txt" 2>&1; echo "recovery exit=$?" >> "$out/summary.txt"
 python3 .github/data/test_diff_report.py > "$out/diff-report.txt" 2>&1; echo "diff-report exit=$?" >> "$out/summary.txt"
-for suite in group_delivery pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto goal_analysis goal_media goal_notify khl_replay lineup_match lineup_khl lineup_se lineup_sports lineup_notice matchdays; do
+for suite in group_delivery pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto goal_analysis goal_media goal_notify khl_replay lineup_match lineup_khl lineup_se lineup_sports lineup_notice matchdays day_details day_mobile day_vhl; do
   python3 ".github/server/test_$suite.py" > "$out/$suite.txt" 2>&1; echo "$suite exit=$?" >> "$out/summary.txt"
 done
 node .github/qa/chat.js > "$out/chat-ui.txt" 2>&1; echo "chat-ui exit=$?" >> "$out/summary.txt"
@@ -54,6 +54,7 @@ node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html "$out/live-
 node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html > "$out/video-review.txt" 2>&1; echo "video-review exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html "$out/lineup-ui" > "$out/lineup-ui.txt" 2>&1; echo "lineup-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-matchdays.cjs index.html "$out/matchdays-ui" > "$out/matchdays-ui.txt" 2>&1; echo "matchdays-ui exit=$?" >> "$out/summary.txt"
+node .claude/skills/zvenya-app/scripts/test-day-card.cjs index.html "$out/day-card" > "$out/day-card.txt" 2>&1; echo "day-card exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html > "$out/midnight.txt" 2>&1; echo "midnight exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-xg.cjs index.html "$out/xg" > "$out/xg.txt" 2>&1; echo "xg exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html "$out/periods" > "$out/periods.txt" 2>&1; echo "periods exit=$?" >> "$out/summary.txt"
