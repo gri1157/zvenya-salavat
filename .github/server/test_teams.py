@@ -230,26 +230,22 @@ def who_got(key, at):
 # ---------- сборная
 expect("сборная: за 2 часа — тишина", (tick("nat", KN - 7200), api.TL["nat"].get("on")), ([], False))
 expect("сборная: за 50 минут — тишина, плашка с соперником", (tick("nat", KN - 3000), api.TL["nat"]["o"], api.TL["nat"]["us"]), ([], "Беларусь", 0))
-expect("сборная: за 30 минут — напоминание", tick("nat", KN - 1700),
-       ["🇷🇺 Сегодня играет сборная: Россия — Беларусь (Кубок Первого канала), начало в 17:30 по Уфе.\n"
-        "Трансляция — в приложении, во вкладке «Матч». Это матч сборной: прогнозов и очков нет."])
+expect("сборная: без напоминания", tick("nat", KN - 1700), [])
 expect("сборная: найдена в дневном списке, Россия дома", api.load("tids").get(f"nat|{D}"), {"id": "140001", "home": True, "o": "Беларусь", "kickoff": KN})
 S["nat"]["code"] = "1st-period"
-expect("сборная: начало", tick("nat", KN + 30), ["🏒 Сборная России: матч начался!\nРоссия — Беларусь"])
+expect("сборная: без уведомлений о начале", tick("nat", KN + 30), [])
 S["nat"]["goals"] = [(1, 412, "Александр Жаровский", True, ["Ярослав Цулыгин", "Никита Гусев"])]
-expect("сборная: гол игрока «Салавата», с передачами", tick("nat", KN + 500),
-       ["🚨 ГОЛ СБОРНОЙ РОССИИ!\nРоссия 1:0 Беларусь\n🏒 Александр Жаровский (Ярослав Цулыгин, Никита Гусев) — игрок «Салавата Юлаева»! 💚\n⏱ 6:52 (1-й период)"])
+expect("сборная: без уведомлений об игроках", tick("nat", KN + 500), [])
 expect("сборная: повторно не шлём", tick("nat", KN + 530), [])
 S["nat"]["code"], S["nat"]["goals"] = "2st-period", S["nat"]["goals"] + [(2, 1500, "Павел Петров", False, [])]
 S["nat"]["pens"] = [(2, 1300, "Иван Иванов", "подножка", "Беларусь")]
-expect("сборная: гол соперника (удаления в бот не идут)", tick("nat", KN + 2600), ["Гол — Беларусь\nРоссия 1:1 Беларусь\n🏒 Павел Петров\n⏱ 25:00 (2-й период, 5:00)"])
+expect("сборная: без уведомлений о сопернике", tick("nat", KN + 2600), [])
 t = api.TL["nat"]
 expect("сборная: лента для приложения", ([(g["who"], g["mine"], g["sy"], g["a"]) for g in t["goals"]], [(p["who"], p["mine"]) for p in t["pens"]], t["period"], t["ru"]),
        ([("Александр Жаровский", True, True, ["Ярослав Цулыгин", "Никита Гусев"]), ("Павел Петров", False, False, [])], [("Иван Иванов", False)], 2, 1))
 S["nat"]["code"], S["nat"]["goals"] = "finished", S["nat"]["goals"] + [(3, 2950, "Никита Нестеров", True, [])]
 tick("nat", KN + 4000)
-expect("сборная: итог пришёл одним сообщением после гола", msgs[-1][1],
-       "🏁 Сборная России: победа!\nРоссия 2:1 Беларусь\n💚 Голы игроков «Салавата»: Александр Жаровский\nМатч сборной — очки в игре не начисляются.")
+expect("сборная: архивный итог не рассылается", msgs, [])
 expect("сборная: итог второй раз не шлём", tick("nat", KN + 4030), [])
 expect("сборная: итог закреплён после окна", (tick("nat", KN + 6 * 3600), api.TL["nat"].get("kept"), api.TL["nat"].get("us")), ([], True, 2))
 expect("сборная: через 2 дня итога нет", (api.team_tick("nat", KN + 48 * 3600), api.TL["nat"].get("on")), (False, False))
@@ -378,12 +374,13 @@ api._cache["subs"]["7"] = {"on": True, "goals": False}
 del msgs[:]
 r = api.bot_update({"message": {"chat": {"id": 7, "type": "private"}, "text": "/settings"}})
 rows = r["reply_markup"]["inline_keyboard"]
-expect("/settings: меню — «Салават», три команды, вызовы и сводка", (len(rows), [b["callback_data"] for b in rows[1]]), (8, ["nt|nat|all", "nt|nat|fin", "nt|nat|off"]))
-expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:4]), "✅" in rows[-2][0]["text"]), (True, True, True))
+expect("/settings: только три клуба", (len(rows), [b["callback_data"] for b in rows[1]]), (7, ["nt|toros|all", "nt|toros|fin", "nt|toros|off"]))
+expect("/settings: без скрытых кнопок сборной", ("Сборн" in str(r), "nt|nat" in str(rows)), (False, False))
+expect("/settings: отмечен текущий выбор", ("✅" in rows[0][1]["text"], all("✅" in row[2]["text"] for row in rows[1:3]), "✅" in rows[-2][0]["text"]), (True, True, True))
 q = {"id": "q1", "from": {"id": 7}, "data": "nt|toros|fin", "message": {"message_id": 5, "chat": {"id": 7}}}
 r = api.bot_update({"callback_query": q})
 sb7 = api.load("subs")["7"]
-expect("кнопка «только итог» сохраняет и фиксирует остальные", (r["method"], sb7["m_toros"], sb7["m_tolpar"], sb7["m_nat"]), ("answerCallbackQuery", "fin", "off", "off"))
+expect("кнопка «только итог» фиксирует только клубы", (r["method"], sb7["m_toros"], sb7["m_tolpar"], "m_nat" in sb7), ("answerCallbackQuery", "fin", "off", False))
 expect("меню обновилось в том же сообщении", bool(msgs) and "«Торос»: только итог" in msgs[-1][1], True)
 api.bot_update({"callback_query": dict(q, data="nt|sal|on")})
 sb7 = api.load("subs")["7"]

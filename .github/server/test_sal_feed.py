@@ -59,10 +59,10 @@ class Feed(unittest.TestCase):
         self.assertEqual(self.select(725, official=league(A, B))[0]["goals"], [A, B])
 
     def test_interruption_resets_confirmation(self):
-        self.select(0, se(A))
+        self.select(0, se(A), league(A))
         self.select(15)
-        self.assertEqual(self.select(35, se(A)), (None, None))
-        self.assertEqual(self.select(66, se(A))[0]["goals"], (A,))
+        self.assertEqual(self.select(35, se(A), league(A)), (None, None))
+        self.assertEqual(self.select(66, se(A), league(A))[0]["goals"], [A])
 
     def test_restart_after_final_and_stats(self):
         self.st.update(fin=True, p=3, goals=["1:0"], board=dict(fin=True, period=3, us=0, them=1))
