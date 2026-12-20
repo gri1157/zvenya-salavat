@@ -239,7 +239,9 @@ def snapshot(api, now):
         priority = api.sal_priority(now)
     day = today.isoformat()
     return dict(now=now, started=started, version=api.page_version() or None, bot_version=api.RUN_VERSION or None,
+                version_sync=api.RELEASE.status["state"],
                 telegram_setup=dict(checked=_number(setup.get("checked")),
+                                    menu=setup["menu"] if isinstance(setup.get("menu"), bool) else None,
                                     webhook=setup["webhook"] if isinstance(setup.get("webhook"), bool) else None,
                                     commands=setup["commands"] if isinstance(setup.get("commands"), bool) else None),
                 health=dict(ok=True, games=len(api.calendar()), uptime=max(0, now - started) if started else None),

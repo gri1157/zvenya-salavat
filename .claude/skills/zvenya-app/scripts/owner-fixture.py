@@ -39,7 +39,7 @@ def seed(api, healthy):
     today = datetime.fromtimestamp(now, api.UFA).date()
     day = today.isoformat()
     yesterday = (today - timedelta(days=1)).isoformat()
-    api.BOT_SETUP.update(webhook=True, commands=True, checked=now - 100)
+    api.BOT_SETUP.update(webhook=True, commands=True, menu=True, checked=now - 100)
     for i in range(14):
         uid = str(OWNER + i)
         api.load("names")[uid] = f"QA_PRIVATE_{uid}"
