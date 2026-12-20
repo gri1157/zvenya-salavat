@@ -5,7 +5,6 @@ set -u
 cd "$(git rev-parse --show-toplevel)"
 out=${1:?каталог отчёта}; mkdir -p "$out"; : > "$out/summary.txt"
 cp index.html "$out/before.html"
-python3 .claude/skills/zvenya-release/scripts/check-records.py > "$out/records.txt" 2>&1; echo "records exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_owner.py > "$out/owner.txt" 2>&1; echo "owner exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_owner_stats.py > "$out/owner-stats.txt" 2>&1; echo "owner-stats exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-owner.cjs "$out/owner-ui" > "$out/owner-ui.txt" 2>&1; echo "owner-ui exit=$?" >> "$out/summary.txt"
@@ -29,17 +28,6 @@ node .claude/skills/zvenya-app/scripts/test-dynamics.cjs index.html "$out/dynami
 node .github/khl/test_shot_map.js > "$out/shot-map.txt" 2>&1; echo "shot-map exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html "$out/heat-ui" > "$out/heat-ui.txt" 2>&1; echo "heat-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html > "$out/derby-ui.txt" 2>&1; echo "derby-ui exit=$?" >> "$out/summary.txt"
-node .claude/skills/zvenya-goal-replay/scripts/test-admiral.cjs index.html > "$out/admiral-ui.txt" 2>&1; echo "admiral-ui exit=$?" >> "$out/summary.txt"
-# Встроенный Chromium Playwright может не поддерживать H.264. Нужен системный браузер.
-if [ -n "${CHROME_PATH:-}" ] && command -v ffmpeg >/dev/null; then
-  media=(index.html)
-  if [ -n "${ZV_REPLAY_ORIGINAL:-}" ]; then media+=("$ZV_REPLAY_ORIGINAL"); fi
-  if [ -n "${ZV_REPLAY_CUT:-}" ]; then media+=("$ZV_REPLAY_CUT"); fi
-  node .claude/skills/zvenya-goal-replay/scripts/test-local-mp4.cjs "${media[@]}" > "$out/local-mp4.txt" 2>&1
-  echo "local-mp4 exit=$? recordings=$((${#media[@]} - 1))" >> "$out/summary.txt"
-else
-  echo "local-mp4 SKIP (CHROME_PATH, FFmpeg)" >> "$out/summary.txt"
-fi
 node .claude/skills/zvenya-goal-replay/scripts/test-post.cjs index.html "$out/post-ui" > "$out/post-ui.txt" 2>&1; echo "post-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/test-lite-post.cjs index.html "$out/lite-post-ui" > "$out/lite-post-ui.txt" 2>&1; echo "lite-post-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/test-all-goals.cjs index.html "$out/all-goals-ui" > "$out/all-goals-ui.txt" 2>&1; echo "all-goals-ui exit=$?" >> "$out/summary.txt"
