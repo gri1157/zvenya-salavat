@@ -263,8 +263,8 @@ class ParallelMatches(unittest.TestCase):
         a, b, c = keys = [api.nk(n) for n in players]
         self.subs.update({"1": dict(on=True), "2": dict(on=True, mv=False, fd=False, fav=players)})
         data = dict(played=[], inj={}, sal={k: 1 for k in keys}, names=dict(zip(keys, players)),
-                    farm={"toros": {a: dict(name=players[0], gp=3, pts=2)},
-                          "tolpar": {b: dict(name=players[1], gp=4, pts=3)}})
+                    farm={"toros": {a: dict(name=players[0], gp=3, pts=2, proof=[3, 1, 1, DAY, "Звезда", 0, 1, "9:01"])},
+                          "tolpar": {b: dict(name=players[1], gp=4, pts=3, proof=[4, 1, 2, DAY, "Молот", 0, 0, "15:03"])}})
         self.moves.return_value = data
         state = api.load("moves")
         state.update(sal="2026-12-06", last={a: "sal", b: "tolpar", c: "sal"},
@@ -278,11 +278,12 @@ class ParallelMatches(unittest.TestCase):
         api._cache.pop("moves")
         api.moves_tick(KO + 60)
         self.assertEqual(self.calls, [])
-        data["farm"]["tolpar"][b].update(gp=5, pts=4)
+        data["farm"]["tolpar"][b].update(gp=5, pts=4, proof=[5, 2, 2, DAY, "Молот", 1, 0, "17:03"])
         api.moves_tick(KO + 90)
         self.assertEqual(self.recipients(), [1, 2])
         for _, msg in self.calls:
             self.assertIn(players[1], msg["text"])
+            self.assertIn("за матч 1+0\n  Сезон — 5 матчей, 4 очка (2+2)", msg["text"])
             self.assertNotIn(players[0], msg["text"])
 
     def test_backup_score_and_correction_are_not_replayed_after_restart(self):
