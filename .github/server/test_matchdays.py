@@ -143,6 +143,32 @@ class PublicBoards(unittest.TestCase):
         self.assertFalse(ds.vhl_online(ids,block.replace("1430/32/","1430/31/"),self.now))
         self.assertFalse(ds.vhl_online(ids,block.replace("2 период","матч завершен"),self.now)[name][4])
 
+    def test_vhl_final_extra(self):
+        game = ["2026-12-20", "15:00", "Горняк-УГМК", "Динамо СПб", "", 498]
+        name = ds.key("vhl", game)
+        final = '''<div class="frontpage_calendar__match swiper-slide">
+            <img src="/teams/ru/1430/32/90.png"><img src="/teams/ru/1430/108/90.png">
+            <div class="frontpage_calendar__match-status">Матч завершён</div>
+            <p><span>2</span>:<span>3</span></p><a href="904493.html">Протокол</a>'''
+        ot = final + '<span class="frontpage_calendar__match-ots">ОТ</span>'
+        def run(primary, backup):
+            obj = ds.Board()
+            obj.rows = {}
+            obj.mapping = {"904493": [name, ["32","108"]]}
+            obj.due["calendar"] = self.now+300
+            pages = {ds.ONLINE: primary}
+            if backup is not None:
+                pages[ds.VHL] = backup
+            obj.tick({"vhl": [game]}, self.now, pages.__getitem__)
+            return obj.rows[name]
+        for mark in ("ОТ", "Б"):
+            self.assertEqual(run(final, ot.replace("ОТ", mark)), ["15:00",[2,3],mark,[],0])
+        for bad in (None, final, ot.replace("904493","904494"), ot.replace(">3<",">1<"),
+                    ot.replace("Матч завершён","Овертайм"), ot.replace("/32/","/44/")):
+            self.assertEqual(run(final, bad), ["15:00",[2,3],"",[],0])
+        self.assertEqual(run(ot, ot.replace("ОТ","Б"))[2], "ОТ")
+        self.assertEqual(run(final.replace("Матч завершён","3 период"), ot)[2:], ["3",[],self.now])
+
     def test_update_expiry_restart_and_no_regression(self):
         with tempfile.TemporaryDirectory() as tmp:
             obj=ds.Board(Path(tmp)/"empty.json")

@@ -284,10 +284,20 @@ class Board:
                                 parsed = {}
                         else:
                             parsed = {}
-                        if not parsed or any(key(lg, r) not in parsed for r in games):
+                        keys = [key(lg, r) for r in games]
+                        # ONLINE иногда закрывает матч без отметки ОТ/Б. Разница в одну
+                        # шайбу лишь повод проверить итог на втором табло той же лиги.
+                        pending = [k for k in keys if (row := parsed.get(k)) and not row[4]
+                                   and not row[2] and abs(row[1][0] - row[1][1]) == 1]
+                        if pending or any(k not in parsed for k in keys):
                             try:
                                 backup = vhl_feed(VHL)
                                 parsed = {**backup, **parsed}
+                                for k in pending:
+                                    other = backup.get(k)
+                                    if (other and not other[4] and other[2] in ("ОТ", "Б")
+                                            and other[1] == parsed[k][1]):
+                                        parsed[k] = [*parsed[k][:2], other[2], *parsed[k][3:]]
                             except Exception:
                                 if not parsed:
                                     raise
