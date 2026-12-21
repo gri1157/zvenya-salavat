@@ -196,6 +196,7 @@ class Board:
         except (ValueError, OSError):
             self.mapping = {}
         self.due = {}
+        self.pending_scores = {}
         self.path = None
         self.dirty = False
 
@@ -208,8 +209,20 @@ class Board:
         for k, row in changes.items():
             old = self.rows.get(k)
             if old:
-                if not old[4] and row[4]:
+                if row[4] and (not old[4] or row[4] <= old[4]):
                     continue
+                # В Минске табло на один опрос вернулось к 1:0 после 2:0.
+                # Ждём второе снижение той же стороны. Не продлеваем срок
+                # старого результата и не задерживаем официальный финал.
+                if row[4] and row[4] - old[4] < FRESH:
+                    when, prior = self.pending_scores.get(k, (0, set()))
+                    if row[4] <= when:
+                        continue
+                    lower = {i for i in (0, 1) if row[1][i] < old[1][i]}
+                    if lower - prior:
+                        self.pending_scores[k] = (row[4], lower)
+                        continue
+                self.pending_scores.pop(k, None)
                 if not row[0]:
                     row = [old[0], *row[1:]]
                 if not old[4] and old[1] == row[1] and old[2] and not row[2]:

@@ -191,6 +191,34 @@ class PublicBoards(unittest.TestCase):
             obj.merge(self.feed(score="4:4"))
             self.assertEqual(row(self.now+3700),[[6,5],"ОТ",[],[],[],False])
 
+    def test_live_drop_requires_second_observation(self):
+        obj = ds.Board()
+        obj.rows = {}
+        def read(offset, score, state="in_progress"):
+            row = self.feed(score=score, period=1, scores={"first_period":score},
+                            game_state_key=state)[self.key]
+            if row[4]:
+                row[4] += offset
+            obj.merge({self.key:row})
+            return obj.rows[self.key]
+        # Минск: на один опрос источник списка вернулся к старому счёту.
+        good = read(0, "2:0")
+        self.assertEqual(read(25, "1:0"), good)
+        self.assertEqual(read(25, "1:0"), good)
+        self.assertEqual(read(50, "2:0")[3], [[2,0]])
+        self.assertEqual(read(75, "1:0")[1], [2,0])
+        self.assertEqual(read(100, "1:0")[1:4], [[1,0],"1",[[1,0]]])
+        self.assertEqual(read(125, "1:1")[1], [1,1])
+        self.assertEqual(read(150, "1:0")[1], [1,1])
+        self.assertEqual(read(175, "1:0", "finished")[1:], [[1,0],"",[[1,0]],0])
+        obj.rows.clear()
+        self.assertEqual(read(200, "2:2")[1], [2,2])
+        self.assertEqual(read(225, "2:1")[1], [2,2])
+        self.assertEqual(read(250, "1:2")[1], [2,2])  # другая сторона
+        self.assertEqual(read(275, "1:3")[1], [1,3])  # отмену подтвердили, гости забили
+        self.assertEqual(read(260, "2:4")[1], [1,3])  # запоздалый снимок
+        self.assertEqual(read(275+ds.FRESH+1, "1:2")[1], [1,2])
+
     def test_stale_response_not_relabelled_as_fresh(self):
         with patch.object(ds.urllib.request, "urlopen") as connect:
             reply = connect.return_value.__enter__.return_value
