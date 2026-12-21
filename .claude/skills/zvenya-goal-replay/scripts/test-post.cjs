@@ -91,7 +91,6 @@ async function check(browser, mode, width=390, lang='ru', theme='light') {
       return;
     }
     await tab.waitFor();
-    assert.equal(await tab.locator('#postMp4').count(),0);
     assert.equal(await sel.inputValue(),derby);
     await review.waitFor();
     assert.equal(await review.count(),1);

@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.205";
+const APP_VERSION="1.115.206";
 const UPDATED={n:10,date:"20 декабря 2026",table:"20 декабря",after:"матча с Адмирал (19 декабря, 2:1 ОТ)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -5068,7 +5068,7 @@ function verifiedReview(){return PROACC==="yes"&&!GUESTVIEW&&tacticsVerified&&ap
 function replayAllowed(){return UI==="pro"&&verifiedReview()}
 let preferMp4=false;
 try{preferMp4=localStorage.getItem('zv-media-source')==='mp4'}catch{}
-function onlyMp4(){return localReplayFilesAllowed()&&preferMp4}
+function onlyMp4(){return preferMp4}
 function setMp4Only(on){
  preferMp4=on;
  try{localStorage.setItem('zv-media-source',on?'mp4':'auto')}catch{}
@@ -5331,11 +5331,9 @@ function syncPostReview(){
  const hint=label+' · '+(en?count+' goals':count+' '+pl(count,['гол','гола','голов']))+' · '+(filmed?(en?'Video + board':'Видео и доска'):(en?'Game sheet':'По протоколу'));
  const content='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1.5" y="3.5" width="21" height="17" rx="4"/><path d="M10 8l6 4-6 4Z" fill="currentColor" stroke-linejoin="round"/></svg><span>'+title+'<small>'+hint+'</small></span><i class="next-review" aria-hidden="true"></i>';
  box.hidden=false;box.className='post-video';
- box.innerHTML='<button data-game-review="'+day+'" '+(prepared?'data-post-review ':'')+'type="button" aria-haspopup="dialog">'+content+'</button>';
- if(localReplayFilesAllowed()){
-  box.insertAdjacentHTML('beforeend','<label class="source-pref"><input id="postMp4" type="checkbox"'+(onlyMp4()?' checked':'')+'>'+(en?'MP4 only · no KHL player':'Только MP4 · без плеера КХЛ')+'</label>');
-  box.querySelector('#postMp4').onchange=e=>{setMp4Only(e.target.checked);if(!prepared)syncPostReview()};
- }
+ box.innerHTML='<button data-game-review="'+day+'" '+(prepared?'data-post-review ':'')+'type="button" aria-haspopup="dialog">'+content+'</button>'+
+   '<label class="source-pref"><input id="postMp4" type="checkbox"'+(onlyMp4()?' checked':'')+'>'+(en?'MP4 only · no KHL player':'Только MP4 · без плеера КХЛ')+'</label>';
+ box.querySelector('#postMp4').onchange=e=>{setMp4Only(e.target.checked);if(!prepared)syncPostReview()};
  box.firstChild.onclick=()=>{if(active())openGameReview(day,box.firstChild,prepared?5:1)};
  if(prepared)return;
  // Сохраняем отдельный доступ к исходному клипу с ручной покадровой разметкой.
@@ -5799,13 +5797,10 @@ function derbyIndex(day,row){
  const name=s=>String(s).toLowerCase().replace(/ё/g,'е').replace(/маджио/g,'маджо');
  return name(goal.who).split(' ').at(-1)===name(row.who).split(' ')[0]?goal.a.id:0
 }
-// В автономном HTML нет данных Telegram. Локальная копия может содержать имитацию WebApp.
-function localReplayFilesAllowed(){return !TG?.initData||location.protocol==='file:'}
 function openDerbyReview(requested,button,game=null,initialFile=null,allowKhl=false){
  const model=!!game,day=game?.d||derbyDay,opp=game?.o||'Ак Барс';
  const goals=model?goalSequence(game):derbyGoals;
  if(!TG||!replayAllowed()||!Number.isInteger(requested)||!goals[requested-1])return;
- const localFiles=localReplayFilesAllowed();
  const home=!!game?.home,ours='Салават Юлаев',us=game?.us??5,them=game?.them??6;
  const date=day.slice(2).split('-').reverse().join('.');
  const total=home?us+':'+them:them+':'+us;
@@ -6002,17 +5997,15 @@ button,.seg button{font:600 13px/1.25 var(--body)}
  <div class="line mode"><nav id="views" class="seg" aria-label="Экраны"><button data-id="dual">Вместе</button><button data-id="video">Видео</button><button data-id="ice">Доска</button></nav>
  <span class="connect" id="sync" role="status"></span></div>
  <details id="mediaOptions">
-  <summary><span id="sourceLabel">Источник видео</span>${localFiles?'<span id="dropHint">Перетащите MP4 сюда</span>':''}</summary>
+  <summary><span id="sourceLabel">Источник видео</span><span id="dropHint">Перетащите MP4 сюда</span></summary>
   <div class="sourceControls">
-   ${localFiles?`
    <label><input id="mp4Only" type="checkbox">Только MP4 · без плеера КХЛ</label>
    <p>Сначала ищем MP4 из приложения. Если файла нет, в режиме «Авто» открывается плеер КХЛ. Его доступность зависит от сети и региона.</p>
    <input type="file" id="localClip" hidden accept="video/mp4,.mp4">
    <button id="pickClip" type="button">Открыть MP4 с устройства</button>
    <p>Для просмотра нажмите ▶. Для привязки к доске нужен тот же ракурс и обычная скорость. Файл остаётся на устройстве. После смены гола выберите его заново.</p>
-   <button id="restoreClip" type="button" hidden>Вернуть источник из приложения</button>
-   `:'<p>Видео из приложения или повтор КХЛ. Если видео недоступно, нажмите «Обновить видео» или откройте доску.</p>'}
    <button id="rebind" type="button" hidden>Изменить момент гола</button>
+   <button id="restoreClip" type="button" hidden>Вернуть источник из приложения</button>
   </div>
  </details>
  <p id="clipError" role="alert" hidden></p>
@@ -6070,7 +6063,7 @@ button,.seg button{font:600 13px/1.25 var(--body)}
 <p>Нажмите на номер или выберите игрока в списке, чтобы выделить его движение. Позиции между отмеченными кадрами приблизительные. Атакуемые ворота внизу.</p>
 <p>Кнопка «К шайбе» останавливает повтор на следующей отметке. Чёрная шайба в жёлтом кольце показывает примерную позицию по кадру, крюку или карте бросков. Пунктирное кольцо и знак «≈» обозначают движение между соседними отметками. Если шайбу закрыли, метка исчезает.</p>
 <p id="evidence"></p>
-<p>Ползунок показывает время оригинального ролика КХЛ. ${localFiles?'Для своего MP4 отметьте момент гола на записи с того же ракурса и с обычной скоростью. ':''}Варианты А и Б показывают возможные решения «Салавата» с одной и той же паузы. Нажмите «Показать вариант» или потяните второй ползунок, чтобы переместить игроков Уфы по фиолетовым стрелкам. У соперника сохраняется исходная расстановка. Движение соперника и исход комбинации не прогнозируются.</p>
+<p>Ползунок показывает время оригинального ролика КХЛ. Для своего MP4 отметьте момент гола на записи с того же ракурса и с обычной скоростью. Варианты А и Б показывают возможные решения «Салавата» с одной и той же паузы. Нажмите «Показать вариант» или потяните второй ползунок, чтобы переместить игроков Уфы по фиолетовым стрелкам. У соперника сохраняется исходная расстановка. Движение соперника и исход комбинации не прогнозируются.</p>
 <p>Карандаш закрепляет вашу стрелку на выбранной фазе. Проведите по льду от начала стрелки к её концу. Пометки хранятся до закрытия разбора.</p>
 <p>Источник — официальный протокол, карта бросков и бесплатные повторы КХЛ за 16 декабря 2026 года. Плеер загружается с сайта КХЛ, для просмотра нужна сеть. При недоступном видео схемы и варианты работают автономно.</p>
 </details>
@@ -6137,7 +6130,7 @@ function remembered(){
  try{const s=mediaKey&&localStorage.getItem(mediaKey);if(s&&Number.isFinite(+s)&&+s>=last-first)return +s}catch{}
  return verifiedMoment
 }
-if(localFiles)$('mp4Only').checked=mp4Only;
+$('mp4Only').checked=mp4Only;
 const linked=()=>view!=='ice' && available && ready;
 const previewing=()=>view!=='ice'&&!!nativeVideo&&!available;
 function state(msg,ok=false){$('sync').textContent=msg;$('sync').classList.toggle('ok',ok)}
@@ -6207,13 +6200,13 @@ function jump(target,run=false){
 function sourceLabel(){
  const source=fileURL?'Файл с устройства':nativeVideo?'MP4 из приложения':mp4Only?'Только MP4':frame?'Авто · КХЛ':'Авто';
  $('sourceLabel').textContent='Источник видео · '+source;
- if(localFiles)$('restoreClip').hidden=!fileURL;
+ $('restoreClip').hidden=!fileURL;
  $('retry').textContent=fileURL?'Другой MP4':'Обновить видео';
 }
 function cover(message,error=false){
  $('cover').hidden=false;
  $('cover').innerHTML='<small>'+(error?'ВИДЕО НЕДОСТУПНО':mp4Only?'ТОЛЬКО MP4':'ВИДЕО')+'</small><b>'+goal.score+' · '+esc(goal.who)+'</b><div>'+message+'</div>';
- if(localFiles&&(error||mp4Only&&!loading)){
+ if(error||mp4Only&&!loading){
   const button=document.createElement('button');
   button.className='hintFile';button.type='button';button.textContent='Выбрать MP4';
   button.onclick=()=>$('localClip').click();$('cover').append(button)
@@ -6231,8 +6224,7 @@ function releaseMedia(){
   v.pause();v.removeAttribute('src');v.load()
  }
  if(fileURL){URL.revokeObjectURL(fileURL);fileURL=''}
- $('alignRow').hidden=true;$('playClip').hidden=true;$('rebind').hidden=true;
- if(localFiles)$('localClip').value='';
+ $('alignRow').hidden=true;$('playClip').hidden=true;$('rebind').hidden=true;$('localClip').value='';
  dialog.clipId=dialog.clipDay=null;
  timeOffset=0;frame=null;ready=available=false;seekTarget=null;
  $('clipError').hidden=true;$('tagsFrame').setAttribute('hidden','');$('frame').replaceChildren();sourceLabel();updateTimeline()
@@ -6296,7 +6288,7 @@ function attachVideo(url,local=false,clipId=null,plan=null){
  const failed=()=>{
   if(v!==nativeVideo)return;
   if(clipId&&!mp4Only&&replayAllowed()){stop();loadClip(true,false,true);return}
-  disconnected(local?'Не удалось воспроизвести файл. Проверьте, что он скачан полностью. Выберите MP4 с видео H.264 и звуком AAC.':'Не удалось загрузить MP4. Нажмите «Обновить видео».')
+  disconnected(local?'Не удалось воспроизвести файл. Проверьте, что он скачан полностью. Выберите MP4 с видео H.264 и звуком AAC.':'Не удалось загрузить MP4. Выберите другой файл или обновите источник.')
  };
  v.onerror=failed;failTimer=setTimeout(failed,18000);
  // Для покадровой разметки время берём из показанного кадра, в том числе после перемотки.
@@ -6347,8 +6339,9 @@ $('rebind').onclick=()=>{
  $('mediaOptions').open=false;state('Без привязки');updateTimeline();
  $('alignHelp').textContent='Остановитесь в момент гола '+goal.score+' и нажмите «Здесь гол».'
 };
+$('pickClip').onclick=()=>$('localClip').click();
 function openLocalClip(file){
- if(!localFiles||!file||!dialog.isConnected||!replayAllowed())return;
+ if(!file||!dialog.isConnected||!replayAllowed())return;
  const error=$('clipError');
  if(!file.size||!(file.type==='video/mp4'||/\.mp4$/i.test(file.name))){
   error.textContent='Выберите непустой видеофайл MP4.';error.hidden=false;return
@@ -6380,32 +6373,24 @@ function openLocalClip(file){
   }
  })
 }
-if(localFiles){
- $('pickClip').onclick=()=>$('localClip').click();
- $('localClip').onchange=e=>{
-  const file=e.target.files?.[0];e.target.value='';openLocalClip(file)
- };
- const dropZone=$('mediaOptions');
- dropZone.ondragover=e=>{
-  if(!e.dataTransfer?.types.includes('Files'))return;
-  e.preventDefault();e.dataTransfer.dropEffect='copy';dropZone.classList.add('dragging')
- };
- dropZone.ondragleave=()=>dropZone.classList.remove('dragging');
- dropZone.ondrop=e=>{
-  e.preventDefault();dropZone.classList.remove('dragging');openLocalClip(e.dataTransfer?.files[0])
- };
- $('restoreClip').onclick=()=>{stop();loadClip(true)};
- $('mp4Only').onchange=e=>{
-  mp4Only=e.target.checked;
-  setMp4Only(mp4Only);
-  if(!nativeVideo){stop();loadClip(true)}
- };
-}else{
- // Не даём браузеру заменить разбор перетащенным файлом.
- const blockFile=e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='none'}};
- root.addEventListener('dragover',blockFile);
- root.addEventListener('drop',blockFile);
-}
+$('localClip').onchange=e=>{
+ const file=e.target.files?.[0];e.target.value='';openLocalClip(file)
+};
+const dropZone=$('mediaOptions');
+dropZone.ondragover=e=>{
+ if(!e.dataTransfer?.types.includes('Files'))return;
+ e.preventDefault();e.dataTransfer.dropEffect='copy';dropZone.classList.add('dragging')
+};
+dropZone.ondragleave=()=>dropZone.classList.remove('dragging');
+dropZone.ondrop=e=>{
+ e.preventDefault();dropZone.classList.remove('dragging');openLocalClip(e.dataTransfer?.files[0])
+};
+$('restoreClip').onclick=()=>{stop();loadClip(true)};
+$('mp4Only').onchange=e=>{
+ mp4Only=e.target.checked;
+ setMp4Only(mp4Only);
+ if(!nativeVideo){stop();loadClip(true)}
+};
 async function attachedClip(){
  const [left,right]=goal.score.split(':').map(Number);
  const g={d:day,them:home?right:left,us:home?left:right,t:goal.t,mine:goal.mine};
@@ -6428,7 +6413,7 @@ function recover(){
   stop();queued=resume;switchPlay(resume);loadClip(true,true);
   help('Повторно подключаемся к КХЛ. Позиция доски сохранена.');
  }else{
-  disconnected(localFiles?'Поток КХЛ не отвечает. Проверьте сеть или VPN. Доступны MP4 и доска.':'Поток КХЛ не отвечает. Нажмите «Обновить видео» или откройте доску.')
+  disconnected('Поток КХЛ не отвечает. Проверьте сеть или VPN. Доступны MP4 и доска.')
  }
 }
 async function loadClip(fresh=false,reconnecting=false,skipClip=false){
@@ -6971,7 +6956,7 @@ function select(id,fresh=false){
  const numbered=p=>esc(p.who)+(p.n?' · №'+p.n:'');
  $('scorer').innerHTML='<h2><b class="'+(goal.mine?'':'them')+'">'+goal.score+'</b>'+numbered(goal)+'<small>'+(goal.period===4?'ОТ':goal.period+'-й период')+' · '+goal.clock+(goal.strength?' · '+esc(goal.strength):'')+'</small></h2><div>'+
   (goal.assists.length?'Передачи · '+goal.assists.map(x=>esc(lastName(x))+(x.n?' №'+x.n:'')).join(', '):'Без передач')+'</div>';
- if(localFiles&&initialFile){
+ if(initialFile){
   const {blob,plan,run}=initialFile;initialFile=null;
   attachVideo(URL.createObjectURL(blob),true,null,plan);
   if(run)play();
@@ -7032,7 +7017,7 @@ $('speed').onclick=()=>{
  if(linked()||previewing())send('playbackRate',speed);
 };
 $('retry').onclick=()=>{
- if(localFiles&&fileURL&&nativeVideo){stop();$('localClip').click();return}
+ if(fileURL&&nativeVideo){stop();$('localClip').click();return}
  stop();loadClip(true)
 };
 listen('options',setMode);listen('filters',key=>setFilter(key));listen('chips',key=>{if(+key!==chosen)select(+key)});

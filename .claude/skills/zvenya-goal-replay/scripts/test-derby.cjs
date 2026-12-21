@@ -62,10 +62,8 @@ async function session(browser, mode) {
   const p = await ctx.newPage();
   p.setDefaultTimeout(7500);
   p.on('pageerror',e=>errors.push(mode+': '+e.message));
-  p.on('filechooser',()=>errors.push(mode+': открыт системный выбор файла'));
   await ctx.addInitScript(mode=>{
     if (window!==top) return;
-    localStorage.setItem('zv-media-source','mp4');
     const noop=()=>{};
     window.Telegram={WebApp:{initData:'test-only', initDataUnsafe:{user:{id:12345},start_param:mode==='lite'?undefined:'derby-20261216-5'},
       ready:noop, expand:noop, onEvent:noop, setHeaderColor:noop, setBackgroundColor:noop,
@@ -259,20 +257,14 @@ async function session(browser, mode) {
     assert.deepEqual(coverage,{seen:88,gaps:34,clear:true});
     await p.setViewportSize({width:390,height:844});
     await ready(11);
+    const previousFrames=frames.length;
     await host.locator('#mediaOptions summary').click();
-    const localControls=host.locator('input[type=file],#mp4Only,#pickClip,#restoreClip,#dropHint,.hintFile');
-    assert.equal(await localControls.count(),0);
-    assert.equal(await p.evaluate(()=>localStorage.getItem('zv-media-source')),'mp4');
-    assert(await el('mediaOptions').evaluate(target=>{
-      const dataTransfer=new DataTransfer();
-      dataTransfer.items.add(new File(['test'],'video.mp4',{type:'video/mp4'}));
-      return ['dragover','drop'].every(type=>!target.dispatchEvent(new DragEvent(type,{
-        bubbles:true,cancelable:true,composed:true,dataTransfer
-      })));
-    }));
-    assert.equal(await el('frame video').count(),0);
-    await ready(11);
+    await el('mp4Only').check();
     await choose('chips',4);
+    await el('cover').filter({hasText:'MP4 не прикреплён'}).waitFor();
+    assert.equal(await frame.count(),0);
+    assert.equal(frames.length,previousFrames);
+    await el('mp4Only').uncheck();
     await ready(4);
     await p.evaluate(()=>window.qaBack());
     await closed();
@@ -284,14 +276,6 @@ async function session(browser, mode) {
     await el('retry').click();
     await el('cover').filter({hasText:'ВИДЕО НЕДОСТУПНО'}).waitFor();
     assert.equal(await frame.count(),0);
-    assert.equal(await localControls.count(),0);
-    assert.equal(await el('retry').textContent(),'Обновить видео');
-    await el('retry').click();
-    await el('cover').filter({hasText:'ВИДЕО НЕДОСТУПНО'}).waitFor();
-    assert.equal(await localControls.count(),0);
-    await choose('views','ice');
-    assert(await el('rink').isVisible());
-    await choose('views','dual');
     await choose('options','A');
     assert(await host.locator('#arrows path').count()>0);
     rows=items;

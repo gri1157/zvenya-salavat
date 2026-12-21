@@ -19,7 +19,7 @@ async function run(){
     p.on('pageerror',e=>errors.push(e.message));
     await p.addInitScript(()=>{
       const noop=()=>{};
-      if(location.search==='?mini')window.Telegram={WebApp:{initData:'test-only',initDataUnsafe:{user:{id:12345}},platform:'tdesktop',
+      window.Telegram={WebApp:{initData:'test-only',initDataUnsafe:{user:{id:12345}},platform:'tdesktop',
         ready:noop,expand:noop,onEvent:noop,setHeaderColor:noop,setBackgroundColor:noop,colorScheme:'light',
         disableVerticalSwipes:noop,HapticFeedback:{impactOccurred:noop,notificationOccurred:noop,selectionChanged:noop},
         BackButton:{show:noop,hide:noop,onClick:noop}}};
@@ -27,11 +27,10 @@ async function run(){
       const revoke=URL.revokeObjectURL.bind(URL);
       window.revoked=[];URL.revokeObjectURL=url=>{window.revoked.push(url);revoke(url)};
     });
-    let attached=false,khlRequests=0;
+    let attached=false;
     const clipId='f'.repeat(32);
     await p.route('**/*',r=>{
       const req=r.request(),url=new URL(req.url()),k=url.pathname;
-      if(k.startsWith('/api/public/khl-replays/'))khlRequests++;
       if(req.postDataBuffer()?.length>100000||req.headers()['content-type']?.startsWith('multipart/'))uploads.push(k);
       if(url.origin!==origin)return r.abort();
       if(attached&&k==='/api/goal/recent')return r.fulfill({json:{items:[{
@@ -52,8 +51,6 @@ async function run(){
         k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{items:[]}});
     });
     await p.goto(origin+'/#match-post');
-    // Как в автономной оболочке Pro-MP4.html, без данных Telegram.
-    await p.evaluate(()=>{if(IN_TG)throw Error('Ожидался автономный запуск');TG={};syncPostReview()});
     const host=p.locator('#zvDerby'),el=id=>host.locator('#'+id),v=el('frame video');
     const waitVideo=predicate=>p.waitForFunction(predicate);
     const waitSeek=()=>waitVideo(()=>{const v=document.querySelector('#zvDerby').shadowRoot.querySelector('video');return v&&!v.seeking&&v.readyState>=2});
@@ -63,18 +60,6 @@ async function run(){
     for(const day of ['2026-12-19','2026-12-16']){
       await p.locator('#razSel').selectOption(day);
       await p.locator('#postReplays [data-game-review]').click();
-      if(day==='2026-12-16'){
-        await el('cover .hintFile').waitFor();
-        const previous=khlRequests;
-        await el('mediaOptions summary').click();
-        await el('mp4Only').check();
-        await el('chips [data-id="4"]').click();
-        await el('cover').filter({hasText:'MP4 не прикреплён'}).waitFor();
-        assert.equal(await el('frame iframe').count(),0);
-        assert.equal(khlRequests,previous);
-        await el('mp4Only').uncheck();
-        await el('mediaOptions summary').click();
-      }
       await el('chips [data-id="1"]').click();
       await pick(el('cover .hintFile'),file);
       await el('playClip').waitFor();await waitSeek();
@@ -197,15 +182,7 @@ async function run(){
     }
     await el('closeDerby').click();
     attached=true;
-    // У прикреплённого видео те же кадры и управление в опубликованном Mini App.
-    await p.goto(origin+'/?mini#match-post');
-    assert(await p.evaluate(()=>IN_TG));
-    await p.locator('#razSel').selectOption('2026-12-19');
-    p.on('filechooser',()=>errors.push('Диалог выбора в Mini App'));
     await p.locator('#postReplays [data-game-review]').click();
-    await el('sync').filter({hasText:'Плеер готов'}).waitFor();await waitSeek();
-    assert.equal(await host.locator('input[type=file],#pickClip,#mp4Only,.hintFile').count(),0);
-    await el('retry').click();
     await el('sync').filter({hasText:'Плеер готов'}).waitFor();await waitSeek();
     assert.equal(await el('scrub').getAttribute('min'),'2');
     assert.equal(await el('scrub').getAttribute('max'),'5');
