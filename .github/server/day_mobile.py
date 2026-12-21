@@ -1,4 +1,5 @@
 """Карточки КХЛ и МХЛ. Только публичное чтение через переданный get."""
+import html
 import json
 import re
 import threading
@@ -159,6 +160,54 @@ def _penalties(e, sides, teams, limit):
     return sorted(result, key=lambda x: x["time"])
 
 
+def _mhl_minutes(e, row, pens, totals, get):
+    """Мобильная лента может склеить два одинаковых удаления в одну запись."""
+    def minutes(side):
+        return sum(p["min"] for p in pens if p["side"] == side)
+
+    if not totals or totals == [minutes(0), minutes(1)]:
+        return True
+    try:
+        candidates = []
+        for side, team in enumerate((e["team_a"], e["team_b"])):
+            if totals[side] - minutes(side) != 2:
+                continue
+            for player in team.get("players") or []:
+                num, name = _number(player), _person(player)
+                if not num or not name:
+                    continue
+                personal = [p for p in pens if (p["side"], p["num"], p["who"]) == (side, num, name)]
+                pim = [x["val"] for x in player.get("match_stats") or [] if x.get("id") == "pim"]
+                if pim != [sum(p["min"] for p in personal) + 2]:
+                    continue
+                for p in personal:
+                    if p["min"] == 2 and p["reason"] and personal.count(p) == 1:
+                        line = f'Удаление. {team["name"]}. {num}. {player["name"]}. 2 мин. {p["reason"]}.'
+                        candidates.append((p, line))
+        if not candidates:
+            return False
+        page = get("https://text.mhl.khl.ru/%d.html" % e["khl_id"])
+        date = datetime.fromisoformat(row[0])
+        game = (f'Игра номер {row[5]} {date.day} {ds.MONTHS[date.month-1][:3]} {date.year}: '
+                f'{row[2]}-{row[3]} (онлайн трансляция)')
+        title = re.search(r"<title>(.*?)</title>", page, re.S)
+        if not title or not html.unescape(title[1]).strip().endswith(game):
+            return False
+        events = []
+        for li in re.findall(r'<li class="b-text_translation_item">(.*?)</li>', page, re.S):
+            clock = re.search(r'<span class="e-event_time">([0-9]{2}:[0-9]{2})</span>', li)
+            text = re.search(r'<p class="e-action_txt">(.*?)</p>', li, re.S)
+            if clock and text:
+                events.append((clock[1], " ".join(html.unescape(re.sub("<[^>]*>", "", text[1])).split())))
+        for side in (0, 1):
+            matched = [p for p, line in candidates if p["side"] == side and events.count((p["time"], line)) == 2]
+            if len(matched) == 1:
+                matched[0]["min"] = 4  # один двойной малый, без дубля в карточке
+    except _BAD:
+        return False
+    return totals == [minutes(0), minutes(1)]
+
+
 def _stats_line(text):
     row = {}
     for field in text.split(";"):
@@ -291,6 +340,8 @@ def load(lg, row, now, get):
                       score=score, periods=periods, goals=goals, pens=pens, stats=stats, periodStats=parts,
                       source=source, live=live, stage=_PHASES[stage] if live else "", extra="" if live else extra,
                       logoUrls=[_logo(lg, t) for t in teams])
+        if lg == "mhl" and not _mhl_minutes(e, row, pens, stats.get("pim"), get):
+            result["partial"] = True
         if series:
             result["shootout"] = series
         return result
