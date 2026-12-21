@@ -52,6 +52,22 @@ class MatchDays(unittest.TestCase):
         self.assertEqual(match({"on":True, "period":1}), [[1, 2], "", [[1, 2]], [34, 22], [], True])
         self.assertEqual(match({"fin":True}, {"on":False, "us":0})[0], [1, 2])
 
+    def test_break_in_minsk(self):
+        raw = [D, "19:10", "Динамо Мн", SAL, "", 902379]
+        live = dict(d=D, home=False, o="Динамо Мн", on=True, period=1, intermission=True, us=0, them=3, ts=990)
+        def stage(kind, score=None, stamp=995, **changes):
+            feed = {} if kind is None else {ds.key("khl",raw):["19:10",score or [3,0],kind,[],stamp]}
+            return md.build({"khl":[raw]}, {}, [[dict(live, **changes)], [], []], feed, 1000)[D][0][0][4][1]
+        for kind in (None, "", "1", "П"):
+            self.assertEqual(stage(kind), "П")
+        self.assertEqual(stage("2"), "2")
+        self.assertEqual(stage("1", [3,1]), "1")
+        self.assertEqual(stage("1", ts=800), "1")
+        self.assertEqual(stage("1", intermission=False), "1")
+        self.assertEqual(stage("", stamp=0), "")
+        self.assertEqual(stage("ОТ", period=4), "П")
+        self.assertEqual(stage("Б", period=4), "Б")
+
     def test_local_schedule_without_protocol_file(self):
         season = {"vhl":[[D, "17:00", "Торос", "Молот", "", 7]]}
         api = SimpleNamespace(season=lambda:season, LIVE={}, TL={},
@@ -190,6 +206,28 @@ class PublicBoards(unittest.TestCase):
             obj.restore(tmp)
             obj.merge(self.feed(score="4:4"))
             self.assertEqual(row(self.now+3700),[[6,5],"ОТ",[],[],[],False])
+
+    def test_break_does_not_restart_the_same_period(self):
+        obj = ds.Board()
+        obj.rows = {}
+        def step(offset, **updates):
+            change = self.feed(**updates)
+            if change[self.key][4]:
+                change[self.key][4] += offset
+            obj.merge(change)
+            return obj.rows[self.key]
+        pause = step(0, period=10)
+        self.assertEqual(step(25), pause)
+        self.assertEqual(step(55), pause)
+        self.assertEqual(step(60, period=3)[2], "3")
+        obj.rows.clear()
+        self.assertEqual(step(65, period=10)[2], "П")
+        self.assertEqual(step(75, score="3:3", scores={"first_period":"1:1","second_period":"2:2"})[1:3], [[3,3],"2"])
+        self.assertEqual(step(90, period=10, score="3:3", scores={"first_period":"1:1","second_period":"2:2"})[2], "П")
+        self.assertEqual(step(95, game_state_key="finished")[4], 0)
+        obj.rows.clear()
+        step(0, period=10)
+        self.assertEqual(step(ds.FRESH+1)[2], "2")
 
     def test_live_drop_requires_second_observation(self):
         obj = ds.Board()

@@ -218,6 +218,12 @@ class Board:
                     when, prior = self.pending_scores.get(k, (0, set()))
                     if row[4] <= when:
                         continue
+                    # Запоздалый ответ с той же разбивкой по периодам не возобновляет
+                    # уже сыгранный период. Старый снимок при этом не становится свежее.
+                    if (old[2] == "П" and old[3] and row[3] == old[3] and row[1] == old[1]
+                            and row[2] == ("ОТ" if len(old[3]) == 4 else str(len(old[3])))):
+                        self.pending_scores.pop(k, None)
+                        continue
                     lower = {i for i in (0, 1) if row[1][i] < old[1][i]}
                     if lower - prior:
                         self.pending_scores[k] = (row[4], lower)

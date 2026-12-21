@@ -78,6 +78,7 @@ def _fixture(raw, league, games, updates, feed, now):
         return
     score = result(games.get(str(gid)), day, home, away) if league == 0 else None
     protocol = score is not None
+    break_stage = None
     club = CLUBS[league]
     if club in (home, away):
         # Только та же игра и сторона площадки. Завершённый протокол приоритетнее табло.
@@ -99,13 +100,18 @@ def _fixture(raw, league, games, updates, feed, now):
                 part = per if isinstance(per, dict) else {}
                 periods = [orient(p["sc"]) for p in part.get("ps", []) if isinstance(p, dict) and _pair(p.get("sc"))]
                 shots = orient((part.get("now") or {}).get("sog"))
-                score = [orient(pair), extra.get("x") or "", periods[:4], shots, [], live]
+                if live and ts and extra.get("intermission") and extra.get("period") in (1, 2, 3, 4):
+                    break_stage = "ОТ" if extra["period"] == 4 else str(extra["period"])
+                score = [orient(pair), "П" if break_stage else extra.get("x") or "", periods[:4], shots, [], live]
     if result_row and not protocol:
         _, totals, kind, periods, stamp = result_row
         # Финал сохраняется при потере эфира. Статистику переносим только при том же счёте.
         if not score or score[5] or not stamp:
             same = score if score and score[0] == totals else None
-            score = [totals, kind or (same[1] if same else ""), periods or (same[2] if same else []),
+            # Табло на время возвращает закончившийся период. Новый период и финал важнее паузы.
+            if stamp and same and break_stage and kind in ("", break_stage):
+                kind = "П"
+            score = [totals, kind or (same[1] if same and not break_stage else ""), periods or (same[2] if same else []),
                      same[3] if same else [], same[4] if same else [], bool(stamp)]
     return dt.date().isoformat(), [clock, home, away, city, score]
 
