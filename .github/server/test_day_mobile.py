@@ -127,7 +127,15 @@ class DayMobile(unittest.TestCase):
         r = self.read("mhl", row)
         self.assertEqual([(p["time"], p["min"], p["num"]) for p in r["pens"]], [("19:00", 4, 56)])
         self.assertFalse(r.get("partial"))
+        # МХК Спартак — Алмаз, 39:35. Один из двух малых штрафов отбывал партнёр.
+        served = item.replace("</p>", " Отбывал: <b>19. Плесовских Александр</b></p>")
+        page = title + item + served
+        r = self.read("mhl", row)
+        self.assertEqual([(p["min"], p["num"], p["who"]) for p in r["pens"]], [(4, 56, "Семён Волобуев")])
+        self.assertFalse(r.get("partial"))
         for page in (None, title + item, title + item * 3, title.replace("506", "507") + item * 2,
+                     title + served, title + item + served.replace("клюшкой.", "клюшкой. Отмена."),
+                     title + item + served.replace("56.", "57."), title + item + served.replace("19:00", "19:01"),
                      title.replace("20 дек", "21 дек") + item * 2, title.replace("Реактор", "Локо") + item * 2,
                      title + item + item.replace("19:00", "19:01"), title + item + item.replace("56.", "57.")):
             r = self.read("mhl", row)
