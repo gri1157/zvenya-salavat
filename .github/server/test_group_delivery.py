@@ -147,6 +147,93 @@ class GroupDelivery(unittest.TestCase):
         api.push("Новый период", kind="period")
         self.assertEqual(self.messages, [(CHAT["id"], "Новый период")])
 
+    def test_receipt_rotation_keeps_read_only_probe_and_skips_past_events(self):
+        self.legacy()
+        def missing(method, **params):
+            if method in ("getChat", "getChatMember"):
+                return {"ok": False, "error_code": 400, "description": "Bad Request: chat not found"}
+            return self.reply(method, **params)
+        self.telegram.side_effect = missing
+        self.restart()
+        first = api.group_delivery.summary(api)["checked"]
+        for _ in range(100):
+            api.record_delivery("Другая рассылка", "sal", "period", {"101": ""})
+        self.assertFalse(any(CID in r["ok"] for r in api.load("delivery")["rows"]))
+        api.delivery_begin("before", [CID])
+        self.restart()
+        summary = api.group_delivery.summary(api)
+        self.assertGreater(summary["checked"], first)
+        self.assertEqual(summary["active"], 0)
+        self.assertEqual(summary["probes"], {"unavailable": 1})
+        self.telegram.side_effect = self.reply
+        self.restart()
+        api.group_push("Старый период", delivery_key="before")
+        self.assertEqual(self.messages, [])
+        self.assertTrue(api.load("groups")[CID]["on"])
+        api.group_push("Новый период", delivery_key="after")
+        self.assertEqual(self.messages, [(CHAT["id"], "Новый период")])
+
+    def test_previous_version_proof_requires_same_disable_time(self):
+        self.legacy(ok=[])
+        g = api.load("groups")[CID]
+        g.update(checked=self.now, probe="unavailable", disabled_at=g["ts"])
+        g["ts"] += 1
+        api.save("groups")
+        self.restart()
+        self.telegram.assert_not_called()
+        g = api.load("groups")[CID]
+        g["ts"] = g["disabled_at"]
+        api.save("groups")
+        self.restart()
+        self.assertTrue(api.load("groups")[CID]["on"])
+        self.assertEqual(self.messages, [])
+
+    def migration(self, target, actual, writable=True):
+        def migrated(method, **params):
+            if params.get("chat_id") == CHAT["id"]:
+                err = dict(ok=False, error_code=400, description="Bad Request: chat not found")
+                if method == "getChat":
+                    err["parameters"] = dict(migrate_to_chat_id=target)
+                return err
+            if method == "getChat":
+                return dict(ok=True, result=dict(CHAT, id=actual, permissions={"can_send_messages": writable}))
+            return self.reply(method, **params)
+        self.telegram.side_effect = migrated
+
+    def test_confirmed_supergroup_only_receives_future_events(self):
+        self.legacy()
+        target = -1000123456789
+        self.migration(target, target)
+        api.delivery_begin("before", [CID])
+        self.restart()
+        self.assertFalse(api.load("groups")[CID]["on"])
+        self.assertTrue(api.load("groups")[str(target)]["on"])
+        self.assertIsNone(self.update(77, "member"))
+        self.assertEqual(api.group_delivery.summary(api)["active"], 1)
+        self.restart()
+        api.group_push("Прошлый гол", delivery_key="before")
+        self.assertEqual(self.messages, [])
+        api.group_push("Новый гол", delivery_key="after")
+        api.group_push("Новый гол", delivery_key="after")
+        self.assertEqual(self.messages, [(target, "Новый гол")])
+
+    def test_migration_cannot_override_membership_or_guess_by_title(self):
+        target = -1000123456789
+        for proposed, actual, allowed in ((target, target-1, True), (target, target, False),
+                                          (123, 123, True), (None, target, True)):
+            with self.subTest(proposed=proposed, actual=actual, allowed=allowed):
+                self.legacy()
+                self.migration(proposed, actual, allowed)
+                self.restart()
+                self.assertEqual(api.group_delivery.summary(api)["active"], 0)
+        self.legacy()
+        api.load("groups")[str(target)] = dict(state="left", on=False)
+        api.save("groups")
+        self.migration(target, target)
+        self.restart()
+        self.assertFalse(api.load("groups")[str(target)]["on"])
+        self.assertEqual(self.messages, [])
+
     def test_no_restore_on_incomplete_or_negative_confirmation(self):
         member = dict(status="member", user=BOT)
         restricted = dict(status="restricted", user=BOT, is_member=False, can_send_messages=True)
