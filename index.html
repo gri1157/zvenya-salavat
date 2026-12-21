@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.208";
+const APP_VERSION="1.115.209";
 const UPDATED={n:10,date:"20 декабря 2026",table:"21 декабря",after:"матча с Адмирал (19 декабря, 2:1 ОТ)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -4984,12 +4984,9 @@ const lvClock=t=>`${Math.floor(t/60)}:${String(t%60).padStart(2,"0")}`;
 /* итог: «Победа по буллитам», «Поражение в овертайме», «Победа» */
 function lvRes(l){const en=LANG==="en",w=l.us>l.them,x=l.x||"";if(l.us===l.them)return en?"Final":"Матч окончен";
   return en?(w?"Win":"Loss")+(x==="Б"?" in shootout":x==="ОТ"?" in overtime":""):(w?"Победа":"Поражение")+(x==="Б"?" по буллитам":x==="ОТ"?" в овертайме":"")}
-function lvPer(l){
-  if(l.fin)return lvRes(l);
-  if(l.intermission)return LANG==="en"?"Intermission "+l.period:l.period+"-й перерыв";
-  return l.period===5?(LANG==="en"?"Shootout":"Буллиты"):l.period===4?(LANG==="en"?"Overtime":"Овертайм"):l.period>0?(LANG==="en"?"Period "+l.period:l.period+"-й период"):(LANG==="en"?"Starting":"Матч начинается")}
+function lvPer(l){return l.fin?lvRes(l):l.period===5?(LANG==="en"?"Shootout":"Буллиты"):l.period===4?(LANG==="en"?"Overtime":"Овертайм"):l.period>0?(LANG==="en"?"Period "+l.period:l.period+"-й период"):(LANG==="en"?"Starting":"Матч начинается")}
 function lvHead(l){const us="Салават Юлаев",t=l.home?[us,l.o]:[l.o,us],n=l.home?[l.us,l.them]:[l.them,l.us];
-  return `<div class="lv-top"><span class="lv-dot"></span><span>${l.fin||l.intermission?(LANG==="en"?"Score":"Счёт матча"):(LANG==="en"?"Live":"Матч идёт")}</span><span class="lv-per">${lvPer(l)}</span></div>
+  return `<div class="lv-top"><span class="lv-dot"></span><span>${l.fin?(LANG==="en"?"Score":"Счёт матча"):(LANG==="en"?"Live":"Матч идёт")}</span><span class="lv-per">${lvPer(l)}</span></div>
    <div class="lv-score"><span class="lv-team">${esc(lvName(t[0]))}</span><span class="lv-num">${+n[0]||0}:${+n[1]||0}${l.fin&&l.x?`<small class="lv-x">${l.x==="Б"?(LANG==="en"?"SO":"Б"):(LANG==="en"?"OT":"ОТ")}</small>`:""}</span><span class="lv-team">${esc(lvName(t[1]))}</span></div>${lvSo(l)}`}
 /* автор победного буллита */
 function lvSo(l){if(!(l.fin&&l.x==="Б"&&l.so&&l.so.who))return "";const en=LANG==="en";

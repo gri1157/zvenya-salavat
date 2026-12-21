@@ -82,29 +82,15 @@ async function check(browser){
       !document.querySelector('.livefeed:not([hidden])'),hash);
     assert.equal(await p.locator('.livefeed:visible,.natfeed:visible,.livebar:visible').count(),0);
   }
-  async function intermission(id){
-    const header=p.locator('#'+id+' .lv-top');
-    const born=await p.evaluate(()=>performance.timeOrigin);
-    await p.evaluate(()=>applyLive({...LIVE,intermission:true,ts:LIVE.ts+1}));
-    assert.match(await header.innerText(),/2-й перерыв/i);
-    assert.doesNotMatch(await header.innerText(),/матч идёт/i);
-    assert.equal(await p.locator('#'+id+' .lv-num').innerText(),'2:3');
-    await p.evaluate(()=>applyLive({...LIVE,intermission:false,period:3,ts:LIVE.ts+1}));
-    assert.match(await header.innerText(),/3-й период/i);
-    assert.equal(await p.evaluate(()=>performance.timeOrigin),born);
-    await p.evaluate(()=>applyLive({...LIVE,period:2,ts:LIVE.ts+1}));
-  }
   await p.goto(origin+'/#game');
   await p.waitForFunction(()=>PROACC==='yes'&&!!tmL('toros'));
   assert.equal(await p.locator('header > .lede.lite-only').count(),1);
   await assertFeed('zvFeedGame','lite');await shots('lite-game');
-  await intermission('zvFeedGame');
   const clip=p.locator('#zvFeedGame .lf-ev.goal [data-clip]').first();
   await clip.click();
   await p.locator('#zvPlayer video').waitFor({state:'attached'});
   await p.evaluate(()=>window.testBack());await p.locator('#zvPlayer').waitFor({state:'detached'});
   await nav('games');await assertFeed('zvFeedGames','lite');await shots('lite-match');
-  await intermission('zvFeedGames');
   await p.locator('#v-games .teampick [data-team="toros"]').click();
   await p.locator('#teamGames .natfeed').waitFor();
   assert.equal(await p.locator('.livefeed:visible').count(),0);
@@ -114,7 +100,6 @@ async function check(browser){
   await nav('game');await ui('pro');
   assert.equal(await p.locator('header > .lede.role-coach, header > .lede:visible').count(),0);
   await assertFeed('zvLive','pro');await shots('pro-match');
-  await intermission('zvLive');
   for(const h of ['team','plr','gk','opp','club','league','match-dynamics','match-post','match-tactics'])await hidden(h);
   for(const h of ['games','game']){
     await p.evaluate(h=>location.hash=h,h);

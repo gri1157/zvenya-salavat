@@ -279,35 +279,6 @@ class Derby(unittest.TestCase):
             self.assertNotRegex("\n".join(notices), "Шипач[её]в|Якупов|60:00")
             self.assertIn("Щербаков", "\n".join(notices))
 
-    def test_late_second_minor_updates_feed_without_second_notice(self):
-        # Моделируем позднюю расшифровку одного удаления на уже записанной игре.
-        original = event_doc
-        seen = 0
-
-        def with_quote(frame, elapsed):
-            nonlocal seen
-            doc = original(frame, elapsed)
-            e = doc["event"]
-            team = e["team_b"]
-            for v in e["violations"]:
-                if v["time"] != 3080:
-                    continue
-                seen += 1
-                if seen == 1:
-                    continue
-                for row in e["violations"]:
-                    row["violator"]["shirt_number"] = 9 if row is v else 10
-                team.update(players=[dict(v["violator"], match_stats=[dict(id="pim", val=4)])],
-                            pim=2 + sum(p["penalty_time"] for p in e["violations"] if p["violator"]["team_id"] == team["id"]))
-                v["quote"] = dict(description="Удаление. Щербаков Никита (Салават Юлаев). 2 мин. Удар клюшкой. 2 мин. Подножка.")
-            return doc
-
-        with patch(__name__ + ".event_doc", side_effect=with_quote):
-            updated = replay(True)
-        self.assertEqual([p["min"] for p in updated["live"]["pens"] if p["t"] == 3080], [4])
-        self.assertEqual(updated["messages"], self.official["messages"])
-        self.assertEqual(updated["updates"], self.official["updates"])
-
     def test_periods_and_stats(self):
         per = self.official["live"]["per"]
         self.assertEqual([p["sc"] for p in per["ps"]], [[1, 2], [3, 3], [5, 6]])

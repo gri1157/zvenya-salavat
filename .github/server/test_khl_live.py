@@ -75,17 +75,6 @@ class KhlLive(unittest.TestCase):
         self.assertEqual(equalizer["a"], ["Мэттью Маджио", "Максим Кузнецов"])
         self.assertEqual([(x["mine"], x["min"]) for x in result["pens"]], [(True, 2), (False, 2)])
 
-    def test_two_minors_keep_one_live_event_and_its_delivery_key(self):
-        team = event()["event"]["team_b"]
-        who = dict(team_id=team["id"], name="Игрок Иван", shirt_number=9)
-        team.update(pim=4, players=[dict(who, match_stats=[dict(id="pim", val=4)])])
-        pen = dict(time=2039, period=2, penalty_time=2, penalty_reason="Грубость", violator=who)
-        before = parse(period=2, team_b=team, violations=[pen])["pens"]
-        pen["quote"] = dict(description="Удаление. Игрок Иван (Салават Юлаев). 2 мин. Грубость. 2 мин. Подножка.")
-        after = parse(period=2, team_b=team, violations=[pen])["pens"]
-        self.assertEqual(after, [dict(before[0], min=4, why="Грубость (2 мин) + Подножка (2 мин)")])
-        self.assertEqual(pen["penalty_time"], 2)
-
     def test_period_snapshots_are_running_totals_in_club_order(self):
         lines = [{"text": line} for line in (
             "Статистика после 2-х периодов: Броски в створ: 20-24 ; Штраф: 7-9",

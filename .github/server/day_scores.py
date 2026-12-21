@@ -196,8 +196,6 @@ class Board:
         except (ValueError, OSError):
             self.mapping = {}
         self.due = {}
-        self.pending_scores = {}
-        self.retracted_scores = {}
         self.path = None
         self.dirty = False
 
@@ -210,36 +208,8 @@ class Board:
         for k, row in changes.items():
             old = self.rows.get(k)
             if old:
-                if row[4] and (not old[4] or row[4] <= old[4]):
+                if not old[4] and row[4]:
                     continue
-                # В Минске табло на один опрос вернулось к 1:0 после 2:0.
-                # Ждём второе снижение той же стороны. Не продлеваем срок
-                # старого результата и не задерживаем официальный финал.
-                if row[4] and row[4] - old[4] < FRESH:
-                    when, prior = self.pending_scores.get(k, (0, set()))
-                    if row[4] <= when:
-                        continue
-                    # Запоздалый ответ с той же разбивкой по периодам не возобновляет
-                    # уже сыгранный период. Старый снимок при этом не становится свежее.
-                    if (old[2] == "П" and old[3] and row[3] == old[3] and row[1] == old[1]
-                            and row[2] == ("ОТ" if len(old[3]) == 4 else str(len(old[3])))):
-                        self.pending_scores.pop(k, None)
-                        continue
-                    lower = {i for i in (0, 1) if row[1][i] < old[1][i]}
-                    # После просмотра на 45:09 источник ещё раз вернул снятые 5:2.
-                    # Повтор именно этого счёта тоже требует второго опроса.
-                    removed, expires = self.retracted_scores.get(k, (None, 0))
-                    confirm = {"return"} if row[1] == removed and row[4] < expires else lower
-                    if confirm - prior:
-                        self.pending_scores[k] = (row[4], confirm)
-                        continue
-                    if lower:
-                        self.retracted_scores[k] = (old[1], row[4] + FRESH)
-                    elif row[1] != old[1] or row[4] >= expires:
-                        self.retracted_scores.pop(k, None)
-                else:
-                    self.retracted_scores.pop(k, None)
-                self.pending_scores.pop(k, None)
                 if not row[0]:
                     row = [old[0], *row[1:]]
                 if not old[4] and old[1] == row[1] and old[2] and not row[2]:
@@ -314,20 +284,10 @@ class Board:
                                 parsed = {}
                         else:
                             parsed = {}
-                        keys = [key(lg, r) for r in games]
-                        # ONLINE иногда закрывает матч без отметки ОТ/Б. Разница в одну
-                        # шайбу лишь повод проверить итог на втором табло той же лиги.
-                        pending = [k for k in keys if (row := parsed.get(k)) and not row[4]
-                                   and not row[2] and abs(row[1][0] - row[1][1]) == 1]
-                        if pending or any(k not in parsed for k in keys):
+                        if not parsed or any(key(lg, r) not in parsed for r in games):
                             try:
                                 backup = vhl_feed(VHL)
                                 parsed = {**backup, **parsed}
-                                for k in pending:
-                                    other = backup.get(k)
-                                    if (other and not other[4] and other[2] in ("ОТ", "Б")
-                                            and other[1] == parsed[k][1]):
-                                        parsed[k] = [*parsed[k][:2], other[2], *parsed[k][3:]]
                             except Exception:
                                 if not parsed:
                                     raise
