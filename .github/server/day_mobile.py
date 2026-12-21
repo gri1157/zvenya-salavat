@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 
 import day_scores as ds
+import khl_penalties
 
 _UFA = timezone(timedelta(hours=5))
 _PHASES = {1: "1", 2: "2", 3: "3", 4: "ОТ", 5: "Б", 10: "П"}
@@ -135,7 +136,7 @@ def _goals(e, sides, target, periods, limit):
 
 def _penalties(e, sides, teams, limit):
     result = []
-    for v in reversed(e.get("violations") or []):
+    for v in reversed(khl_penalties.violations(e)):
         try:
             minute, why = v["penalty_time"], _text(v.get("penalty_reason"), 160)
             person = v.get("violator")

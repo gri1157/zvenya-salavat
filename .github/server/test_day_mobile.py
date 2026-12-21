@@ -33,6 +33,35 @@ def game(lg, row, event_id=3001655):
 
 
 class DayMobile(unittest.TestCase):
+    def test_two_different_minors_in_one_khl_violation(self):
+        # Минск, 21.12, 33:59. Мобильная строка содержит лишь первую из двух причин.
+        player = dict(name="Усов Илья", team_id=42, shirt_number=80)
+        skater = dict(player, match_stats=[dict(id="pim", val=4)])
+        self.card["team_a"].update(pim=4, players=[skater])
+        self.card["team_b"]["pim"] = 0
+        reason = "Неспортивное поведение"
+        desc = "Удаление. Усов Илья (Северсталь). 2 мин. Неспортивное поведение. 2 мин. Задержка соперника."
+        pen = dict(time=2039, period=2, penalty_time=2, penalty_reason=reason,
+                   violator=player, quote=dict(description=desc))
+        self.card["violations"] = [pen]
+        r = self.read()
+        self.assertEqual([(p["time"], p["min"], p["reason"]) for p in r["pens"]],
+                         [("33:59", 4, "Неспортивное поведение (2 мин) + Задержка соперника (2 мин)")])
+        self.assertEqual(r["stats"]["pim"], [4, 0])
+        for bad in (None, {}, dict(description=desc.replace("Северсталь", "СКА")),
+                    dict(description=desc.replace("Усов", "Носов")), dict(description=desc+" 2 мин. Грубость."),
+                    dict(description=desc.replace("Задержка", "<b>Задержка"))):
+            self.card["violations"] = [dict(pen, quote=bad)]
+            self.assertEqual(self.read()["pens"][0]["min"], 2)
+        self.card["violations"] = [pen, dict(pen, penalty_reason="Задержка соперника")]
+        self.assertEqual([p["min"] for p in self.read()["pens"]], [2, 2])
+        self.card["violations"] = [pen]
+        skater["match_stats"][0]["val"] = 2
+        self.assertEqual(self.read()["pens"][0]["min"], 2)
+        skater["match_stats"][0]["val"] = 4
+        self.card["team_a"]["pim"] = 2
+        self.assertEqual(self.read()["pens"][0]["min"], 2)
+
     def setUp(self):
         self.guard = patch.object(mobile, "_DAYS", mobile.OrderedDict())
         self.guard.start()
