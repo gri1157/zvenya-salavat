@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 
 import day_scores as ds
+import khl_penalties
 
 _UFA = timezone(timedelta(hours=5))
 _PHASES = {1: "1", 2: "2", 3: "3", 4: "ОТ", 5: "Б", 10: "П"}
@@ -135,7 +136,7 @@ def _goals(e, sides, target, periods, limit):
 
 def _penalties(e, sides, teams, limit):
     result = []
-    for v in reversed(e.get("violations") or []):
+    for v in reversed(khl_penalties.violations(e)):
         try:
             minute, why = v["penalty_time"], _text(v.get("penalty_reason"), 160)
             person = v.get("violator")
@@ -198,7 +199,10 @@ def _mhl_minutes(e, row, pens, totals, get):
             clock = re.search(r'<span class="e-event_time">([0-9]{2}:[0-9]{2})</span>', li)
             text = re.search(r'<p class="e-action_txt">(.*?)</p>', li, re.S)
             if clock and text:
-                events.append((clock[1], " ".join(html.unescape(re.sub("<[^>]*>", "", text[1])).split())))
+                line = " ".join(html.unescape(re.sub("<[^>]*>", "", text[1])).split())
+                # Наказан тот же игрок, хотя один из двух малых штрафов отбывал партнёр.
+                line = re.sub(r" Отбывал: [1-9]\d?\. [А-Яа-яЁёA-Za-z'’-]+(?: [А-Яа-яЁёA-Za-z'’-]+){1,3}$", "", line)
+                events.append((clock[1], line))
         for side in (0, 1):
             matched = [p for p, line in candidates if p["side"] == side and events.count((p["time"], line)) == 2]
             if len(matched) == 1:

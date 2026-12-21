@@ -52,6 +52,22 @@ class MatchDays(unittest.TestCase):
         self.assertEqual(match({"on":True, "period":1}), [[1, 2], "", [[1, 2]], [34, 22], [], True])
         self.assertEqual(match({"fin":True}, {"on":False, "us":0})[0], [1, 2])
 
+    def test_break_in_minsk(self):
+        raw = [D, "19:10", "Динамо Мн", SAL, "", 902379]
+        live = dict(d=D, home=False, o="Динамо Мн", on=True, period=1, intermission=True, us=0, them=3, ts=990)
+        def stage(kind, score=None, stamp=995, **changes):
+            feed = {} if kind is None else {ds.key("khl",raw):["19:10",score or [3,0],kind,[],stamp]}
+            return md.build({"khl":[raw]}, {}, [[dict(live, **changes)], [], []], feed, 1000)[D][0][0][4][1]
+        for kind in (None, "", "1", "П"):
+            self.assertEqual(stage(kind), "П")
+        self.assertEqual(stage("2"), "2")
+        self.assertEqual(stage("1", [3,1]), "1")
+        self.assertEqual(stage("1", ts=800), "1")
+        self.assertEqual(stage("1", intermission=False), "1")
+        self.assertEqual(stage("", stamp=0), "")
+        self.assertEqual(stage("ОТ", period=4), "П")
+        self.assertEqual(stage("Б", period=4), "Б")
+
     def test_local_schedule_without_protocol_file(self):
         season = {"vhl":[[D, "17:00", "Торос", "Молот", "", 7]]}
         api = SimpleNamespace(season=lambda:season, LIVE={}, TL={},
@@ -143,6 +159,32 @@ class PublicBoards(unittest.TestCase):
         self.assertFalse(ds.vhl_online(ids,block.replace("1430/32/","1430/31/"),self.now))
         self.assertFalse(ds.vhl_online(ids,block.replace("2 период","матч завершен"),self.now)[name][4])
 
+    def test_vhl_final_extra(self):
+        game = ["2026-12-20", "15:00", "Горняк-УГМК", "Динамо СПб", "", 498]
+        name = ds.key("vhl", game)
+        final = '''<div class="frontpage_calendar__match swiper-slide">
+            <img src="/teams/ru/1430/32/90.png"><img src="/teams/ru/1430/108/90.png">
+            <div class="frontpage_calendar__match-status">Матч завершён</div>
+            <p><span>2</span>:<span>3</span></p><a href="904493.html">Протокол</a>'''
+        ot = final + '<span class="frontpage_calendar__match-ots">ОТ</span>'
+        def run(primary, backup):
+            obj = ds.Board()
+            obj.rows = {}
+            obj.mapping = {"904493": [name, ["32","108"]]}
+            obj.due["calendar"] = self.now+300
+            pages = {ds.ONLINE: primary}
+            if backup is not None:
+                pages[ds.VHL] = backup
+            obj.tick({"vhl": [game]}, self.now, pages.__getitem__)
+            return obj.rows[name]
+        for mark in ("ОТ", "Б"):
+            self.assertEqual(run(final, ot.replace("ОТ", mark)), ["15:00",[2,3],mark,[],0])
+        for bad in (None, final, ot.replace("904493","904494"), ot.replace(">3<",">1<"),
+                    ot.replace("Матч завершён","Овертайм"), ot.replace("/32/","/44/")):
+            self.assertEqual(run(final, bad), ["15:00",[2,3],"",[],0])
+        self.assertEqual(run(ot, ot.replace("ОТ","Б"))[2], "ОТ")
+        self.assertEqual(run(final.replace("Матч завершён","3 период"), ot)[2:], ["3",[],self.now])
+
     def test_update_expiry_restart_and_no_regression(self):
         with tempfile.TemporaryDirectory() as tmp:
             obj=ds.Board(Path(tmp)/"empty.json")
@@ -164,6 +206,80 @@ class PublicBoards(unittest.TestCase):
             obj.restore(tmp)
             obj.merge(self.feed(score="4:4"))
             self.assertEqual(row(self.now+3700),[[6,5],"ОТ",[],[],[],False])
+
+    def test_break_does_not_restart_the_same_period(self):
+        obj = ds.Board()
+        obj.rows = {}
+        def step(offset, **updates):
+            change = self.feed(**updates)
+            if change[self.key][4]:
+                change[self.key][4] += offset
+            obj.merge(change)
+            return obj.rows[self.key]
+        pause = step(0, period=10)
+        self.assertEqual(step(25), pause)
+        self.assertEqual(step(55), pause)
+        self.assertEqual(step(60, period=3)[2], "3")
+        obj.rows.clear()
+        self.assertEqual(step(65, period=10)[2], "П")
+        self.assertEqual(step(75, score="3:3", scores={"first_period":"1:1","second_period":"2:2"})[1:3], [[3,3],"2"])
+        self.assertEqual(step(90, period=10, score="3:3", scores={"first_period":"1:1","second_period":"2:2"})[2], "П")
+        self.assertEqual(step(95, game_state_key="finished")[4], 0)
+        obj.rows.clear()
+        step(0, period=10)
+        self.assertEqual(step(ds.FRESH+1)[2], "2")
+
+    def test_live_drop_requires_second_observation(self):
+        obj = ds.Board()
+        obj.rows = {}
+        def read(offset, score, state="in_progress"):
+            row = self.feed(score=score, period=1, scores={"first_period":score},
+                            game_state_key=state)[self.key]
+            if row[4]:
+                row[4] += offset
+            obj.merge({self.key:row})
+            return obj.rows[self.key]
+        # Минск: на один опрос источник списка вернулся к старому счёту.
+        good = read(0, "2:0")
+        self.assertEqual(read(25, "1:0"), good)
+        self.assertEqual(read(25, "1:0"), good)
+        self.assertEqual(read(50, "2:0")[3], [[2,0]])
+        self.assertEqual(read(75, "1:0")[1], [2,0])
+        self.assertEqual(read(100, "1:0")[1:4], [[1,0],"1",[[1,0]]])
+        self.assertEqual(read(125, "1:1")[1], [1,1])
+        self.assertEqual(read(150, "1:0")[1], [1,1])
+        self.assertEqual(read(175, "1:0", "finished")[1:], [[1,0],"",[[1,0]],0])
+        obj.rows.clear()
+        self.assertEqual(read(200, "2:2")[1], [2,2])
+        self.assertEqual(read(225, "2:1")[1], [2,2])
+        self.assertEqual(read(250, "1:2")[1], [2,2])  # другая сторона
+        self.assertEqual(read(275, "1:3")[1], [1,3])  # отмену подтвердили, гости забили
+        self.assertEqual(read(260, "2:4")[1], [1,3])  # запоздалый снимок
+        self.assertEqual(read(275+ds.FRESH+1, "1:2")[1], [1,2])
+
+    def test_retracted_score_needs_confirmation_before_return(self):
+        obj = ds.Board()
+        obj.rows = {}
+        def read(t, score, final=False):
+            obj.merge({self.key: ["19:10", score, "" if final else "3", [], 0 if final else t]})
+            return obj.rows[self.key]
+        # 45:09 в Минске. После просмотра на один опрос вернулось снятое 5:2.
+        read(100, [5, 2])
+        read(125, [5, 1])
+        corrected = read(150, [5, 1])
+        self.assertEqual(corrected[1], [5, 1])
+        self.assertEqual(read(175, [5, 1])[4], 175)
+        self.assertEqual(read(200, [5, 2])[1:], [*corrected[1:4], 175])
+        self.assertEqual(read(225, [5, 1])[1], [5, 1])
+        self.assertEqual(read(250, [5, 2])[1], [5, 1])
+        self.assertEqual(read(250, [5, 2])[1], [5, 1])
+        self.assertEqual(read(275, [5, 2])[1], [5, 2])
+        read(300, [5, 1])
+        read(325, [5, 1])
+        self.assertEqual(read(350, [6, 1])[1], [6, 1])
+        read(375, [5, 1])
+        read(400, [5, 1])
+        self.assertEqual(read(425, [6, 1], final=True)[1], [6, 1])
 
     def test_stale_response_not_relabelled_as_fresh(self):
         with patch.object(ds.urllib.request, "urlopen") as connect:

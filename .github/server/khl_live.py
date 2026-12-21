@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from http.client import HTTPException
 
+import khl_penalties
 import lineup_khl
 
 _UFA = timezone(timedelta(hours=5))
@@ -121,7 +122,7 @@ def _goals(event, sides, home):
 def _penalties(event, sides, home):
     pens = []
     seen = set()
-    for row in event.get("violations") or []:
+    for row in khl_penalties.violations(event):
         if not isinstance(row, dict):
             continue
         t, minutes = row.get("time"), row.get("penalty_time")
