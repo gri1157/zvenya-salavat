@@ -197,6 +197,7 @@ class Board:
             self.mapping = {}
         self.due = {}
         self.pending_scores = {}
+        self.retracted_scores = {}
         self.path = None
         self.dirty = False
 
@@ -225,9 +226,19 @@ class Board:
                         self.pending_scores.pop(k, None)
                         continue
                     lower = {i for i in (0, 1) if row[1][i] < old[1][i]}
-                    if lower - prior:
-                        self.pending_scores[k] = (row[4], lower)
+                    # После просмотра на 45:09 источник ещё раз вернул снятые 5:2.
+                    # Повтор именно этого счёта тоже требует второго опроса.
+                    removed, expires = self.retracted_scores.get(k, (None, 0))
+                    confirm = {"return"} if row[1] == removed and row[4] < expires else lower
+                    if confirm - prior:
+                        self.pending_scores[k] = (row[4], confirm)
                         continue
+                    if lower:
+                        self.retracted_scores[k] = (old[1], row[4] + FRESH)
+                    elif row[1] != old[1] or row[4] >= expires:
+                        self.retracted_scores.pop(k, None)
+                else:
+                    self.retracted_scores.pop(k, None)
                 self.pending_scores.pop(k, None)
                 if not row[0]:
                     row = [old[0], *row[1:]]

@@ -257,6 +257,30 @@ class PublicBoards(unittest.TestCase):
         self.assertEqual(read(260, "2:4")[1], [1,3])  # запоздалый снимок
         self.assertEqual(read(275+ds.FRESH+1, "1:2")[1], [1,2])
 
+    def test_retracted_score_needs_confirmation_before_return(self):
+        obj = ds.Board()
+        obj.rows = {}
+        def read(t, score, final=False):
+            obj.merge({self.key: ["19:10", score, "" if final else "3", [], 0 if final else t]})
+            return obj.rows[self.key]
+        # 45:09 в Минске. После просмотра на один опрос вернулось снятое 5:2.
+        read(100, [5, 2])
+        read(125, [5, 1])
+        corrected = read(150, [5, 1])
+        self.assertEqual(corrected[1], [5, 1])
+        self.assertEqual(read(175, [5, 1])[4], 175)
+        self.assertEqual(read(200, [5, 2])[1:], [*corrected[1:4], 175])
+        self.assertEqual(read(225, [5, 1])[1], [5, 1])
+        self.assertEqual(read(250, [5, 2])[1], [5, 1])
+        self.assertEqual(read(250, [5, 2])[1], [5, 1])
+        self.assertEqual(read(275, [5, 2])[1], [5, 2])
+        read(300, [5, 1])
+        read(325, [5, 1])
+        self.assertEqual(read(350, [6, 1])[1], [6, 1])
+        read(375, [5, 1])
+        read(400, [5, 1])
+        self.assertEqual(read(425, [6, 1], final=True)[1], [6, 1])
+
     def test_stale_response_not_relabelled_as_fresh(self):
         with patch.object(ds.urllib.request, "urlopen") as connect:
             reply = connect.return_value.__enter__.return_value
