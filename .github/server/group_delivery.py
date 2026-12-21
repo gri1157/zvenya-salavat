@@ -38,7 +38,7 @@ def membership(api, event, seq):
     with api.LOCK:
         groups = api.load("groups")
         old = groups.get(cid, {})
-        if old.get("event") and stamp <= old["event"]:
+        if old.get("state") == "migrated" or (old.get("event") and stamp <= old["event"]):
             return False
         greet = not old or old.get("state") in REMOVED
         group = dict(old, title=(chat.get("title") or "")[:80], ts=stamp[0], event=stamp)
@@ -78,13 +78,18 @@ def _legacy_target(cid, group, receipts):
     # До этой версии on=False могло означать как потерю прав, так и выход.
     # Проверяем только прежних адресатов с квитанцией до смены статуса.
     ts = group.get("ts")
-    return (not group.get("state") and not group.get("on") and isinstance(ts, int)
-            and any(r.get("team") == "groups" and 0 < r.get("t", 0) < ts
-                    and cid in (r.get("ok") or []) for r in receipts))
+    if group.get("state") or group.get("on") or type(ts) is not int or ts <= 0:
+        return False
+    # С версии 191 эти три поля ставились вместе только после проверки квитанции.
+    # После ротации 100 строк сохраняем право опроса, но не право отправки.
+    if (group.get("disabled_at") == ts and type(group.get("checked")) is int
+            and group["checked"] >= ts and group.get("probe") in ("unavailable", "unknown")):
+        return True
+    return any(r.get("team") == "groups" and 0 < r.get("t", 0) < ts
+               and cid in (r.get("ok") or []) for r in receipts)
 
 
-def _probe(api, cid, bot):
-    res = api.tg("getChatMember", chat_id=int(cid), user_id=bot) or {}
+def _access(api, cid, bot, res, chat=None):
     if not res.get("ok"):
         msg = str(res.get("description", "")).lower()
         if "kicked" in msg:
@@ -102,16 +107,41 @@ def _probe(api, cid, bot):
     state = rights(member)
     if state == "member":
         # Даже обычному участнику могут запретить писать общими правами чата.
-        reply = api.tg("getChat", chat_id=int(cid)) or {}
-        chat = reply.get("result") or {}
-        if not reply.get("ok") or chat.get("id") != int(cid) or chat.get("type") not in ("group", "supergroup"):
-            return None
+        if chat is None:
+            reply = api.tg("getChat", chat_id=int(cid)) or {}
+            chat = reply.get("result") or {}
+            if not reply.get("ok") or chat.get("id") != int(cid) or chat.get("type") not in ("group", "supergroup"):
+                return None
         permissions = chat.get("permissions")
         if not isinstance(permissions, dict):
             return None
         if not permissions.get("can_send_messages"):
             return "restricted"
     return state
+
+
+def _probe(api, cid, bot):
+    """Допускается только явный новый адрес из ответа Bot API для прежней группы."""
+    res = api.tg("getChatMember", chat_id=int(cid), user_id=bot) or {}
+    state = _access(api, cid, bot, res)
+    if res.get("ok") or res.get("error_code") != 400 or state in REMOVED:
+        return state, None
+    target = (res.get("parameters") or {}).get("migrate_to_chat_id")
+    if target is None and state == "unavailable":
+        info = api.tg("getChat", chat_id=int(cid)) or {}
+        if not info.get("ok") and info.get("error_code") == 400:
+            target = (info.get("parameters") or {}).get("migrate_to_chat_id")
+    if type(target) is not int or target >= -1000000000000 or target == int(cid):
+        return state, None
+    info = api.tg("getChat", chat_id=target) or {}
+    chat = info.get("result") or {}
+    if not info.get("ok") or chat.get("id") != target or chat.get("type") != "supergroup":
+        return "unavailable", None
+    member = api.tg("getChatMember", chat_id=target, user_id=bot) or {}
+    access = _access(api, str(target), bot, member, chat)
+    if access not in WRITABLE:
+        return "unavailable", None
+    return access, str(target)
 
 
 def refresh(api):
@@ -128,16 +158,26 @@ def refresh(api):
     me = api.tg("getMe") or {}
     bot = (me.get("result") or {}).get("id") if me.get("ok") else None
     for cid, old in candidates:
-        state = _probe(api, cid, bot) if bot else None
+        state, target = _probe(api, cid, bot) if bot else (None, None)
         now = int(time.time())
         with api.LOCK:
-            group = api.load("groups").get(cid)
+            groups = api.load("groups")
+            group = groups.get(cid)
             if group != old:
                 continue
             if not old.get("state") and not old.get("on"):
                 group.setdefault("disabled_at", old["ts"])
-            group.update(checked=now, probe=state or "unknown")
-            if state and state != "unavailable":
+            if target:
+                # Существующую запись, включая запрет или свежий webhook, не заменяем.
+                # Перед переносом не продолжаем старые задания и не рассылаем приветствие.
+                if target not in groups:
+                    groups[target] = dict(title=old.get("title", ""), ts=now, checked=now, probe=state)
+                    _apply(groups[target], state, now)
+                _apply(group, "migrated", now)
+                group.update(checked=now, probe="migrated")
+            else:
+                group.update(checked=now, probe=state or "unknown")
+            if not target and state and state != "unavailable":
                 _apply(group, state, now)
             api.save("groups")
 
