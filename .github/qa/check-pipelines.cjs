@@ -88,15 +88,3 @@ for (const id of ['score', 'razbor']) {
 }
 assert.match(scripts.score, /qa\/score\.js index\.html[\s\S]+git add \.github\/data\/results.json/);
 console.log('Проверены YAML, синтаксис Bash и связи девяти задач. Задачи не запускались.');
-
-// Сводка работает с независимыми итогами протоколов. При прежних цифрах обход лиги не нужен.
-const {checkedSeason} = require('../data/farm_build.js');
-const proof = {'артем набиев': [11, 1, 1, '2026-12-20', 'ЦСК ВВС', 0, 0, '13:46']};
-const season = [['Артём Набиев', 11, 1, 1, 2]];
-assert.deepEqual(checkedSeason(season, {}, () => proof), proof);
-assert.deepEqual(checkedSeason(season, proof, () => assert.fail('лишний запрос')), proof);
-assert.throws(() => checkedSeason([['Артём Набиев', 12, 1, 1, 2]], proof, () => proof), /расходятся/);
-assert.throws(() => checkedSeason([['Артём Набиев', 11, 1, 1, 0]], proof, () => proof), /Некорректная/);
-assert.throws(() => checkedSeason(season.concat(season), proof, () => proof), /Некорректная/);
-const farm = spawnSync('python3', ['-B', path.join(__dirname, '../data/test_farm_protocols.py')], {encoding: 'utf8'});
-assert.equal(farm.status, 0, farm.stderr);

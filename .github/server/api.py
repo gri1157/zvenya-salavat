@@ -5542,25 +5542,6 @@ def nk(name):
     return re.sub(r"\s+", " ", str(name or "").replace("ё", "е").replace("Ё", "Е")).strip().lower()
 
 
-def farm_verified(row, gi, pi, proof):
-    """Независимый пересчёт по протоколам должен совпасть с личной таблицей лиги."""
-    if not isinstance(proof, list) or len(proof) != 8:
-        return False
-    gp, g, a, day, opponent, goals, assists, ice = proof
-    if type(gp) is not int or gp <= 0 or gp != row[gi] or not opponent or not isinstance(opponent, str):
-        return False
-    try:
-        datetime.strptime(day, "%Y-%m-%d")
-    except (ValueError, TypeError):
-        return False
-    if ice != "-" and not re.fullmatch(r"\d{1,3}:[0-5]\d", str(ice)):
-        return False
-    if pi is None:
-        return all(v is None for v in (g, a, goals, assists))
-    return (all(type(v) is int and v >= 0 for v in (g, a, goals, assists))
-            and goals <= g and assists <= a and row[gi+1:pi+1] == [g, a, g + a])
-
-
 def moves_data():
     """Из index.html: кто играл в каждом матче «Салавата» (GAMES: dr — номера в RAW, gk — вратарь), матчи за «Салават»
     и матчи и очки у игроков «Тороса» и «Толпара». Кэш по времени изменения файла."""
@@ -5578,19 +5559,11 @@ def moves_data():
                     sal[nk(g["gk"][0])] = sal.get(nk(g["gk"][0]), 0) + 1
             played.append({"d": g["d"], "o": g.get("o", ""), "ps": ps})
         farm = {}
-        checked = page_const(txt, "FARM_CHECK") or {}
         for k, specs in FARM_ROWS.items():
             farm[k] = {}
             for c, gi, pi in specs:
                 for r in page_const(txt, c) or []:
-                    player = nk(r[0])
-                    if player in farm[k]:
-                        return None
-                    record = {"name": r[0], "gp": r[gi], "pts": r[pi] if pi is not None else None}
-                    proof = checked.get(k, {}).get(player)
-                    if farm_verified(r, gi, pi, proof):
-                        record["proof"] = proof
-                    farm[k][player] = record
+                    farm[k][nk(r[0])] = {"name": r[0], "gp": r[gi], "pts": r[pi] if pi is not None else None}
         if not raw or not games or not all(farm.values()):
             return None  # файл не дочитался или сломан — ничего не решаем
         names = {nk(r[1]): r[1] for r in raw}
@@ -5825,7 +5798,6 @@ def moves_tick(now):
             for n in g["ps"]:
                 last[nk(n)] = "sal"
         st["snap"] = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
-        st["snapp"] = {k: {n: r["pts"] for n, r in D["farm"][k].items()} for k in D["farm"]}
         with LOCK:
             save("moves")
         return
@@ -5893,15 +5865,11 @@ def moves_tick(now):
         ann.setdefault(g["d"], []).extend(n for n, _ in new)
         st["sal"], ch = g["d"], True
     # 3) игроки «Салавата», сыгравшие за фарм-клуб: матчей в ВХЛ или МХЛ стало больше
-    # Не открываем повторную рассылку при возврате старой страницы или временном исчезновении строки.
-    cur = {k: dict((st.get("snap") or {}).get(k, {})) for k in D["farm"]}
-    for k, roster in D["farm"].items():
-        for n, r in roster.items():
-            cur[k][n] = max(r["gp"], cur[k].get(n, 0))
+    cur = {k: {n: r["gp"] for n, r in D["farm"][k].items()} for k in D["farm"]}
     curp = {k: {n: r["pts"] for n, r in D["farm"][k].items()} for k in D["farm"]}
     if cur != st.get("snap"):
         quiet = sal_priority(now)
-        day = []  # рост числа матчей только запускает проверку, очки берём из протокола
+        day = []  # для утренней сводки: (клуб, ключ игрока, +матчей, +очков или None)
         for k in cur:
             for n, gp in cur[k].items():
                 was = (st.get("snap") or {}).get(k, {}).get(n, 0)
@@ -5912,7 +5880,8 @@ def moves_tick(now):
                              f"за «Салават» в КХЛ — {pl_ru(D['sal'][n], GP_RU)}.\nВыключить такие сообщения — /settings.", groups=False, kind="move",
                              about=[r["name"]])
                     else:
-                        day.append((k, n))
+                        pp = (st.get("snapp") or {}).get(k, {}).get(n)
+                        day.append((k, n, gp - was, curp[k][n] - pp if curp[k][n] is not None and pp is not None else None))
                     if last.get(n) != k:
                         hist_add(st, n, k, d, "stat")
                     last[n] = k
@@ -5929,33 +5898,23 @@ def moves_tick(now):
 
 
 def farm_day(D, day):
-    """В одну тихую сводку попадают только подтверждённые последние личные матчи."""
+    """Утренняя сводка (kind="farmday", переключатель «📋 Сводка» в /settings): игроки «Салавата», которые сыграли за «Торос»
+    и «Толпар» в матчах, попавших в утреннюю статистику, — очки за эти матчи и в сезоне. О ком только что было «⬇️ сыграл
+    за…», в сводку не попадает. Только цифры из данных приложения (TOROS_*, TOLPAR*)."""
     def text(only=None):
-        groups = {}
-        for k, n in day:
-            r = D["farm"][k][n]
-            if not r.get("proof") or (only is not None and r["name"] not in only):
+        lines = []
+        for k in TEAMS:
+            rows = sorted([x for x in day if x[0] == k and (only is None or D["farm"][k][x[1]]["name"] in only)],
+                          key=lambda x: (-(x[3] or 0), D["farm"][k][x[1]]["name"]))
+            if not rows:
                 continue
-            gp, g, a, date, opponent, goals, assists, ice = r["proof"]
-            prefix = f"• {r['name']}"
-            if ice != "-":
-                prefix += f" · на льду {ice}"
-            season = f"Сезон — {pl_ru(gp, GP_RU)}"
-            if g is None:
-                prefix += " · вратарь"
-            else:
-                prefix += f" · за матч {goals}+{assists}"
-                season += f", {pl_ru(g + a, PTS_RU)} ({g}+{a})"
-            groups.setdefault((k, date, opponent), []).append((-(goals or 0) - (assists or 0), prefix, season))
-        if not groups:
-            return ""
-        lines = ["📋 Игроки «Салавата» в фарм-клубах", "Последняя игра каждого · голы + передачи"]
-        for (k, date, opponent), rows in groups.items():
-            lines.append(f"\n{TEAMS[k]['title']} · {TEAMS[k]['league']} · {date[8:]}.{date[5:7]} · соперник «{opponent}»")
-            for _, prefix, season in sorted(rows):
-                lines.append(f"{prefix}\n  {season}")
-        return "\n".join(lines) + "\n\nВыключить сводку — /settings."
-
+            lines.append(f"\n{TEAMS[k]['title']}:")
+            for _, n, dg, dp in rows:
+                r = D["farm"][k][n]
+                now = (pl_ru(dp, PTS_RU) if dp else "без очков") + (f" за {pl_ru(dg, GP_RU)}" if dg > 1 else "") if dp is not None else \
+                    (f"{pl_ru(dg, GP_RU)}" if dg > 1 else "сыграл")
+                lines.append(f"• {r['name']} — {now} (в сезоне: {farm_line(D, k, r['name']).replace('в ' + TEAMS[k]['league'] + ' в этом сезоне ', '')})")
+        return "📋 Игроки «Салавата» в фарм-клубах — последние матчи\n" + "\n".join(lines) + "\n\nВыключить сводку — /settings." if lines else ""
     t = text()
     if t:
         push(t, silent=True, groups=False, kind="farmday")
