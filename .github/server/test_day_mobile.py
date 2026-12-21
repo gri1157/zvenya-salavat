@@ -100,6 +100,49 @@ class DayMobile(unittest.TestCase):
             self.assertIsNone(mobile.load("khl", ROW, START, lambda _: data))
         self.assertIsNone(mobile.load("khl", ROW, START, Mock(side_effect=TimeoutError())))
 
+    def test_mhl_double_minor(self):
+        # Астана, 21.12. В мобильной ленте один штраф на 19:00, в протоколе два по 2.
+        row = [DAY, "17:00", "Снежные Барсы", "Реактор", "Астана", 506]
+        self.card = game("mhl", row)
+        self.schedule = [dict(event=self.card)]
+        self.card["team_a"]["pim"] = 0
+        player = dict(team_id=44, name="Волобуев Семён", shirt_number=56, match_stats=[dict(id="pim", val=4)])
+        self.card["team_b"].update(pim=4, players=[player])
+        pen = dict(time=1140, period=1, penalty_time=2, violator=player, penalty_reason="Игра высоко поднятой клюшкой")
+        self.card["violations"] = [pen]
+        title = "<title>МХЛ. Игра номер 506 20 дек 2026: Снежные Барсы-Реактор (онлайн трансляция)</title>"
+        item = ('<li class="b-text_translation_item"><span class="e-event_time">19:00</span>'
+                '<p class="e-action_txt">Удаление. Реактор. &nbsp;<b>56. Волобуев Семён</b>. '
+                '2 мин. Игра высоко поднятой клюшкой.</p></li>')
+
+        def fetch(url):
+            if url == "https://text.mhl.khl.ru/903521.html":
+                if page is None:
+                    raise TimeoutError()
+                return page
+            return self.fake_get(url)
+
+        self.get.side_effect = fetch
+        page = title + item * 2
+        r = self.read("mhl", row)
+        self.assertEqual([(p["time"], p["min"], p["num"]) for p in r["pens"]], [("19:00", 4, 56)])
+        self.assertFalse(r.get("partial"))
+        for page in (None, title + item, title + item * 3, title.replace("506", "507") + item * 2,
+                     title.replace("20 дек", "21 дек") + item * 2, title.replace("Реактор", "Локо") + item * 2,
+                     title + item + item.replace("19:00", "19:01"), title + item + item.replace("56.", "57.")):
+            r = self.read("mhl", row)
+            self.assertTrue(r["partial"])
+            self.assertEqual(r["pens"][0]["min"], 2)
+        self.get.side_effect = self.fake_get  # при отсутствии личного подтверждения не запрашивать страницу
+        player["match_stats"][0]["val"] = 2
+        self.assertTrue(self.read("mhl", row)["partial"])
+        player["match_stats"][0]["val"] = 4
+        self.card["violations"] = [pen, pen]
+        self.assertEqual([p["min"] for p in self.read("mhl", row)["pens"]], [2, 2])
+        pen["penalty_time"] = 4
+        self.card["violations"] = [pen]
+        self.assertEqual([p["min"] for p in self.read("mhl", row)["pens"]], [4])
+
     def test_only_schedule_cached(self):
         self.card.update(game_state_key="in_progress", period=1, score="0:0", scores={"first_period":"0:0"},
                          goals=[], text_events=[dict(text="Статистика матча: Броски в створ: 3-2")])
