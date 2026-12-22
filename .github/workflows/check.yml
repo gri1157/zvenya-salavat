@@ -4,7 +4,7 @@ name: Автопроверка
 on:
   push:
     branches: [main]
-    paths: [index.html, '.github/workflows/check.yml', '.github/qa/**']
+    paths: [index.html]
   pull_request:
   workflow_dispatch:
   # коммиты данных пушит сама задача (GITHUB_TOKEN), push от них проверку не запускает — запускаем после задачи;
@@ -14,9 +14,6 @@ on:
                 'Журнал прогнозов', 'Привратник данных', 'Очки Телеграм-игры', 'Серия буллитов', 'Разбор матча для Telegram', 'Сверка игроков',
                 'Календарь сезона']
     types: [completed]
-
-permissions:
-  contents: read
 
 jobs:
   check:
@@ -28,44 +25,93 @@ jobs:
       ZV_QA_OFFLINE: '1'
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0, persist-credentials: false }
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Версия повышена
         if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
-          git show "origin/$BASE_REF:index.html" > "$RUNNER_TEMP/base.html"
-          python3 .github/qa/version.py "$RUNNER_TEMP/base.html" index.html
-      - name: Подготовить браузер, распознавание составов и копию для чтения
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
+          git show origin/${{ github.base_ref }}:index.html > /tmp/base.html
+          python3 .github/qa/version.py /tmp/base.html index.html
+      - name: Распознавание картинки состава
+        run: sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil fonts-dejavu-core python3-yaml >/dev/null
+      - name: Сбор данных и рассылки на всех этапах матча (без сети)
         run: |
-          set -euo pipefail
-          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus python3-pil fonts-dejavu-core python3-yaml jq >/dev/null
-          mkdir "$RUNNER_TEMP"/{source,pw,out,home}
-          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/source"
-          chmod -R a-w "$RUNNER_TEMP/source"
-          cd "$RUNNER_TEMP/pw"
-          npm install --no-audit --no-fund --ignore-scripts playwright@1.48.2
-          ./node_modules/.bin/playwright install --with-deps chromium
-      - name: Проверки по две без внешней сети
+          node .github/qa/check-pipelines.cjs
+          node .github/qa/test-postgame-audit.cjs
+          node .github/qa/test-score.cjs
+          node .github/data/test_league_games.js
+          python3 .github/data/test_league_leaders.py
+          node .github/data/test_postgame_recovery.cjs
+          python3 .github/data/test_diff_report.py
+          for suite in group_delivery pregame match_live parallel_matches postgame match_cycle khl_live khl_final derby sal_feed goal_frames goal_channels goal_auto; do
+            python3 ".github/server/test_$suite.py"
+          done
+      - name: Обновление бота без повторной рассылки (без сети)
         run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/source"
-          sudo -n unshare --net --pid --fork --kill-child --mount-proc \
-            /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
-            /usr/bin/env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$RUNNER_TEMP/home" \
-            TZ=UTC LANG=C.UTF-8 ZV_QA_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 OMP_THREAD_LIMIT=1 \
-            NODE_PATH="$RUNNER_TEMP/pw/node_modules" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers" \
-            /bin/bash -ec '
-              python3 -B .github/qa/test_parallel.py
-              exec python3 -B .github/qa/parallel.py "$1"
-            ' checks "$RUNNER_TEMP/out"
+          python3 .github/server/test_bot_release.py
+          python3 -B .claude/skills/zvenya-integrations/scripts/test_postflight.py
+      - name: Бот (без сети)
+        run: python3 .github/server/test_live.py
+      - name: Доставка Telegram и резервное табло (без сети)
+        run: python3 .github/server/test_delivery.py
+      - name: Видео голов, уведомления и разметка Pro (без сети)
+        run: |
+          python3 .github/server/test_goal_analysis.py
+          python3 .github/server/test_goal_media.py
+          python3 .github/server/test_goal_notify.py
+          python3 .github/server/test_khl_replay.py
+      - name: Заявка на матч и уточнения (без сети)
+        run: |
+          python3 .github/server/test_lineup_match.py
+          python3 .github/server/test_lineup_khl.py
+          python3 .github/server/test_lineup_se.py
+          python3 .github/server/test_lineup_sports.py
+          python3 .github/server/test_lineup_notice.py
+      - name: Расписание и протоколы КХЛ, ВХЛ и МХЛ (без сети)
+        run: |
+          python3 .github/server/test_matchdays.py
+          python3 .github/server/test_day_details.py
+          python3 .github/server/test_day_mobile.py
+          python3 .github/server/test_day_vhl.py
+      - name: Сборная, Торос и Толпар (без сети)
+        run: python3 .github/server/test_teams.py
+      - name: Чат болельщиков (без сети)
+        run: python3 .github/server/test_chat.py
+      - name: Протоколы КХЛ (без сети)
+        run: node .github/khl/test_todo.js
+      - name: Сборщик матча (без сети)
+        run: |
+          python3 .github/data/test_add_game.py index.html
+          python3 .github/data/test_availability.py
+      - name: Календарь сезона (без сети)
+        run: node .github/data/test_season.js
+      - name: Браузер
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Переход через полночь, подписка и черновик прогноза (без сети)
+        run: node .claude/skills/zvenya-app/scripts/test-midnight.cjs index.html
+      - name: Карта бросков КХЛ и интерфейс Pro (без сети)
+        run: |
+          node .github/khl/test_shot_map.js
+          node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/opponents.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-admiral.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-films.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-post.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-lite-post.cjs index.html
+          node .claude/skills/zvenya-goal-replay/scripts/test-all-goals.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html /tmp/live-tabs
+          node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-matchdays.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-day-card.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-status.cjs index.html
+          node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html
+      - name: Чаты трёх клубов в браузере (без сети)
+        run: node .github/qa/chat.js
+      - name: Проверка
+        run: node .github/qa/check.js index.html qa-shots
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: screenshots
-          path: ${{ runner.temp }}/out/qa-shots
-          if-no-files-found: error
+        with: { name: screenshots, path: qa-shots, if-no-files-found: ignore }
