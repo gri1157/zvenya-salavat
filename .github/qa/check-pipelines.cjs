@@ -16,7 +16,7 @@ assert.equal(parsed.status, 0, parsed.stderr || 'Нужен Python 3 с PyYAML')
 const files = JSON.parse(parsed.stdout);
 const scripts = {};
 for (const [id, file] of Object.entries(files)) {
-  const steps = Object.values(file.jobs).flatMap(job => job.steps);
+  const steps = Object.values(file.jobs).flatMap(job => job.steps || []);
   scripts[id] = steps.map(s => s.run).filter(Boolean).join('\n');
   for (const step of steps.filter(s => s.run)) {
     const input = step.run.replace(/\$\{\{.*?\}\}/g, 'value');
@@ -34,10 +34,9 @@ function follows(id, parent) {
     assert.equal(job.steps.find(s => s.uses?.startsWith('actions/checkout@')).with.ref, 'main');
   }
 }
-const { plan, dispatch } = files.gate.jobs;
+const { plan } = files.gate.jobs;
 assert.equal(plan.needs, 'gate');
-assert.equal(dispatch.needs, 'plan');
-for (const job of [plan, dispatch]) {
+for (const job of [plan]) {
   assert.match(job.if, /github.event_name == 'schedule'/);
   assert.match(job.if, /github.ref == 'refs\/heads\/main'/);
 }
@@ -46,28 +45,25 @@ assert.deepEqual(plan.outputs, { jobs: '${{ steps.plan.outputs.jobs }}' });
 assert.deepEqual(plan.steps[0].with, { ref: 'main', 'persist-credentials': 'false' });
 assert.equal(plan.steps.at(-1).env, undefined);
 assert.match(scripts.gate, /actions\/runs\?branch=main&per_page=100[\s\S]+postgame_recovery\.cjs/);
-assert.deepEqual(dispatch.permissions, { actions: 'write' });
-assert.equal(dispatch.steps.length, 1);
-assert.equal(dispatch.steps[0].uses, undefined);
-assert.match(dispatch.if, /needs.plan.outputs.jobs != '\[\]'/);
-assert.equal(dispatch.steps[0].env.JOBS, '${{ needs.plan.outputs.jobs }}');
-assert.match(files.league.jobs.league.steps[0].with.ref, /github.ref == 'refs\/heads\/main' && 'main' \|\| github.sha/);
-// Исполняем только фильтр разрешённых задач, без команды обращения к GitHub.
-const command = dispatch.steps[0].run;
-assert.match(command, /gh api --method POST "repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/\$job\.yml\/dispatches" -f ref=main/);
-const filter = command.match(/jq -es '([^']+)' <<< "\$JOBS"/)[1];
-function allowed(input) {
-  return spawnSync('jq', ['-es', filter], { input, encoding: 'utf8' }).status === 0;
+assert.doesNotMatch(scripts.gate, /dispatches/);
+assert.ok(files.check.on.workflow_run.workflows.includes(files.gate.name));
+const { chain } = require('../data/postgame_recovery.cjs');
+const stages = ['league','match','khl-protocols','score'];
+for (const [i, task] of stages.entries()) assert.deepEqual(chain([task]), stages.slice(i));
+for (const task of [...stages,'razbor']) {
+  const call = files.gate.jobs[task];
+  const prev = stages[stages.indexOf(task)-1];
+  assert.deepEqual(call.needs, prev ? ['plan', prev] : 'plan');
+  assert.equal(call.uses, './.github/workflows/' + task + '.yml');
+  assert.ok(call.if.includes("contains(fromJSON(needs.plan.outputs.jobs), '" + task + "')"));
+  assert.ok(call.if.includes("!cancelled() && !failure() && needs.plan.result == 'success'"));
+  if (prev) assert.ok(call.if.includes("(needs." + prev + ".result == 'skipped' || needs." + prev + ".result == 'success')"));
+  assert.ok('workflow_call' in files[task].on && 'workflow_dispatch' in files[task].on);
 }
-for (const task of ['league','match','khl-protocols','score','razbor']) {
-  assert.ok(allowed(JSON.stringify([task])), task);
-  assert.ok('workflow_dispatch' in files[task].on);
+for (const jobs of [[], ['razbor'], ['khl-protocols','score'], ['razbor','score']]) assert.deepEqual(chain(jobs), jobs);
+for (const jobs of [['other'], ['../league'], ['match','league'], ['score','score'], ['score\nleague'], [1], ['other','match']]) {
+  assert.throws(() => chain(jobs));
 }
-for (const jobs of [[], ['khl-protocols','score'], ['razbor','score']]) assert.ok(allowed(JSON.stringify(jobs)));
-for (const jobs of [['other'], ['../league'], ['match','league'], ['score','score'], ['score\nleague'], [1]]) {
-  assert.ok(!allowed(JSON.stringify(jobs)));
-}
-assert.ok(!allowed('["other"] ["match"]'));
 follows('match', 'league');
 for (const child of ['khl-protocols', 'myscore', 'score']) follows(child, 'match');
 follows('score', 'khl-protocols');

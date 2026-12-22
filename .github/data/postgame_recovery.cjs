@@ -1,4 +1,4 @@
-// Только диагностика. Команды запуска ограничены списком в gate.yml.
+// Только диагностика. Допустимые цепочки ограничены в chain и gate.yml.
 const fs = require('node:fs');
 const { constOf, missing, needsStandings } = require('./match_fetch.js');
 const { todo } = require('../khl/khl_protocols.js');
@@ -74,17 +74,25 @@ async function closed(day) {
   return data[day] || {};
 }
 
+// Только фиксированные локальные workflows. Каждый читает main после предшественника.
+function chain(jobs) {
+  const stages = ['league', 'match', 'khl-protocols', 'score'];
+  if (jobs.length === 1 && stages.includes(jobs[0])) return stages.slice(stages.indexOf(jobs[0]));
+  if (['[]','["razbor"]','["razbor","score"]','["khl-protocols","score"]'].includes(JSON.stringify(jobs))) return jobs;
+  throw Error('Недопустимый план восстановления');
+}
+
 async function main() {
   const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-  const jobs = await plan({
+  const jobs = chain(await plan({
     html: fs.readFileSync('index.html', 'utf8'),
     need: read('.github/data/need.json'), league: read('.github/data/league-games.json'),
     recap: read('.github/data/razbor.json'), results: read('.github/data/results.json'),
     runs: read(process.argv[2]).workflow_runs, seal: closed, now: Date.now()
-  });
+  }));
   console.log(jobs.length ? 'Нужен резервный запуск ' + jobs.join(', ') : 'Резервный запуск не требуется');
   fs.appendFileSync(process.env.GITHUB_OUTPUT, 'jobs=' + JSON.stringify(jobs) + '\n');
 }
 
-module.exports = { plan, available };
+module.exports = { plan, available, chain };
 if (require.main === module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
