@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as data, patch.dict(os.environ, ZV_DATA=data,
 
 
 real_moves = api.moves_data
+real_team_sources = api.team_sources
 DAY = "2026-12-16"
 KO = api.ko_at(DAY, "17:00")
 
@@ -296,6 +297,129 @@ class ParallelMatches(unittest.TestCase):
             api.load("sent")[DAY + "t-" + key].pop("lineup")
             self.tick(key, -1150, board, feed)
             self.assertFalse(self.calls)
+
+    @staticmethod
+    def league_page(key):
+        name = "vhl-lineup-904500" if key == "toros" else "mhl-lineup-903518"
+        with gzip.open(Path(__file__).parent / "fixtures" / (name + ".html.gz"), "rt") as f:
+            return f.read()
+
+    def test_club_cards_from_real_league_pages(self):
+        from PIL import Image
+        from io import BytesIO
+        self.subs.update({"1": dict(on=True, events_toros=["lineup"], events_tolpar=["lineup"]),
+                          "2": dict(on=True, m_toros="all", m_tolpar="all")})
+        for key, side, date, clock, opponent, group, goalies, panel in (
+                ("toros", "A", "2026-12-22", "19:00", "Нефтяник", [7, 25, 79], [33, 31], (225, 238, 255)),
+                ("tolpar", "B", "2026-12-19", "13:00", "Мамонты Югры", [17, 71, 72, 78], [30, 94], (220, 239, 237))):
+            ko = api.ko_at(date, clock, api.UFA)
+            rec = dict(o=opponent, home=side == "A", kickoff=ko)
+            page = self.league_page(key)
+            with patch.object(api, "online_id", return_value="fixture"), patch.object(api, "page_cached", return_value=page):
+                self.assertIsNone(api.online_feed(key, DAY, ko-1800))
+                feed = api.online_feed(key, date, ko-1800)
+            roster = feed["comp"][side]
+            numbers = feed["shirts"][side]
+            g, f, d = api.farm_card.formation(roster, feed, side)
+            self.assertEqual([numbers[n] for n in g], goalies)
+            self.assertEqual([numbers[n] for n in f[3]], group)
+            self.assertEqual([len(r) for r in d], [2, 2, 2, 1])
+            self.assertEqual(len(roster), 18 + len(group))
+            self.assertCountEqual(g + sum(f + d, []), roster)
+            if key == "tolpar":
+                self.assertEqual((numbers["Егор Плотников"], numbers["Дмитрий Плотников"]), (95, 22))
+                self.assertEqual(feed["caps"][side]["Даниил Заец"], "К")
+            # Не та сторона, затем правильная пара и повторное чтение.
+            with patch.object(api, "season_team", return_value={date: rec}), \
+                    patch.object(api, "read_sources", return_value={"лига": feed}), \
+                    patch.object(api, "team_sources", real_team_sources):
+                rec["home"] = not rec["home"]
+                api.team_tick(key, ko-2100)
+                self.assertFalse(self.calls)
+                rec["home"] = not rec["home"]
+                for elapsed in (1800, 1740, 500):
+                    api.team_tick(key, ko-elapsed)
+            self.assertEqual(len(self.calls), 1)
+            method, msg = self.calls.pop()
+            self.assertEqual((method, msg["chat_id"], msg["disable_notification"]), ("sendPhoto", 1, True))
+            self.assertIn(clock, msg["caption"])
+            self.assertIn(api.team_teams(key, rec), msg["caption"])
+            with Image.open(BytesIO(msg["photo"])) as image:
+                self.assertEqual((image.format, image.size), ("PNG", (1080, 1596)))
+                self.assertEqual(image.getpixel((2, 1100)), panel)
+                self.assertNotEqual(image.getpixel((2, 1510)), image.getpixel((2, 800)))
+
+    def test_early_club_list_waits_for_league_and_next_day_gets_one_more_card(self):
+        self.subs["1"] = dict(on=True, events_toros=["lineup"])
+        feed = api.online_parse(self.league_page("toros"))
+        api.farm_tg_lineup.return_value = feed["comp"]["A"]
+        self.games["toros"][DAY].update(o="Нефтяник", kickoff=None)
+        self.tick("toros", -3600, None, feed)
+        self.games["toros"][DAY].update(kickoff=KO)
+        self.tick("toros", -3200, None)
+        self.tick("toros", -3100, None, dict(feed, roles={}))
+        self.assertFalse(self.calls)
+        self.tick("toros", -1800, None, feed)
+        self.tick("toros", -240, None)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("Заявка ВХЛ", self.calls[0][1]["caption"])
+        api._cache.pop("sent")
+        api._cache.pop("delivery_runs")
+        self.tick("toros", -60, None, feed)
+        self.games["toros"][DAY].update(kickoff=KO+86400)
+        for sec in (86099, 86100, 86200):
+            self.tick("toros", sec, None)
+        self.assertEqual([m for m, _ in self.calls], ["sendPhoto", "sendPhoto"])
+        self.assertIn("Канал клуба", self.calls[-1][1]["caption"])
+
+    def test_lineup_timeout_and_restart_do_not_retry_or_expand_audience(self):
+        self.subs["1"] = dict(on=True, events_toros=["lineup"])
+        feed = api.online_parse(self.league_page("toros"))
+        jobkey = "toros|" + DAY + "|lineup"
+        def lost_response(method, **kw):
+            self.assertEqual(method, "sendPhoto")
+            self.assertIn("1", api.load("delivery_runs")[jobkey]["attempts"])
+            raise TimeoutError("обрыв до отметки об ответе")
+        with patch.object(api, "tg", side_effect=lost_response) as send:
+            self.tick("toros", -1800, None, feed)
+            self.assertEqual(send.call_count, 1)
+        api._cache.pop("delivery_runs")
+        self.subs["2"] = dict(on=True, events_toros=["lineup"])
+        self.tick("toros", -1700, None, feed)
+        self.assertTrue(api.load("delivery_runs")[jobkey]["done"])
+        self.assertFalse(self.calls)
+
+    def test_farm_card_never_catches_up_after_start(self):
+        self.subs["1"] = dict(on=True, events_toros=["lineup"], events_tolpar=["lineup"])
+        self.games["sal"].clear()
+        self.tick("toros", 0, None, api.online_parse(self.league_page("toros")))
+        self.tick("toros", 60, None, api.online_parse(self.league_page("toros")))
+        feed = api.online_parse(self.league_page("tolpar"))
+        self.tick("tolpar", -120, None, dict(feed, board={"period": 1}))
+        self.tick("tolpar", -60, None, feed)
+        self.assertFalse(self.calls)
+
+    def test_farm_loop_reads_both_teams_once_per_match_after_restart(self):
+        # Два последовательных обхода в час перед матчем и запуск с дисковыми квитанциями.
+        self.subs["1"] = dict(on=True, events_toros=["lineup"], events_tolpar=["lineup"])
+        self.subs["2"] = dict(on=True, events_toros=[], events_tolpar=["lineup"])
+        self.games["tolpar"][DAY].update(home=False, o="Мамонты Югры")
+        self.games["toros"][DAY].update(o="Нефтяник")
+        feeds = {k: api.online_parse(self.league_page(k)) for k in api.CHAT_FARM}
+        self.sources.side_effect = lambda k, d, *_: (self.games[k][d], None, feeds[k], {})
+        with patch.object(api.time, "time", return_value=KO-1500), patch.object(api, "moves_tick"), \
+                patch.object(api, "team_sched"), patch.object(api, "chat_invite_tick"), \
+                patch.object(api.owner_center, "WAKE_FARM") as wake:
+            wake.wait.side_effect = [None, StopIteration(), StopIteration()]
+            with self.assertRaises(StopIteration):
+                api.nat_loop()
+            api._cache.pop("sent")
+            api._cache.pop("delivery_runs")
+            with self.assertRaises(StopIteration):
+                api.nat_loop()
+        self.assertCountEqual([(m, p["chat_id"], p["caption"].splitlines()[0]) for m, p in self.calls],
+                              [("sendPhoto", 1, "📋 Торос — Нефтяник"), ("sendPhoto", 1, "📋 Мамонты Югры — Толпар"),
+                               ("sendPhoto", 2, "📋 Мамонты Югры — Толпар")])
 
     def test_farm_photo_result_and_fallback(self):
         card = dict(photo=b"png", caption="Карточка")

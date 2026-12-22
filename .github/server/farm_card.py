@@ -3,6 +3,8 @@ import io
 import sys
 from functools import lru_cache
 
+import lineup_card
+
 WHITE, MUTED, LINE = "#f6f9ff", "#bacbdc", "#35495d"
 ACCENT = {"toros": "#52f0c1", "tolpar": "#72caff"}
 CLUB = {"toros": ("Торос", "ВХЛ"), "tolpar": ("Толпар", "МХЛ")}
@@ -112,24 +114,27 @@ def digest(clubs, season):
     return card.image
 
 
-def lineup(key, date, time, match, roster, numbers, units, source, count):
-    if not all(name in units for name in roster):
-        units = {}
-    headers = sum(units.get(n) != units.get(roster[i-1] if i else None) for i, n in enumerate(roster))
-    card = Card(606 + 90*len(roster) + 76*headers, "Состав на матч", time + " по Уфе", "ЗВЕНЬЯ САЛАВАТА")
-    card.club(key, 346, count)
-    card.band(406, date, match)
-    y, last = 501, None
-    for name in roster:
-        if units.get(name) != last:
-            last = units[name]
-            card.put(44, y+43, last.upper(), 31, 915, ACCENT[key])
-            y += 76
-        num = numbers.get(name)
-        if num:
-            card.put(44, y+45, str(num), 40, 100, ACCENT[key])
-        card.put(190 if numbers else 44, y+45, name, 40, 840 if numbers else 988)
-        y += 90
-        card.d.line((38, y, 1042, y), LINE, 2)
-    card.put(38, y+52, "Источник · " + source, 33, 980, MUTED, bold=False)
-    return card.image
+def formation(roster, feed, side):
+    """Расставляем только по амплуа и пятёркам из протокола этой стороны."""
+    units = feed.get("units", {}).get(side, {})
+    roles = feed.get("roles", {}).get(side, {})
+    reserve = feed.get("reserve", {}).get(side, [])
+    keepers = [p for p in roster if roles.get(p) == "g"]
+    keepers.sort(key=lambda p: p in reserve)
+    lines, pairs = [], []
+    for i in range(1, 5):
+        row = [p for p in roster if units.get(p) == f"{i}-я пятёрка"]
+        lines.append([p for p in row if roles.get(p) == "f"])
+        pairs.append([p for p in row if roles.get(p) == "d"])
+    if (len(keepers) == 2 and all(lines[:3]) and all(pairs[:3])
+            and sorted(keepers + sum(lines + pairs, [])) == sorted(roster)):
+        return keepers, lines, pairs
+    return None
+
+
+def lineup(key, kickoff, rec, roster, numbers, caps, groups):
+    name, league = CLUB[key]
+    header = dict(club=key, name=name, league=league, opp=rec["o"], home=rec["home"],
+                  kickoff=kickoff, cap=caps)
+    keepers, lines, pairs = groups or ([], [], [])
+    return lineup_card.draw_lineup(header, keepers, lines, pairs, roster, numbers)
