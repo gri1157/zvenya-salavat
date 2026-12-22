@@ -1,0 +1,124 @@
+// Изолированная проверка всех новых разобранных матчей из архива. Только искусственные часы.
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');
+const {chromium}=require('playwright');
+const {origin,khl,player,checkLabels,mockTelegram}=require('./test-admiral.cjs');
+const {constOf}=require('../../../../.github/data/match_fetch.js');
+const {checkFilm,targets}=require('../../../../.github/qa/replay-audit.cjs');
+const league=require('../../../../.github/data/league-games.json');
+const html=fs.readFileSync(process.argv[2]||'index.html','utf8'),films=constOf(html,'reviewedGames');
+const day='2026-12-21',game=league.g[902379],minsk=films[day];
+assert.deepEqual(minsk.goals.map(p=>[p.quote,p.clock,p.number]),[
+  [2974736,52,80],[2974776,327,22],[2974960,945,14],[2975256,1640,27],[2975392,2227,12],[2975552,2691,13]
+]);
+assert(targets(html,league,Date.parse('2026-12-22T01:00:00+05:00')).includes(day));
+const rosters=[
+  ['60 24 61 72 80 96','35 21 43 56 57 73'],['60 14 22 33 40 62','35 11 32 61 72 87'],
+  ['60 7 12 14 24 71','35 11 37 52 72'],['60 27 72 80 93 96','60 21 32 52 56 57'],
+  ['60 12 22 61 93','60 21 56 57 73 87'],['60 9 26 61 96 97','60 4 11 13 61 73']
+];
+const protocol=rosters.map((r,i)=>['',String(1+Math.floor(game.gl[i][0]/1200)),
+  ['00:52','05:27','15:45','27:20','37:07','44:51'][i],minsk.goals[i].score,'','',...r]);
+assert.equal(checkFilm(game,minsk,protocol),6);
+for(const breakIt of [f=>f.goals.pop(),f=>f.goals[0].number=12,f=>f.goals[2].quote=f.goals[0].quote,
+    f=>f.goals[0].camera.forEach(r=>{r.dot=null}),f=>f.goals[1].track[0][0]++,
+    f=>f.goals[2].camera.forEach(r=>{r.pos={}}),f=>f.goals[5].attachment.frames.forEach(r=>delete r.pos.k60)]){
+  const bad=structuredClone(minsk);breakIt(bad);assert.throws(()=>checkFilm(game,bad,protocol));
+}
+const id='c'.repeat(32),digest=createHash('sha256').update(id).digest('hex');
+async function run(browser,d,film,attachment=false){
+  const c=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Asia/Yekaterinburg',serviceWorkers:'block'});
+  const errors=[];
+  try{
+    const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(6000);
+    const goals=film.goals,rows=goals.map(g=>{
+      const [h,a]=g.score.split(':').map(Number);
+      return {us:film.home?h:a,them:film.home?a:h,mine:g.mine,t:g.clock,who:g.author,quote:g.quote,
+        src:khl+'/iframe/feed/start/free_'+'a'.repeat(32)+'/q'+g.quote+'/'+'b'.repeat(32)+'/1797456186?lang=ru'};
+    });
+    const source=attachment?html.replace(goals[5].attachment.digest,digest):html;
+    await mockTelegram(c,'');
+    if(attachment)await c.addInitScript(wrong=>{
+      const proto=HTMLVideoElement.prototype;
+      for(const [name,value] of Object.entries({duration:wrong?21:14.2,videoWidth:1072,videoHeight:1920}))
+        Object.defineProperty(proto,name,{get:()=>value});
+      Object.defineProperty(proto,'currentTime',{get(){return this.pos||0},set(t){this.pos=t}});
+      Object.defineProperty(proto,'src',{set(){setTimeout(()=>this.onloadedmetadata?.(),20)}});
+    },attachment==='other');
+    await c.route('**/*',r=>{
+      const req=r.request(),url=new URL(req.url()),k=url.pathname;
+      if(url.origin===khl&&rows.some(row=>row.src===url.href))return r.fulfill({contentType:'text/html',body:player});
+      if(url.origin!==origin)return r.abort();
+      if(k==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:source});
+      const json=k==='/api/me'?{id:'12345',pro:'yes',features:{board:true},fav:[]}:
+        k==='/api/public/khl-replays/'+d?{items:[...rows].reverse()}:
+        k==='/api/goal/recent'?{items:[{d,...rows.at(-1),replay:{id}}]}:
+        k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
+      return r.fulfill({json});
+    });
+    await p.goto(origin+'/#match-post');
+    await p.waitForFunction(()=>typeof replayAllowed==='function'&&replayAllowed());
+    const noMix=await p.evaluate(d=>{
+      const game=goalReviewGame(d),g=goalSequence(game)[0];
+      return !!recordedGoal(game,g)&&!recordedGoal({...game,home:!game.home},g)&&!recordedGoal(game,{...g,t:g.t+1})&&
+        !recordedGoal(game,{...g,score:'9:9'})&&!recordedGoal(game,g,123)&&!recordedGoal({...game,d:'2020-01-01'},g)
+    },d);
+    assert(noMix);
+    await p.locator('#razSel').selectOption(d);
+    await p.locator('#postReplays [data-game-review="'+d+'"]').click();
+    const host=p.locator('#zvDerby'),el=id=>host.locator('#'+id);
+    for(const [i,g] of goals.entries()){
+      if(attachment&&i!==5)continue;
+      if(i)await el('chips button[data-id="'+(i+1)+'"]').click();
+      const native=attachment==='vertical', plan=native?g.attachment:g;
+      const note=d+' · '+g.score,teams=g.onIce.map(t=>Object.keys(t).map(Number));
+      await el('sync.ok').waitFor();
+      assert((await el('scorer h2').innerText()).includes('№'+g.number),note);
+      assert.equal(await el('stage').getAttribute('data-view'),'dual');
+      const media=el(native?'frame video':'frame iframe');
+      await media.waitFor();
+      const f=native?null:await (await media.elementHandle()).contentFrame();
+      if(f){
+        assert.equal(await media.getAttribute('src'),rows[i].src);
+        await el('play').click();
+        await f.waitForFunction(()=>!state.paused);
+        const t=plan.phases[0].t+.24;
+        await f.evaluate(t=>{state.currentTime=t;send({event:'cmd_cb',cmd:'currentTime',value:t})},t);
+        await p.waitForFunction(t=>Math.abs(+document.querySelector('#zvDerby').shadowRoot.querySelector('#scrub').value-t)<.03,t);
+      }
+      let both=false,puck=false;
+      for(const [j,phase] of plan.phases.entries()){
+        await el('phases button').nth(j).click();
+        if(f)await f.waitForFunction(t=>state.paused&&Math.abs(state.currentTime-t)<.02,phase.t);
+        else assert(Math.abs(await media.evaluate(v=>v.currentTime)-phase.t)<.01,note);
+        const seen=await checkLabels(host,{teams},note);
+        both||=seen.every(t=>t.size);
+        assert.deepEqual([...await el('skaters [data-track]').evaluateAll(a=>a.map(n=>n.dataset.track))].sort(),Object.keys(phase.pos).sort());
+        const visible=await el('puck').evaluate(n=>!!n.childElementCount);
+        assert.equal(visible,!!phase.puck,note+' · шайба в фазе '+j);
+        puck||=visible;
+      }
+      assert(both&&puck,note);
+      if(g.fullSegmentShift){
+        for(const end of [12.03,16.03])await f.evaluate(value=>send({event:'cmd_cb',cmd:'bufferedEnd',value}),end);
+        await f.waitForFunction(t=>Math.abs(state.currentTime-t)<.02,plan.phases.at(-1).t+g.fullSegmentShift);
+        assert(Math.abs(Number(await el('scrub').inputValue())-await f.evaluate(()=>state.currentTime))<.02);
+      }
+      console.log('OK',note,attachment||'КХЛ',plan.phases.length,'фаз');
+    }
+    assert.deepEqual(errors,[]);
+  }finally{await c.close()}
+}
+(async()=>{
+  const executablePath=process.env.CHROME_PATH||(!fs.existsSync(chromium.executablePath())&&fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
+  const browser=await chromium.launch({executablePath});
+  try{
+    for(const [d,film] of Object.entries(films)){
+      const g=Object.values(league.g).find(g=>g.d===d&&(g.h==='Салават Юлаев'||g.a==='Салават Юлаев'));
+      checkFilm(g,film);
+      await run(browser,d,film);
+    }
+    await run(browser,day,minsk,'vertical');
+    await run(browser,day,minsk,'other');
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
