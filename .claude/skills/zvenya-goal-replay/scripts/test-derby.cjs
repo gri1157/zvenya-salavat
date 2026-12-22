@@ -98,7 +98,13 @@ async function session(browser, mode) {
     return route.fulfill({json:k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:
       k==='/api/public/chats'?{tabs:{}}:k==='/api/goal/recent'?{items:[]}:{}});
   });
-  const host=p.locator('#zvPlayer > #zvDerby'), button=p.locator('#v-dynamics [data-derby-goal="5"]');
+  const host=p.locator('#zvPlayer > #zvDerby'), button=p.locator('#postReplays [data-post-review]');
+  const overview=async()=>{
+    const view=p.locator('#v-dynamics');
+    await view.locator('dialog.phone[open] #zvLatestReview').waitFor({state:'attached'});
+    assert.equal(await view.locator('button[data-derby-goal]').count(),0);
+    assert.equal(await view.getByRole('button',{name:/Разбор 11 голов|11 goal breakdowns/}).count(),0);
+  };
   const el=id=>host.locator('#'+id);
   const choose=(id,key)=>host.locator('#'+id+' button[data-id="'+key+'"]').click();
   const closed=()=>p.locator('#zvPlayer').waitFor({state:'detached'});
@@ -133,7 +139,7 @@ async function session(browser, mode) {
       await p.evaluate(()=>{location.hash='match-dynamics'});
       await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       assert.equal(await host.count(),0,mode);
-      assert.equal(await button.isVisible(),false,mode);
+      assert.equal(await p.locator('#v-dynamics [data-review-day],#v-dynamics [data-derby-goal]').count(),0,mode);
       assert.deepEqual(frames,[]);
       return;
     }
@@ -144,7 +150,7 @@ async function session(browser, mode) {
     if (mode==='lite') {
       await el('closeDerby').click();
       await closed();
-      await button.first().waitFor();
+      await overview();
       return;
     }
     const typography=await host.evaluate(h=>{
@@ -276,8 +282,10 @@ async function session(browser, mode) {
     await ready(4);
     await p.evaluate(()=>window.qaBack());
     await closed();
-    await p.evaluate(()=>{location.hash='match-dynamics'});
-    await button.first().click();
+    await overview();
+    await p.evaluate(()=>{location.hash='match-post'});
+    await p.locator('#v-toi #razSel').selectOption('2026-12-16');
+    await button.click();
     await ready(5);
     // Один и тот же счёт с другим временем не должен открывать старую запись.
     rows=items.map((g,i)=>i===4?{...g,t:g.t+1}:g);
@@ -299,11 +307,11 @@ async function session(browser, mode) {
     await ready(5);
     await el('closeDerby').click();
     await closed();
-    await button.first().click();
+    await button.click();
     await ready(5);
     await p.evaluate(()=>setAppFeatures({board:false}));
     await closed();
-    assert.equal(await button.first().isVisible(),false);
+    assert.equal(await button.isVisible(),false);
   } finally { release(); await ctx.close() }
 }
 (async()=>{

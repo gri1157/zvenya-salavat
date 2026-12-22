@@ -136,6 +136,17 @@ async function approved(b,opts){
   await p.click('[data-uiset=pro]:not(.locked)');await p.click('nav a[href="#match"]');await enter()
  }else await q('dialog.phone[open] .page').waitFor();
  assert.equal(new URL(p.url()).hash,'#match-dynamics');
+ const checkOverview=async()=>{
+  const expected=await p.evaluate(()=>{
+   const d=latestReviewDay(razDates()[0]||'');
+   return goalReviewGame(d)?.goals?.length?[d]:[]
+  });
+  assert.equal(await q('button[data-derby-goal]').count(),0,'В обзоре осталась закреплённая кнопка дерби');
+  assert.equal(await q('.page').getByRole('button',{name:/Разбор 11 голов|11 goal breakdowns/}).count(),0);
+  assert.deepEqual(await q('#zvLatestReview button').evaluateAll(nodes=>nodes.map(b=>b.dataset.reviewDay)),expected);
+  assert.equal(await q('#zvClips').count(),1,'Пропал список повторов');
+ };
+ await checkOverview();
  await check('overview');
  assert.match(await q('.phone').innerText(),opts.lang==='en'?/Game dynamics/:/Динамика матча/);
  if(!await action('p:0').count()){
@@ -148,7 +159,7 @@ async function approved(b,opts){
  await checkTheme(opts.theme);
  await tap('theme');await q('.phone[data-theme='+theme+']').waitFor();await check(theme);
  await checkTheme(theme);
- await tap('rules');await q('.explanation').first().waitFor();await check('rules');await tgBack();
+ await tap('rules');await q('.explanation').first().waitFor();await check('rules');await tgBack();await checkOverview();
  await pressed('p:0');
  const n=await sum('.split button b');
  assert(n>0);

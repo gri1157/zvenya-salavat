@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.211";
+const APP_VERSION="1.115.212";
 const UPDATED={n:11,date:"22 декабря 2026",table:"22 декабря",after:"матча с Динамо Мн (21 декабря, 1:5)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -10268,10 +10268,8 @@ function render(y=0){
  if(replayAllowed()){
   if(TG&&!detail&&S.tab==='overview'){
    const head=$('.apphead')||$('.page').firstElementChild;
-   head.insertAdjacentHTML('afterend','<button type="button" class="zv-clip" aria-haspopup="dialog" data-derby-goal="5">'+
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M9 6.7 18 12l-9 5.3z"/></svg>'+tx('Ак Барс — Салават · 16.12 · Разбор 11 голов','Ak Bars vs Salavat · Dec 16 · 11 goal breakdowns (RU)')+'</button><details id="zvClips" hidden></details>');
-   const auto=document.createElement('div');auto.id='zvLatestReview';
-   head.after(auto);latestGoalButton();
+   head.insertAdjacentHTML('afterend','<div id="zvLatestReview"></div><details id="zvClips" hidden></details>');
+   latestGoalButton();
    replayLibrary($('#zvClips'),null,DB.games[0])
   }else if(S.view==='ep'){
    const g=game(S.id);
@@ -10323,8 +10321,6 @@ if(a==='tab'){S.tab=v;S.view='';historyStack=[];return render()}
  if(['rules','bin','benchmark','list','outcomes','phase'].includes(a))return push(a,{target:v})
 }
 root.addEventListener('click',e=>{
- const derby=e.target.closest('button[data-derby-goal]');
- if(derby){openDerbyReview(Number(derby.dataset.derbyGoal),derby);return}
  const auto=e.target.closest('button[data-review-day]');
  if(auto){openGameReview(auto.dataset.reviewDay,auto,Number(auto.dataset.index||1));return}
  const replay=e.target.closest('button[data-clip],button[data-khl]');
@@ -10365,7 +10361,7 @@ function latestGoalButton(){
  const box=$('#zvLatestReview');
  if(!box)return;
  const day=latestReviewDay(razDates()[0]||''),source=goalReviewGame(day);
- if(!source?.goals.length||isTrackedDerby(source)){box.replaceChildren();return}
+ if(!source?.goals.length){box.replaceChildren();return}
  const b=document.createElement('button');b.type='button';b.className='zv-clip';
  b.dataset.reviewDay=day;b.setAttribute('aria-haspopup','dialog');
  b.textContent=date(day)+' · '+reviewTeams(source)+' · '+tx('Динамический разбор голов','Dynamic goal breakdown');
