@@ -106,7 +106,16 @@ assert.ok(audit.on.schedule.some(s => s.cron === '47 5,7,9,10,12,15 * * *'));
 assert.ok(!audit.on.workflow_dispatch && !audit.on.pull_request);
 assert.match(scripts['postgame-audit'], /postgame-audit\.cjs --plan[\s\S]*postgame-audit\.cjs "/);
 assert.doesNotMatch(scripts['postgame-audit'], /git push|dispatches|qa\/score\.js|telegram/i);
-assert.match(scripts.check, /test-postgame-audit\.cjs/);
+const ci = files.check;
+assert.equal(ci.jobs.check.name, 'Автопроверка');
+assert.deepEqual(ci.on.push.branches, ['main']);
+assert.ok(ci.on.push.paths.includes('index.html') && 'pull_request' in ci.on);
+assert.equal(ci.permissions.contents, 'read');
+assert.equal(ci.jobs.check.steps[0].with['persist-credentials'], 'false');
+assert.match(scripts.check, /unshare --net[\s\S]+env -i[\s\S]+test_parallel\.py\s+exec python3 -B \.github\/qa\/parallel\.py/);
+const checks = require('node:fs').readFileSync(path.join(__dirname, 'checks.tsv'), 'utf8')
+  .trimEnd().split('\n').slice(1).map(line => line.split('\t').at(-1));
+assert.ok(checks.includes('node .github/qa/test-postgame-audit.cjs'));
 const replay=files['replay-audit'];
 assert.deepEqual(replay.on.workflow_run.workflows,[files.match.name,files.razbor.name]);
 assert.deepEqual(replay.on.workflow_run.branches,['main']);
@@ -116,7 +125,7 @@ assert.equal(replay.jobs.replay.steps[0].with['persist-credentials'],'false');
 assert.ok(replay.on.schedule.length);
 assert.match(scripts['replay-audit'],/node .github\/qa\/replay-audit.cjs/);
 assert.doesNotMatch(scripts['replay-audit'],/git push|dispatches|telegram/i);
-assert.match(scripts.check,/test-films\.cjs/);
+assert.ok(checks.includes('node .claude/skills/zvenya-goal-replay/scripts/test-films.cjs index.html'));
 console.log('Проверены YAML, синтаксис Bash и связи задач (' + ids.length + '). Задачи не запускались.');
 
 // Сводка работает с независимыми итогами протоколов. При прежних цифрах время последней игры могло измениться.
