@@ -3968,7 +3968,7 @@ def online_day(page):
 
 def online_parse(page):
     """Страница онлайн-трансляции ВХЛ или МХЛ → {"goals": [{t, h, a, team, who, ast}], "pens": [{t, team, who, min, why, served}],
-    "comp", "shirts", "units" — имена, номера и звенья хозяев (A) и гостей (B), если они есть."""
+    Заявка хозяев (A) и гостей (B) с номерами, звеньями, амплуа и капитанскими отметками."""
     goals, pens = {}, {}
     for b in _O_EVENT.split(page)[1:]:
         b = b[b.find(">") + 1:]  # хвост открывающего тега события
@@ -3994,13 +3994,35 @@ def online_parse(page):
     comp = {"A": [], "B": []}
     shirts = {"A": {}, "B": {}}
     units = {"A": {}, "B": {}}
+    roles = {"A": {}, "B": {}}
+    caps = {"A": {}, "B": {}}
+    reserve = {"A": [], "B": []}
 
-    def add(side, num, n, unit):
-        if n not in comp[side]:
-            comp[side].append(n)
-            shirts[side][n] = int(num)
-            if unit:
-                units[side][n] = unit
+    def add(side, block, unit, spare=False):
+        # ВХЛ переносит атрибуты span на следующую строку, МХЛ помечает запасного <b class="muted">.
+        # Читаем текст только внутри карточки одного игрока.
+        text = _otext(block).replace("\u0301", "")
+        m = re.match(r"(\d+)\.\s*([\w-]+)\s+([\w-]+)", text)
+        if not m:
+            return
+        n = m[3] + " " + m[2]
+        if n in shirts[side]:
+            return
+        comp[side].append(n)
+        shirts[side][n] = int(m[1])
+        if unit:
+            units[side][n] = unit
+        if unit == "Вратари":
+            roles[side][n] = "g"
+            if spare or re.search(r'<b\s+class="muted"', block):
+                reserve[side].append(n)
+        elif "нападающий" in text:
+            roles[side][n] = "f"
+        elif "защитник" in text:
+            roles[side][n] = "d"
+        mark = re.search(r"\(([КА])\)", text)
+        if mark:
+            caps[side][n] = mark[1]
 
     # Сохраняем границы из заявки лиги. В четвёртой пятёрке бывает меньше пяти человек.
     marker = r'class="(?:game-composition__group-title|e-command_list_name)">\s*([^<]*)'
@@ -4017,15 +4039,16 @@ def online_parse(page):
             if vhl:
                 blocks = re.split(r'class="game-composition__group-items-([AB])"', section)
                 for side, chunk in zip(blocks[1::2], blocks[2::2]):
-                    for num, last, first in re.findall(r'game-composition__person-name">\s*(\d+)\.(?:&nbsp;|\s)*([^<]+?)\s*<span class="game-composition__person-name-first">([^<]+)</span>', chunk):
-                        add(side, num, f"{first.strip()} {last.strip()}", unit)
+                    for person in re.split(r'<div\s+class="game-composition__person(?=[ "])', chunk):
+                        for block in person.split('class="game-composition__person-info">')[1:]:
+                            add(side, block, unit, "person--no-ig" in person)
             else:
                 for part in section.split('<div class="b-short_lg_block')[1:]:
                     side = "B" if "m-tr" in part[:part.find('"')] else "A"
-                    for num, last, first in re.findall(r'<a href="[^"]*/players/\d+/?"[^>]*>\s*<b>\s*(\d+)\.\s*<span>([^<]+)</span>\s*<span>([^<]+)</span>', part):
-                        add(side, num, online_name(f"{num}. {last} {first}"), unit)
+                    for block in part.split('class="b-command_list">')[1:]:
+                        add(side, block.partition("</table>")[0], unit)
     return {"goals": sorted(goals.values(), key=lambda g: (g["h"] + g["a"], g["t"])), "pens": sorted(pens.values(), key=lambda p: p["t"]),
-            "comp": comp, "shirts": shirts, "units": units}
+            "comp": comp, "shirts": shirts, "units": units, "roles": roles, "caps": caps, "reserve": reserve}
 
 
 def online_id(key, d, now):
@@ -4786,6 +4809,42 @@ def team_live_day(key, now):
     return None, None
 
 
+def farm_lineup_notice(key, d, rec, ko, now, st, on, se, names):
+    """Единственная предматчевая отправка. Смена источника не создаёт нового события."""
+    from farm_sostav import MIN_SEEN
+    if (st.get("lineup") or not ko or ko - now > 3600 or rec.get("unknown_time")
+            or datetime.fromtimestamp(ko, UFA).date().isoformat() != d):
+        return
+    if (now >= ko or st.get("kick") or st.get("fin") or st.get("p")
+            or any(b.get("period") or b.get("goals") or b.get("pens") or b.get("code") == "finished"
+                   for b in (on, on.get("board") or {}, se))):
+        st["lineup"] = True
+        return
+    side = "A" if rec["home"] else "B"
+    comp = on.get("comp", {}).get(side, [])
+    roster = comp or names or se.get("lineup", [])
+    if not MIN_SEEN <= len(roster) <= 24 or len(set(map(nk, roster))) != len(roster):
+        return
+    numbers = on.get("shirts", {}).get(side, {}) if comp else {}
+    caps = on.get("caps", {}).get(side, {}) if comp else {}
+    if numbers and (set(numbers) != set(comp) or len(set(numbers.values())) != len(comp)):
+        return
+    groups = farm_card.formation(comp, on, side) if comp else None
+    # Ранний список из канала клуба не должен закрыть ещё не опубликованные звенья.
+    if not groups and ko - now > (900 if comp else 300):
+        return
+    team = TEAMS[key]
+    when = datetime.fromtimestamp(ko, UFA)
+    source = "Заявка " + team["league"] if comp else "Канал клуба" if names else "Спорт-Экспресс"
+    caption = (f"📋 {team_teams(key, rec)}\n{when:%d.%m · %H:%M} по Уфе"
+               f" · Состав {team['gen']}\n{pl_ru(len(roster), PLAYER_RU)} · {source}")
+    text = caption + "\n" + "\n".join(f"{numbers[n]}. {n}" if numbers.get(n) else n for n in roster)
+    card = farm_card.render(farm_card.lineup, caption, key, ko, rec, roster, numbers, caps, groups)
+    # Приоритет «Салавата» не закрывает явную подписку на предматчевую карточку без звука.
+    optional_notice(key, "lineup", text, delivery_key=f"{key}|{d}|lineup", _card=card)
+    st["lineup"] = True
+
+
 @RELEASE.work
 def team_tick(key, now):
     """Раз в 10 секунд во время матча команды: счёт, голы, удаления → TL[key]; сообщения в бот: начало, голы, итог
@@ -4824,37 +4883,19 @@ def team_tick(key, now):
         ko = se["ko"]
     side = "A" if rec and rec["home"] else "B"
     comp = on["comp"][side] if on else []
+    names = []
     try:
-        names = []
         if comp:
             farm_lineup(key, d, rec, comp, now)
         elif key in ONLINE and rec and T.get("tg"):  # трансляция лиги заявку ещё не выложила — картинка «Состав на матч» в канале клуба
             names = farm_tg_lineup(key, d, now, ko)
             if names:
                 farm_lineup(key, d, rec, names, now, src="tg")
-        roster = comp or names or (se or {}).get("lineup", [])
-        if roster and key in CHAT_FARM and not st.get("lineup"):
-            from farm_sostav import MIN_SEEN
-            # Отрывок заявки не должен закрывать событие до появления списка игроков.
-            if len(roster) < MIN_SEEN or len(set(map(nk, roster))) != len(roster):
-                roster = []
-        if roster and not st.get("lineup"):
-            st["lineup"] = True
-            if ko and now < ko and not quiet and not st.get("kick") and not st.get("fin"):
-                match = team_teams(key, rec)
-                text = "📋 " + match + "\n" + ", ".join(roster)
-                card = None
-                if key in CHAT_FARM:
-                    numbers = on.get("shirts", {}).get(side, {}) if comp else {}
-                    units = on.get("units", {}).get(side, {}) if comp else {}
-                    source = T["league"] if comp else "Канал клуба" if names else "Спорт-Экспресс"
-                    time_ufa = datetime.fromtimestamp(ko, UFA)
-                    caption = f"📋 {match} · {T['league']}\n{time_ufa:%d.%m · %H:%M} по Уфе · Состав {T['gen']}"
-                    text = caption + "\n" + "\n".join(f"{numbers[n]}. {n}" if numbers.get(n) else n for n in roster)
-                    card = farm_card.render(farm_card.lineup, caption, key, time_ufa.strftime("%d.%m"),
-                                            time_ufa.strftime("%H:%M"), match, roster, numbers, units, source,
-                                            pl_ru(len(roster), PLAYER_RU))
-                optional_notice(key, "lineup", text, delivery_key=f"{key}|{d}|lineup", _card=card)
+    except Exception as e:
+        print(f"{T['title']} — источник состава:", e, file=sys.stderr)
+    try:
+        if key in CHAT_FARM:
+            farm_lineup_notice(key, d, rec, ko, now, st, on or {}, se or {}, names)
     except Exception as e:
         print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
     if (on and on.get("period") and not on.get("old") and (not ko or now >= ko)
@@ -6118,7 +6159,7 @@ def notify_menu(uid):
     rows += [[{"text": "⚙ " + CLUBS[key], "callback_data": "nt|" + key + "|events"} for key in pair]
              for pair in (("sal",), CHAT_FARM)]
     lines.append("⚙ — события и чат каждой команды. Быстрый режим сбросит её выбор.")
-    lines.append("Пока играет «Салават», матчи и чаты «Тороса» и «Толпара» доступны только в приложении.")
+    lines.append("Пока играет «Салават», от «Тороса» и «Толпара» приходит только выбранный вами состав, без звука. Матчи и чаты доступны в приложении.")
     mv = sb.get("mv", True)
     lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
     rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},
