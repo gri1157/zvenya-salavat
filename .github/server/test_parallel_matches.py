@@ -1,5 +1,8 @@
 """Одновременные матчи. Временные хранилища, локальные протоколы и имитация Telegram."""
+import gzip
+import json
 import os
+from pathlib import Path
 import tempfile
 import unittest
 from itertools import count
@@ -9,6 +12,7 @@ with tempfile.TemporaryDirectory() as data, patch.dict(os.environ, ZV_DATA=data,
     import api
 
 
+real_moves = api.moves_data
 DAY = "2026-12-16"
 KO = api.ko_at(DAY, "17:00")
 
@@ -247,7 +251,12 @@ class ParallelMatches(unittest.TestCase):
         self.games["tolpar"][DAY]["kickoff"] = KO + 1800
         board = dict(code="not-started", ko=None, period=0, goals=[], pens=[])
         feed = dict(comp={"A": ["Первый"], "B": ["Второй"]}, goals=[], pens=[])
-        self.tick("toros", -600, board, feed)
+        self.tick("toros", -620, board, feed)
+        self.assertFalse(self.calls)
+        for names in feed["comp"].values():
+            names.extend("Игрок " + str(i) for i in range(11))
+        with patch.object(api.farm_card, "render", return_value=None):
+            self.tick("toros", -600, board, feed)
         self.tick("toros", -300, board, feed)
         self.assertEqual(self.recipients(), [1])
         self.assertIn("Второй", self.calls[0][1]["text"])
@@ -258,6 +267,99 @@ class ParallelMatches(unittest.TestCase):
         self.tick("tolpar", 90, board, feed)
         self.assertEqual(self.calls, [])
 
+    def test_farm_lineup_photos_from_league_and_restart(self):
+        self.subs.update({"1": dict(on=True, events_toros=["lineup"], events_tolpar=[]),
+                          "2": dict(on=True, events_toros=[], events_tolpar=["lineup"]),
+                          "3": dict(on=False, events_toros=["lineup"])})
+        board = dict(code="not-started", ko=None, period=0, goals=[], pens=[])
+        for key, fixture, side, size, goalie, shirt, chat in (
+                ("toros", "vhl-online-904444", "B", 22, "Илья Елин", 1, 1),
+                ("tolpar", "mhl-text-903455", "A", 21, "Михаил Поваров", 30, 2)):
+            with gzip.open(Path(__file__).parent / "fixtures" / (fixture + ".html.gz"), "rt") as f:
+                feed = api.online_parse(f.read())
+            feed.update(goals=[], pens=[])
+            self.assertEqual(len(feed["comp"][side]), size)
+            self.assertEqual(feed["shirts"][side][goalie], shirt)
+            self.assertEqual(feed["units"][side][goalie], "Вратари")
+            self.assertEqual(len(set(feed["units"][side].values())), 5)
+            rec = self.games[key][DAY]
+            rec["home"] = side == "A"
+            self.tick(key, -1200, board, feed)
+            self.assertEqual(len(self.calls), 1)
+            method, msg = self.calls.pop()
+            self.assertEqual((method, msg["chat_id"], msg["disable_notification"]), ("sendPhoto", chat, True))
+            self.assertIn(api.team_teams(key, rec), msg["caption"])
+            self.assertTrue(msg["photo"].startswith(b"\x89PNG"))
+            self.assertNotIn("_card", msg)
+            # Авария после квитанции, до сохранения общей отметки о составе.
+            api._cache.pop("delivery_runs")
+            api.load("sent")[DAY + "t-" + key].pop("lineup")
+            self.tick(key, -1150, board, feed)
+            self.assertFalse(self.calls)
+
+    def test_farm_photo_result_and_fallback(self):
+        card = dict(photo=b"png", caption="Карточка")
+        with patch.object(api, "tg", return_value=dict(ok=True, result={"photo": [{"file_id": "saved"}]})) as send:
+            for i in range(2):
+                api._notify(i, "Текст", True, None, {"_card": card})
+            self.assertEqual([c.kwargs["photo"] for c in send.call_args_list], [b"png", "saved"])
+        for answer in (None, {"error_code": 403}, {"error_code": 502}, {"error_code": 400}):
+            with patch.object(api, "tg", return_value=answer) as send:
+                api._notify(1, "Текст", True, None, {"_card": card})
+                methods = [c.args[0] for c in send.call_args_list]
+                self.assertEqual(methods, ["sendPhoto", "sendMessage"] if answer == {"error_code": 400} else ["sendPhoto"])
+
+    def test_farm_full_digest_includes_replacement_goalie_without_old_push(self):
+        elin, nab, both = "илья елин", "артем набиев", "алан шайхлисламов"
+        page = Path(api.DATA) / "farm.html"
+        data = dict(RAW=[[1, "Артём Набиев", "F", 19]], GAMES=[dict(d=DAY, gk=["Семён Вязовой"])],
+                    TOROS_F=[["Артём Набиев", 79, 11, 1, 1, 2], ["Алан Шайхлисламов", 91, 6, 1, 0, 1]],
+                    TOROS_G=[["Илья Елин", 1, 10]], TOLPAR=[["Алан Шайхлисламов", 91, "F", 15, 11, 10, 21]])
+        proof = dict(toros={elin: [10, None, None, "2026-12-20", "ЦСК ВВС", None, None, "52:17"],
+                            nab: [11, 1, 1, "2026-12-20", "ЦСК ВВС", 0, 0, "13:46"],
+                            both: [6, 1, 0, "2026-12-13", "СКА-ВМФ", 0, 0, "15:35"]},
+                     tolpar={both: [15, 11, 10, "2026-11-23", "Локо-76", 0, 1, "22:10"]})
+
+        def read():
+            page.write_text("".join("const %s=%s;\n" % (k, json.dumps(v, ensure_ascii=False))
+                                    for k, v in dict(data, FARM_CHECK=proof).items()), encoding="utf8")
+            with patch.object(api, "PAGE", page), patch.object(api, "_mv", {"m": None}):
+                return real_moves()
+
+        self.subs.update({"1": dict(on=True), "2": dict(on=True, fd=False, fav=["Илья Елин"]),
+                          "3": dict(on=True, fd=False, fav=["Артём Набиев"]), "4": dict(on=False)})
+        self.moves.return_value = read()
+        when = KO - 86400
+        api.moves_tick(when)
+        proof["sal"] = {elin: 1, nab: 19, both: 5}
+        self.moves.return_value = current = read()
+        self.assertEqual(current["sal"][elin], 1)
+        api.moves_tick(when)
+        self.assertFalse(self.calls)  # включение Елина само по себе не новое событие
+        state = api.load("moves")
+        state["snap"]["toros"][elin] = 9
+        proof["tolpar"][both][0] = 14
+        self.moves.return_value = read()
+        api.moves_tick(when)
+        self.assertFalse(self.calls)  # не рассылаем частично проверенную сводку
+        self.assertEqual(state["snap"]["toros"][elin], 9)
+        self.moves.return_value = current
+        with patch.object(api, "farm_message", wraps=api.farm_message) as messages:
+            api.moves_tick(when)
+            self.assertEqual(len(messages.call_args_list[0].args[1]), 4)
+            self.assertEqual(messages.call_args_list[1].args[1], (("toros", elin),))
+        self.assertEqual(sorted(m["chat_id"] for _, m in self.calls), [1, 2])
+        for method, payload in self.calls:
+            self.assertEqual(method, "sendPhoto")
+            self.assertTrue(payload["disable_notification"])
+            self.assertTrue(payload["photo"].startswith(b"\x89PNG"))
+            self.assertEqual("Мои игроки" in payload["caption"], payload["chat_id"] == 2)
+        self.calls.clear()
+        api._cache.pop("delivery_runs")
+        state["snap"]["toros"][elin] = 9
+        api.moves_tick(when)
+        self.assertFalse(self.calls)
+
     def test_farm_lineups_stats_and_favourites_no_catchup_after_siren(self):
         players = ["Иван Первый", "Иван Второй", "Иван Третий"]
         a, b, c = keys = [api.nk(n) for n in players]
@@ -265,6 +367,7 @@ class ParallelMatches(unittest.TestCase):
         data = dict(played=[], inj={}, sal={k: 1 for k in keys}, names=dict(zip(keys, players)),
                     farm={"toros": {a: dict(name=players[0], gp=3, pts=2, proof=[3, 1, 1, DAY, "Звезда", 0, 1, "9:01"])},
                           "tolpar": {b: dict(name=players[1], gp=4, pts=3, proof=[4, 1, 2, DAY, "Молот", 0, 0, "15:03"])}})
+        data["confirmed"] = data["sal"]
         self.moves.return_value = data
         state = api.load("moves")
         state.update(sal="2026-12-06", last={a: "sal", b: "tolpar", c: "sal"},
@@ -279,12 +382,13 @@ class ParallelMatches(unittest.TestCase):
         api.moves_tick(KO + 60)
         self.assertEqual(self.calls, [])
         data["farm"]["tolpar"][b].update(gp=5, pts=4, proof=[5, 2, 2, DAY, "Молот", 1, 0, "17:03"])
-        api.moves_tick(KO + 90)
+        with patch.object(api.farm_card, "render", return_value=None):
+            api.moves_tick(KO + 90)
         self.assertEqual(self.recipients(), [1, 2])
         for _, msg in self.calls:
             self.assertIn(players[1], msg["text"])
             self.assertIn("за матч 1+0\n  Сезон — 5 матчей, 4 очка (2+2)", msg["text"])
-            self.assertNotIn(players[0], msg["text"])
+            self.assertEqual(players[0] in msg["text"], msg["chat_id"] == 1)  # полная или только новое в избранном
 
     def test_backup_score_and_correction_are_not_replayed_after_restart(self):
         self.subs.update({"1": dict(on=True, events_toros=["goal"]), "2": dict(on=True, m_toros="fin"),
