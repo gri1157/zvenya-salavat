@@ -7,6 +7,9 @@ on:
     - cron: '30 3 * * *'   # 08:30 по Уфе
     - cron: '30 11 * * *'  # 16:30 по Уфе — перенос в день матча
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/data/season_build.js', '.github/workflows/season.yml']
 
 permissions:
   contents: write
@@ -15,6 +18,7 @@ concurrency: { group: league, cancel-in-progress: false }
 
 jobs:
   season:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -22,6 +26,8 @@ jobs:
         with: { ref: main }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
+      - name: Проверка неполных и повторных карточек без сети
+        run: node .github/data/test_season.js
       - name: Браузер
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: Календари КХЛ, ВХЛ, МХЛ

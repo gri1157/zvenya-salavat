@@ -64,5 +64,58 @@ assert.throws(()=>S.mhlMonth([blank],12,[prior,[...prior.slice(0,5),499]],()=>{}
 assert.throws(()=>S.mhlMonth([blank],11,[prior],()=>{}), /МХЛ: неоднозначная карточка/);
 console.log('✓ МХЛ — неоднозначная пара и совпадение в другом месяце отклонены');
 
-console.log(ok ? 'ВСЁ В ПОРЯДКЕ' : 'ЕСТЬ ОШИБКИ');
-process.exitCode = ok ? 0 : 1;
+// Игры из семи аварийных запусков 12–22 декабря. МХЛ повторяет карточки на соседних страницах.
+const raw = ([date,t,h,a,city,id]) => ({num:'#'+id,t,d:date.split('-').reverse().join('.'),names:[h,a],city});
+// Снимок из season.json от 22.12.2026, чтобы последующие переносы не ломали сам сбор.
+const december = [
+  ['2026-12-12','','Крылья Советов','Сахалинские Акулы','Москва',464],
+  ['2026-12-13','','Ирбис','Белые Медведи','Казань',468],
+  ['2026-12-13','','Крылья Советов','Сахалинские Акулы','Москва',469],
+  ['2026-12-14','','Ирбис','Белые Медведи','Казань',475],
+  ['2026-12-16','','Алмаз','Сахалинские Акулы','Череповец',484],
+  ['2026-12-17','','Алмаз','Сахалинские Акулы','Череповец',487],
+  ['2026-12-18','','Красная Армия','МХК Спартак МАХ','Москва',492],
+  ['2026-12-19','','Динамо-Шинник','Красная машина Юниор','Бобруйск',498],
+  ['2026-12-19','','Мамонты Югры','Толпар','Ханты-Мансийск',500],
+  ['2026-12-22','12:00','Тайфун','Амурские Тигры','Владивосток',512],
+];
+for (const id of [464,468,487,492,498,500,512]) {
+  const game = december.find(r=>r[5]===id);
+  const live = {...blank,names:game.slice(2,4)};
+  const items = [live,...december.filter(r=>r!==game).map(raw),{...live,names:live.names.map(s=>' '+s+'\n')},live];
+  const logs = [];
+  const restored = S.mhlMonth(items,12,december,s=>logs.push(s));
+  assert.deepEqual(S.uniq(restored), S.uniq(december));
+  assert.equal(restored.length,december.length);
+  assert.equal(logs.filter(s=>s.includes('№'+id)).length,1);
+}
+console.log('✓ МХЛ — семь случаев, повтор неполной карточки и парные матчи');
+const moved = {...raw(prior), t:'18:30'};
+assert.deepEqual(S.mhlMonth([blank,moved,blank],12,[prior],()=>{}), S.mhlRows([moved]));
+for (const prev of [[], [[...prior.slice(0,2),...blank.names.slice().reverse(),'Уфа',498]],
+  [['2025-12-19',...prior.slice(1)]], [prior,[...prior.slice(0,5),499]]]) {
+  assert.throws(()=>S.mhlMonth([blank,blank],12,prev,()=>{}), /неоднозначная карточка/);
+}
+assert.throws(()=>S.mhlMonth([blank,{...blank,t:'17:00'}],12,[prior],()=>{}), /не разобран матч/);
+assert.throws(()=>S.mhlMonth([blank,{...moved,names:['А','Б']}],12,[prior],()=>{}), /неоднозначная карточка/);
+assert.throws(()=>S.mhlMonth([blank,{...moved,names:['А','Б']}],12,[prior,[...prior.slice(0,5),499]],()=>{}), /неоднозначная карточка/);
+console.log('✓ МХЛ — приоритет свежего времени, отказ при подмене пары, сезона или неполных данных');
+
+async function retries() {
+  let calls = 0, pauses = 0;
+  const collect = load => S.collectLeague('vhl',load,rows,'2026-12-12',()=>{},async()=>{pauses++});
+  const f = await collect(()=>++calls===1 ? rows.slice(1) : rows);
+  assert.deepEqual([calls,pauses,f.rows.length],[2,1,rows.length]);
+  calls = pauses = 0;
+  await collect(()=>{ calls++; return rows });
+  assert.deepEqual([calls,pauses],[1,0]);
+  calls = pauses = 0;
+  await assert.rejects(collect(()=>{ calls++; throw new Error('недоступно') }),/недоступно/);
+  assert.deepEqual([calls,pauses],[2,1]);
+  await assert.rejects(collect(()=>rows.slice(1)), /матчей было 800, стало 799/);
+  console.log('✓ Повтор только сбойной лиги, постоянную ошибку не скрываем');
+}
+retries().then(()=>{
+  console.log(ok ? 'ВСЁ В ПОРЯДКЕ' : 'ЕСТЬ ОШИБКИ');
+  process.exitCode = ok ? 0 : 1;
+}).catch(e=>{ console.error(e); process.exitCode = 1 });
