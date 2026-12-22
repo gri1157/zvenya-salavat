@@ -6,7 +6,6 @@ import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -96,28 +95,8 @@ def totals(games):
     return result
 
 
-def participants(event):
-    """КХЛ фиксирует обоих вратарей, в том числе вышедшего на замену."""
-    if event["game_state_key"] != "finished":
-        raise ValueError("КХЛ: матч не окончен")
-    team, = [event[t] for t in ("team_a", "team_b") if event[t]["name"] == "Салават Юлаев"]
-    people = set()
-    for p in team["players"]:
-        minutes, = [x["val"] for x in p["match_stats"] if x["id"] == "toi"]
-        if minutes == 0:
-            continue
-        player = name(p["name"])
-        if not player or player in people or not 0 < minutes <= 180:
-            raise ValueError("КХЛ: неоднозначное участие игрока")
-        people.add(player)
-    if not people:
-        raise ValueError("КХЛ: пустой протокол")
-    return people
-
-
 def collect(club, today, get):
-    league, title = {"sal": ("khl", "Салават Юлаев"), "toros": ("vhl", "Торос"),
-                     "tolpar": ("mhl", "Толпар")}[club]
+    league, title = ("vhl", "Торос") if club == "toros" else ("mhl", "Толпар")
     calendar = json.loads((SERVER / "season.json").read_text(encoding="utf8"))[league]
     ids = {v[0]: k for k, v in json.loads((SERVER / "vhl_scoreboard.json").read_text()).items()}
 
@@ -128,17 +107,11 @@ def collect(club, today, get):
             players = vhl(get("https://www.vhlru.ru/report/1430/?idgame=" + gid), row)
         else:
             event, _ = day_mobile._resolve(league, row, time.time(), get)
-            players = participants(event) if league == "khl" else mhl(event)
+            players = mhl(event)
         return row[0], opponent, players
 
-    rows = [r for r in calendar if r[0] < today and title in r[2:4]]
-    if not rows or len({r[0] for r in rows}) != len(rows):
-        raise ValueError("Нет календаря или повтор дня " + title)
     with ThreadPoolExecutor(3) as pool:
-        games = pool.map(read, rows)
-        if league == "khl":
-            return dict(sorted(Counter(n for _, _, people in games for n in people).items()))
-        return totals(games)
+        return totals(pool.map(read, [r for r in calendar if r[0] < today and title in r[2:4]]))
 
 
 def fetch(url):

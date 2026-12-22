@@ -420,19 +420,6 @@ digest = ("📋 Игроки «Салавата» в фарм-клубах\nПо
 
 
 def mv_write():
-    if "FARM_CHECK" in MV:
-        checked = MV["FARM_CHECK"]
-        checked["sal"] = {"иван иванов": 5}
-        if MV["TOLPAR"][0][3] == 22:
-            checked["sal"]["александр ранерт"] = 1
-        for k, specs in api.FARM_ROWS.items():
-            for table, gi, pi in specs:
-                for row in MV[table]:
-                    if row[0] == "Иван Иванов":
-                        continue
-                    g, a = row[gi+1:pi] if pi else (None, None)
-                    zero = 0 if pi else None
-                    checked.setdefault(k, {})[api.nk(row[0])] = [row[gi], g, a, "2026-12-11", "Алмаз", zero, zero, "9:11"]
     with open(mvpage, "w", encoding="utf8") as f:
         f.write("<script>\n" + "".join(f"const {k}={json.dumps(v, ensure_ascii=False)};\n" for k, v in MV.items()) + "</script>")
     mvt[0] += 10
@@ -446,7 +433,6 @@ def mv_tick(at):
 
 
 real_page, api.PAGE = api.PAGE, mvpage
-real_render, api.farm_card.render = api.farm_card.render, lambda *args: None  # запасной текст
 NOW = datetime.fromisoformat("2026-12-08T12:00:00").replace(tzinfo=api.UFA).timestamp()
 mv_write()
 expect("склонение: 1 матч, 3 матча, 11 матчей, 21 очко", [api.pl_ru(n, f) for n, f in ((1, api.GP_RU), (3, api.GP_RU), (11, api.GP_RU), (21, api.PTS_RU))],
@@ -490,20 +476,18 @@ expect("вызванный снова сыграл за «Торос» — эт�
 # утренняя сводка: игрок «Салавата», который и так в «Тороса», сыграл ещё — одна строка в сводке, не отдельное сообщение
 ivan_game(14, 3, 5, 1, 1)
 MV["TOLPAR"][0][3] += 1
-ranert = ("\n\n«Толпар» · МХЛ · 11.12 · соперник «Алмаз»\n• Александр Ранерт · на льду 9:11 · за матч 0+0"
-          "\n  Сезон — 22 матча, 25 очков (12+13)")
 mv_write()
 got = mv_tick(NOW + 4 * 86400 + 600)
-expect("сводка «наши в фарм-клубах»: в полной сводке обе команды, о переходе одно отдельное сообщение",
+expect("сводка «наши в фарм-клубах»: кто уже там — в сводке с очками за матч; кто только что ушёл — отдельным сообщением",
        got, ["⬇️ Игрок «Салавата» сыграл за «Толпар»\nАлександр Ранерт: в МХЛ в этом сезоне 22 матча, 25 очков; за «Салават» в КХЛ — 1 матч.\n"
              "Выключить такие сообщения — /settings.",
-             digest + "1+1\n  Сезон — 14 матчей, 8 очков (3+5)" + ranert + "\n\n"
+             digest + "1+1\n  Сезон — 14 матчей, 8 очков (3+5)\n\n"
              "Выключить сводку — /settings."])
 expect("сводка — без звука", [c[3] for c in calls if (c[2] or "").startswith("📋")][-1], True)
 ivan_game(16, 3, 5, 0, 0)
 mv_write()
 expect("сводка: после двух игр только последняя по протоколу, отдельно сезон", mv_tick(NOW + 4 * 86400 + 900),
-       [digest + "0+0\n  Сезон — 16 матчей, 8 очков (3+5)" + ranert + "\n\nВыключить сводку — /settings."])
+       [digest + "0+0\n  Сезон — 16 матчей, 8 очков (3+5)\n\nВыключить сводку — /settings."])
 expect("повторный опрос не отправляет сводку снова", mv_tick(NOW + 4 * 86400 + 920), [])
 r = api.bot_update({"message": {"chat": {"id": 2, "type": "private"}, "text": "/settings"}})
 expect("/settings: строки «Вызовы» и «Сводка»", [[b["callback_data"] for b in row] for row in r["reply_markup"]["inline_keyboard"][-2:]],
@@ -540,7 +524,7 @@ expect("«Мои игроки»: сводка выключена (3) — сво�
 ivan_game(21, 5, 4, 1, 0)
 mv_write()
 expect("даже при неизменных очках берём 1+0 из протокола", mv_tick(NOW + 5 * 86400 + 180),
-       [digest + "1+0\n  Сезон — 21 матч, 9 очков (5+4)" + ranert + "\n\nВыключить сводку — /settings."])
+       [digest + "1+0\n  Сезон — 21 матч, 9 очков (5+4)\n\nВыключить сводку — /settings."])
 ivan_game(20, 4, 5, 1, 0)
 mv_write()
 expect("возврат предыдущих данных не рассылается", mv_tick(NOW + 5 * 86400 + 200), [])
@@ -714,7 +698,6 @@ mvt[0] += 10
 os.utime(mvpage, (mvt[0], mvt[0]))
 expect("файл приложения не прочитался — тишина, без ошибки", mv_tick(NOW + 6 * 86400), [])
 api.PAGE = real_page
-api.farm_card.render = real_render
 
 # ---------- объявления владельца (news.json)
 real_news = api.NEWS

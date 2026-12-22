@@ -99,8 +99,8 @@ async function standings(p, url, club) {
 const n = v => { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? 0 : x };
 const mm = v => String(v || '0:00');
 
-// Перед каждой публикацией заново читаем протоколы. Итоги сезона не выявляют правку последнего матча.
-function checkedSeason(rows, read) {
+// Пересчёт делается один раз при изменении цифр клуба, до публикации. Никаких запросов из рассылки.
+function checkedSeason(rows, previous, read) {
   const totals = new Map();
   for (const [player, gp, g, a, pts] of rows) {
     const key = norm(player);
@@ -111,6 +111,7 @@ function checkedSeason(rows, read) {
   }
   const agrees = proof => proof && Object.keys(proof).length === totals.size &&
     [...totals].every(([key, stats]) => proof[key]?.length === 8 && stats.every((n,i) => proof[key][i] === n));
+  if (agrees(previous)) return previous;
   const actual = read();
   if (!agrees(actual)) {
     const mismatch = [...totals].filter(([key, stats]) => stats.some((n,i) => actual[key]?.[i] !== n));
@@ -158,15 +159,20 @@ async function main() {
   const gpIdx = { TOROS_D: [TD, 2], TOROS_F: [TF, 2], TOROS_G: [TG, 2], TOLPAR: [TP, 3], TOLPAR_G: [TPG, 2] };
   for (const [k, [nw, gi]] of Object.entries(gpIdx)) for (const o of old[k]) { const x = nw.find(r => r[0] === o[0]); if (x && x[gi] < o[gi]) errs.push(`${k}: у ${o[0]} матчей стало меньше (${o[gi]} → ${x[gi]})`) }
   if (errs.length) { console.log('НЕ СХОДИТСЯ, ничего не пишу:\n ' + errs.join('\n ')); process.exit(1) }
-  const proof = {sal: protocols('sal')};
+  const proof = constAt(html, 'FARM_CHECK').v;
   const groups = {
     toros: [...TF, ...TD].map(r => [r[0], ...r.slice(2, 6)]).concat(TG.map(r => [r[0],r[2],null,null])),
     tolpar: TP.map(r => [r[0], ...r.slice(3, 7)]).concat(TPG.map(r => [r[0],r[2],null,null]))
   };
-  // Только единый проверенный снимок. При сбое оставляем прежние таблицы и отметки участия.
+  const blocked = new Set();
   for (const [key, rows] of Object.entries(groups)) {
-    proof[key] = checkedSeason(rows, () => protocols(key));
+    try { proof[key] = checkedSeason(rows, proof[key], () => protocols(key)); }
+    catch (error) {
+      blocked.add(key);
+      console.error('::warning::' + key + ' — оставлены прежние данные. ' + error.message.split('\n')[0]);
+    }
   }
+  if (blocked.size === 2) throw new Error('Нет подтверждённых данных фарм-клубов');
   html = setConst(html, 'FARM_CHECK', proof);
   const now = new Date(Date.now() + 5 * 3600e3);
   const at = `${now.getUTCDate()} ${MON[now.getUTCMonth()]}`;
@@ -175,16 +181,20 @@ async function main() {
   console.log(`Толпар: полевых ${TP.length}, вратарей ${TPG.length}; матчей у полевых ${sum(old.TOLPAR, 3)} → ${sum(TP, 3)}`);
   const newNames = [...TD, ...TF, ...TG, ...TP, ...TPG].map(r => r[0]).filter(x => !oldAll.some(o => o[0] === x));
   if (newNames.length) console.log('новые в списках: ' + [...new Set(newNames)].join(', '));
-  html = setConst(html, 'TOROS_D', TD); html = setConst(html, 'TOROS_F', TF); html = setConst(html, 'TOROS_G', TG); html = setConst(html, 'TOROS_ZERO', TZ);
-  html = setConst(html, 'TOLPAR', TP); html = setConst(html, 'TOLPAR_G', TPG);
-  html = html.replace(/const FARM_AT="[^"]*";/, `const FARM_AT="${at}";`);
+  if (!blocked.has('toros')) {
+    html = setConst(html, 'TOROS_D', TD); html = setConst(html, 'TOROS_F', TF); html = setConst(html, 'TOROS_G', TG); html = setConst(html, 'TOROS_ZERO', TZ);
+  }
+  if (!blocked.has('tolpar')) {
+    html = setConst(html, 'TOLPAR', TP); html = setConst(html, 'TOLPAR_G', TPG);
+  }
+  if (!blocked.size) html = html.replace(/const FARM_AT="[^"]*";/, `const FARM_AT="${at}";`);
   if (Object.keys(st).length) {
     const old = constAt(html, 'LEAGUE_ST').v;
     for (const k in st) old[k] = Object.assign(st[k], { at });
     html = setConst(html, 'LEAGUE_ST', old);
   }
-  html = html.replace(/статистика на \d\d\.\d\d\.\d{4}\n\/\/ защитники и нападающие/, `статистика на ${now.toISOString().slice(8, 10)}.${now.toISOString().slice(5, 7)}.${now.getUTCFullYear()}\n// защитники и нападающие`);
-  html = html.replace(/личная статистика на \d\d\.\d\d\.\d{4}/, `личная статистика на ${now.toISOString().slice(8, 10)}.${now.toISOString().slice(5, 7)}.${now.getUTCFullYear()}`);
+  if (!blocked.has('toros')) html = html.replace(/статистика на \d\d\.\d\d\.\d{4}\n\/\/ защитники и нападающие/, `статистика на ${now.toISOString().slice(8, 10)}.${now.toISOString().slice(5, 7)}.${now.getUTCFullYear()}\n// защитники и нападающие`);
+  if (!blocked.has('tolpar')) html = html.replace(/личная статистика на \d\d\.\d\d\.\d{4}/, `личная статистика на ${now.toISOString().slice(8, 10)}.${now.toISOString().slice(5, 7)}.${now.getUTCFullYear()}`);
   if (dry) { console.log('проверка пройдена, запись пропущена (--dry)'); return }
   fs.writeFileSync(file, html);
   console.log('Записано, дата ' + at);

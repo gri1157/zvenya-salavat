@@ -19,19 +19,6 @@ class Protocols(unittest.TestCase):
             with self.assertRaises(ValueError):
                 farm.vhl(bad, row)
 
-    def test_second_goalie(self):
-        def goalie(n, minutes):
-            return dict(name=n, role_key="goaltender", match_stats=[dict(id="toi", val=minutes)])
-        players = [goalie("Вязовой Семён", 46.55), goalie("Елин Илья", 13.45), goalie("Бай Егор", 0)]
-        event = dict(game_state_key="finished", team_a=dict(name="Барыс"),
-                     team_b=dict(name="Салават Юлаев", players=players))
-        self.assertEqual(farm.participants(event), {"семен вязовой", "илья елин"})
-        with self.assertRaises(ValueError):
-            farm.participants(dict(event, game_state_key="live"))
-        players.append(players[1])
-        with self.assertRaises(ValueError):
-            farm.participants(event)
-
     def test_mhl(self):
         def player(n, role="forward", minutes=12.5):
             return dict(name=n, role_key=role, match_stats=[dict(id="toi", val=minutes)])
