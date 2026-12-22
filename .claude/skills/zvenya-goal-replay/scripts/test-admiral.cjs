@@ -106,6 +106,18 @@ async function checkLabels(host,g,note){
   return seen;
 }
 
+async function mockTelegram(context,target){
+    await context.addInitScript(start_param=>{
+      if(window!==top)return;
+      const noop=()=>{};
+      window.Telegram={WebApp:{initData:'test-only',initDataUnsafe:{user:{id:12345},start_param},
+        ready:noop,expand:noop,onEvent:noop,setHeaderColor:noop,setBackgroundColor:noop,colorScheme:'light',
+        disableVerticalSwipes:noop,HapticFeedback:{impactOccurred:noop,notificationOccurred:noop,selectionChanged:noop},
+        BackButton:{show:noop,hide:noop,onClick:noop}}};
+      Object.assign(localStorage,{'zv-ui':'pro','zv-pro':'yes','zv-onb':'1','zv-lang':'ru','zv-team':'sal'});
+    },target);
+}
+
 async function session(browser,deep){
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,
     timezoneId:'Asia/Yekaterinburg',serviceWorkers:'block'});
@@ -116,15 +128,7 @@ async function session(browser,deep){
     const {us,them,t,mine,who}=goals[0];
     const raw={d:day,us,them,t,mine,who,home:true,o:'Адмирал',replay:{id:'c'.repeat(32),analysis:false}};
     const target=deep===null?'':'replay-'+day+'-'+goals[deep].us+'-'+goals[deep].them+'-'+goals[deep].t;
-    await context.addInitScript(start_param=>{
-      if(window!==top)return;
-      const noop=()=>{};
-      window.Telegram={WebApp:{initData:'test-only',initDataUnsafe:{user:{id:12345},start_param},
-        ready:noop,expand:noop,onEvent:noop,setHeaderColor:noop,setBackgroundColor:noop,colorScheme:'light',
-        disableVerticalSwipes:noop,HapticFeedback:{impactOccurred:noop,notificationOccurred:noop,selectionChanged:noop},
-        BackButton:{show:noop,hide:noop,onClick:noop}}};
-      Object.assign(localStorage,{'zv-ui':'pro','zv-pro':'yes','zv-onb':'1','zv-lang':'ru','zv-team':'sal'});
-    },target);
+    await mockTelegram(context,target);
     await context.route('**/*',route=>{
       const req=route.request(),url=new URL(req.url()),k=url.pathname;
       if(url.origin===khl){
@@ -171,7 +175,8 @@ async function session(browser,deep){
     assert.deepEqual(errors,[]);
   }finally{await context.close()}
 }
-(async()=>{
+module.exports={origin,khl,player,checkLabels,mockTelegram};
+if(require.main===module)(async()=>{
   const executablePath=process.env.CHROME_PATH||(!fs.existsSync(chromium.executablePath())&&fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
   const browser=await chromium.launch({executablePath});
   try{

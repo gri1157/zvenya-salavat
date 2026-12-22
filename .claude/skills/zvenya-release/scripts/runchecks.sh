@@ -37,6 +37,7 @@ node .github/khl/test_shot_map.js > "$out/shot-map.txt" 2>&1; echo "shot-map exi
 node .claude/skills/zvenya-app/scripts/test-heat.cjs index.html "$out/heat-ui" > "$out/heat-ui.txt" 2>&1; echo "heat-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/test-derby.cjs index.html > "$out/derby-ui.txt" 2>&1; echo "derby-ui exit=$?" >> "$out/summary.txt"
 node .claude/skills/zvenya-goal-replay/scripts/test-admiral.cjs index.html > "$out/admiral-ui.txt" 2>&1; echo "admiral-ui exit=$?" >> "$out/summary.txt"
+node .claude/skills/zvenya-goal-replay/scripts/test-films.cjs index.html > "$out/films-ui.txt" 2>&1; echo "films-ui exit=$?" >> "$out/summary.txt"
 # Встроенный Chromium Playwright может не поддерживать H.264. Нужен системный браузер.
 if [ -n "${CHROME_PATH:-}" ] && command -v ffmpeg >/dev/null; then
   media=(index.html)

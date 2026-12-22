@@ -1,0 +1,34 @@
+name: Проверка видеоразбора игровых голов
+on:
+  pull_request:
+    paths: ['.github/workflows/replay-audit.yml', '.github/qa/replay-audit.cjs']
+  schedule:
+    - cron: '26 6,11,14,17,20 * * *'
+  workflow_run:
+    workflows: ['Сборщик матча', 'Разбор матча для Telegram']
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: replay-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Проверить наличие матчей за двое суток
+        id: calendar
+        run: |
+          node -e "const {targets}=require('./.github/qa/replay-audit.cjs'); const fs=require('node:fs'); const days=targets(fs.readFileSync('index.html','utf8'),require('./.github/data/league-games.json'),Date.now()); fs.appendFileSync(process.env.GITHUB_OUTPUT,'count='+days.length+'\\n')"
+      - name: Браузер для проверки
+        if: steps.calendar.outputs.count != '0'
+        run: npm install --no-save --no-audit --no-fund playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Сверить голы и номера по протоколу
+        if: steps.calendar.outputs.count != '0'
+        run: node .github/qa/replay-audit.cjs

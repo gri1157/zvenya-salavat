@@ -268,5 +268,5 @@ async function main() {
   console.log(`LGM записана: ${Object.keys(games).length} матчей`);
 }
 
-module.exports = { compact, check, write, crossCheck, COLS };
+module.exports = { pageTables, compact, check, write, crossCheck, COLS };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
