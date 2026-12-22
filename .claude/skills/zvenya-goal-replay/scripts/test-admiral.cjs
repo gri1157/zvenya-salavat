@@ -21,8 +21,9 @@ const player = `<!doctype html><script>
   onmessage=e=>{
     if(e.source!==parent||e.origin!=='${origin}'||e.data?.type!=='vjs_api')return;
     const {cmd,cmd_p}=e.data,args=JSON.parse(cmd_p);
-    if(cmd==='pause'||cmd==='play')state.paused=cmd==='pause';
+    if(cmd==='pause'||cmd==='play')state.paused=cmd==='pause'||!!state.blocked;
     if(cmd==='currentTime'&&args.length)state.currentTime=args[0];
+    if(cmd==='paused'&&state.omitFalse&&!state.paused)return send({event:'cmd_cb',cmd});
     if(cmd in state)send({event:'cmd_cb',cmd,value:state[cmd]});
   };
   send({event:'ready'});

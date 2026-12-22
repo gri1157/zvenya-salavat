@@ -26,6 +26,27 @@ for(const breakIt of [f=>f.goals.pop(),f=>f.goals[0].number=12,f=>f.goals[2].quo
   const bad=structuredClone(minsk);breakIt(bad);assert.throws(()=>checkFilm(game,bad,protocol));
 }
 const id='c'.repeat(32),digest=createHash('sha256').update(id).digest('hex');
+async function checkPlayerStart(el,f,plan){
+  const start=plan.phases[0].t,end=plan.phases.at(-1).t;
+  // WebView требует жест внутри iframe. Отвечающий плеер нельзя заменить при отказе запуска.
+  await f.evaluate(()=>{state.omitFalse=state.blocked=true});
+  await el('play').click();
+  await el('play[aria-label="Воспроизвести"]').waitFor();
+  assert.match(await el('help').innerText(),/в плеере КХЛ/);
+  assert(await f.evaluate(()=>state.paused&&state.blocked));
+  // Настоящий плеер при запуске на видео опускает value у paused=false.
+  await f.evaluate(()=>{state.blocked=state.paused=false;send({event:'cmd_cb',cmd:'paused'})});
+  await el('play[aria-label="Воспроизвести"]').waitFor();
+  await f.evaluate(t=>{state.currentTime=t},start+.15);
+  await el('sync').filter({hasText:'Синхронно с КХЛ'}).waitFor();
+  await el('play[aria-label="Пауза"]').waitFor();
+  await f.evaluate(t=>{state.currentTime=t},end+.05);
+  await f.waitForFunction(t=>state.paused&&Math.abs(state.currentTime-t)<.02,end);
+  await f.waitForFunction(t=>!state.paused&&Math.abs(state.currentTime-t)<.02,start);
+  await el('phases button').first().click();
+  await f.waitForFunction(()=>state.paused);
+  await f.evaluate(()=>{state.omitFalse=false});
+}
 async function run(browser,d,film,attachment=false){
   const c=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Asia/Yekaterinburg',serviceWorkers:'block'});
   const errors=[];
@@ -43,6 +64,10 @@ async function run(browser,d,film,attachment=false){
       for(const [name,value] of Object.entries({duration:wrong?21:14.2,videoWidth:1072,videoHeight:1920}))
         Object.defineProperty(proto,name,{get:()=>value});
       Object.defineProperty(proto,'currentTime',{get(){return this.pos||0},set(t){this.pos=t}});
+      Object.defineProperty(proto,'paused',{get(){return !this.running}});
+      proto.pause=function(){this.running=false};
+      proto.play=async function(){this.running=true};
+      proto.requestVideoFrameCallback=function(cb){this.nextFrame=cb;return 1};
       Object.defineProperty(proto,'src',{set(){setTimeout(()=>this.onloadedmetadata?.(),20)}});
     },attachment==='other');
     await c.route('**/*',r=>{
@@ -78,8 +103,21 @@ async function run(browser,d,film,attachment=false){
       const media=el(native?'frame video':'frame iframe');
       await media.waitFor();
       const f=native?null:await (await media.elementHandle()).contentFrame();
+      if(native){
+        // При задержке кадрового события часы просмотренного MP4 продолжают идти.
+        await el('play').click();
+        await media.evaluate(v=>v.nextFrame(0,{mediaTime:v.currentTime}));
+        await media.evaluate(v=>{v.pos=1.38});
+        await el('skaters [data-track="k60"]').waitFor();
+        await media.evaluate(v=>v.nextFrame(0,{mediaTime:.62}));
+        assert(Math.abs(Number(await el('scrub').inputValue())-1.38)<.03,note+' · поздний кадр');
+        await media.evaluate(v=>{v.pos=1.89});
+        await p.waitForFunction(()=>document.querySelector('#zvDerby').shadowRoot.querySelector('video').paused);
+        assert(Math.abs(Number(await el('scrub').inputValue())-1.86)<.03,note+' · стоп-кадр гола');
+      }
       if(f){
         assert.equal(await media.getAttribute('src'),rows[i].src);
+        if(d===day&&i===0)await checkPlayerStart(el,f,plan);
         await el('play').click();
         await f.waitForFunction(()=>!state.paused);
         const t=plan.phases[0].t+.24;
