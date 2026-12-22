@@ -38,7 +38,9 @@ async function main(){
   if(!targets.length)return report('В этом окне нет игр для проверки повторов.');
   const b=await require('playwright').chromium.launch();
   try{
-    const page=await b.newPage({locale:'ru-RU',serviceWorkers:'block',viewport:{width:1400,height:900}});
+    const page=await b.newPage({locale:'ru-RU',userAgent:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36',serviceWorkers:'block',viewport:{width:1400,height:900}});
+    // Та же последовательность, что при сборе календаря и протоколов КХЛ.
+    await page.goto('https://www.khl.ru/calendar/1436/00/',{waitUntil:'networkidle',timeout:60000}).catch(()=>{});
     for(const day of targets){
       const games=Object.values(league.g).filter(g=>g.d===day&&(g.h===club||g.a===club));
       if(games.length!==1||!games[0].gl?.length){report(day+' · ждём протокол игровых голов.');continue}
