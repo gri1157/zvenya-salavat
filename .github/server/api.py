@@ -4809,7 +4809,7 @@ def team_live_day(key, now):
     return None, None
 
 
-def farm_lineup_notice(key, d, rec, ko, now, st, quiet, on, se, names):
+def farm_lineup_notice(key, d, rec, ko, now, st, on, se, names):
     """Единственная предматчевая отправка. Смена источника не создаёт нового события."""
     from farm_sostav import MIN_SEEN
     if (st.get("lineup") or not ko or ko - now > 3600 or rec.get("unknown_time")
@@ -4824,9 +4824,6 @@ def farm_lineup_notice(key, d, rec, ko, now, st, quiet, on, se, names):
     comp = on.get("comp", {}).get(side, [])
     roster = comp or names or se.get("lineup", [])
     if not MIN_SEEN <= len(roster) <= 24 or len(set(map(nk, roster))) != len(roster):
-        return
-    if quiet:
-        st["lineup"] = True
         return
     numbers = on.get("shirts", {}).get(side, {}) if comp else {}
     caps = on.get("caps", {}).get(side, {}) if comp else {}
@@ -4843,6 +4840,7 @@ def farm_lineup_notice(key, d, rec, ko, now, st, quiet, on, se, names):
                f" · Состав {team['gen']}\n{pl_ru(len(roster), PLAYER_RU)} · {source}")
     text = caption + "\n" + "\n".join(f"{numbers[n]}. {n}" if numbers.get(n) else n for n in roster)
     card = farm_card.render(farm_card.lineup, caption, key, ko, rec, roster, numbers, caps, groups)
+    # Приоритет «Салавата» не закрывает явную подписку на предматчевую карточку без звука.
     optional_notice(key, "lineup", text, delivery_key=f"{key}|{d}|lineup", _card=card)
     st["lineup"] = True
 
@@ -4897,7 +4895,7 @@ def team_tick(key, now):
         print(f"{T['title']} — источник состава:", e, file=sys.stderr)
     try:
         if key in CHAT_FARM:
-            farm_lineup_notice(key, d, rec, ko, now, st, quiet, on or {}, se or {}, names)
+            farm_lineup_notice(key, d, rec, ko, now, st, on or {}, se or {}, names)
     except Exception as e:
         print(f"{T['title']} — состав на матч:", e, file=sys.stderr)
     if (on and on.get("period") and not on.get("old") and (not ko or now >= ko)
@@ -6161,7 +6159,7 @@ def notify_menu(uid):
     rows += [[{"text": "⚙ " + CLUBS[key], "callback_data": "nt|" + key + "|events"} for key in pair]
              for pair in (("sal",), CHAT_FARM)]
     lines.append("⚙ — события и чат каждой команды. Быстрый режим сбросит её выбор.")
-    lines.append("Пока играет «Салават», матчи и чаты «Тороса» и «Толпара» доступны только в приложении.")
+    lines.append("Пока играет «Салават», от «Тороса» и «Толпара» приходит только выбранный вами состав, без звука. Матчи и чаты доступны в приложении.")
     mv = sb.get("mv", True)
     lines.append(f"Вызовы между «Салаватом», «Торосом» и «Толпаром»: {'присылаю' if mv else 'выключены'}")
     rows.append([{"text": ("✅ " if mv else "") + "🔁 Вызовы игроков", "callback_data": "nt|mv|on"},

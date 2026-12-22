@@ -244,7 +244,7 @@ class ParallelMatches(unittest.TestCase):
         self.assertEqual(self.recipients(), [1, 1])
         self.assertIn("Тороса", self.calls[-1][1]["text"])
 
-    def test_farm_lineup_selection_and_quiet_overlap(self):
+    def test_farm_lineup_selection_and_wait_for_league(self):
         self.subs.update({"1": dict(on=True, events_toros=["lineup"], events_tolpar=[]),
                           "2": dict(on=True, events_toros=[], events_tolpar=["lineup"]),
                           "3": dict(on=True, m_toros="fin", m_tolpar="fin")})
@@ -420,6 +420,31 @@ class ParallelMatches(unittest.TestCase):
         self.assertCountEqual([(m, p["chat_id"], p["caption"].splitlines()[0]) for m, p in self.calls],
                               [("sendPhoto", 1, "📋 Торос — Нефтяник"), ("sendPhoto", 1, "📋 Мамонты Югры — Толпар"),
                                ("sendPhoto", 2, "📋 Мамонты Югры — Толпар")])
+
+    def test_only_explicit_lineup_gets_one_silent_photo_during_salavat(self):
+        self.subs.update({"1": dict(on=True, events_toros=["lineup", "start"], events_tolpar=["start"]),
+                          "2": dict(on=True, events_tolpar=["lineup"], events_toros=["goal"]),
+                          "3": dict(on=True, m_toros="all", m_tolpar="all"),
+                          "4": dict(on=False, events_toros=["lineup"], events_tolpar=["lineup"])})
+        api.LIVE.update(d=DAY, period=2, kickoff=KO)
+        self.assertTrue(api.sal_priority(KO+300))
+        for key, who in (("toros", 1), ("tolpar", 2)):
+            self.games[key][DAY].update(kickoff=KO+3000, home=key == "toros",
+                                        o="Нефтяник" if key == "toros" else "Мамонты Югры")
+            feed = api.online_parse(self.league_page(key))
+            self.tick(key, 300, None, feed)
+            self.assertEqual(len(self.calls), 1)
+            api._cache.pop("sent")
+            api._cache.pop("delivery_runs")
+            self.tick(key, 360, None, feed)
+            self.assertEqual(len(self.calls), 1)
+            method, payload = self.calls.pop()
+            self.assertEqual((method, payload["chat_id"], payload["disable_notification"]), ("sendPhoto", who, True))
+            self.assertIn(api.team_teams(key, self.games[key][DAY]), payload["caption"])
+        api.LIVE.update(fin=True)
+        for key in api.CHAT_FARM:
+            self.tick(key, 420, None, api.online_parse(self.league_page(key)))
+        self.assertFalse(self.calls)
 
     def test_farm_photo_result_and_fallback(self):
         card = dict(photo=b"png", caption="Карточка")
