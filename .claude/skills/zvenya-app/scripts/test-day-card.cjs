@@ -91,14 +91,19 @@ async function run(browser,width,theme){
   await p.goto(origin+'/#games?tgWebAppData=test');
   await p.locator('#v-games [data-team=days]').click();
   await p.locator('#dateTitle').waitFor();
+  // Стартовые таймеры уже отработали. Между шагами часы не зависят от нагрузки CI.
+  await p.clock.pauseAt(new Date(await p.evaluate(()=>Date.now())+1000));
   for(const i of [0,1,2]){
     const [lg,,home,away]=clubs[i];
     const update=async step=>{
       games[i]=snapshot(i,step);
+      const before=hits[i],label=lg+' '+width+' шаг '+step;
       const response=p.waitForResponse(r=>r.url().startsWith(origin+base+'/'+lg+'/'));
-      // Срабатывает настоящий таймер приложения, без клика, возврата сети и перезагрузки.
-      await p.clock.fastForward(30000);
-      await (await response).finished();
+      // Один настоящий интервал открытой карточки. Не пропускаем циклы и не вызываем обновление сами.
+      await p.clock.fastForward(15000);
+      const body=await (await response).json();
+      assert.equal(hits[i],before+1,label+' — число запросов протокола');
+      assert.deepEqual(body.game,games[i],label+' — получена другая редакция протокола');
     };
     await choose(i);
     await shots.first().filter({hasText:String(3+i)}).waitFor();
@@ -127,7 +132,10 @@ async function run(browser,width,theme){
     await period(2);
     await tab(1);
     assert.equal(await rows.count(),0);
+    await card.locator('[data-dp="2"][aria-pressed="true"]').waitFor();
+    await card.locator('[data-dt="1"][aria-pressed="true"]').waitFor();
     await update(4);
+    await card.locator('.dc-main-score').filter({hasText:/1\s*:\s*1/}).waitFor();
     await rows.filter({hasText:'Передача два'}).waitFor();
     assert.match(await rows.innerText(),/Передача один/);
     assert.equal(await rows.count(),1,'Потерялся фильтр периода');
