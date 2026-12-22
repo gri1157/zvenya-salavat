@@ -33,13 +33,22 @@ class ParallelTests(unittest.TestCase):
         seen = []
         barrier = threading.Barrier(2, timeout=5)
         def fake(job, out):
-            seen.append((job, threading.get_ident()))
+            seen.append((job['name'], threading.get_ident()))
             barrier.wait()
-            return ('failed' if job == 1 else 'passed'), str(job)
+            return ('failed' if job['name'] == 1 else 'passed'), f"{job['name']} done"
         with patch.object(parallel, 'check', fake), redirect_stdout(io.StringIO()) as log:
-            self.assertEqual(parallel.run(range(6), None), 1)
+            self.assertEqual(parallel.run([dict(name=i) for i in range(6)], None), 1)
         self.assertIn('FAIL 5/6 workers=2', log.getvalue())
         self.assertNotIn('PASS', log.getvalue())
+        active = set()
+        for line in log.getvalue().splitlines()[:-1]:
+            name, state = line.split()
+            if state == 'started':
+                active.add(name)
+            else:
+                active.remove(name)
+            self.assertLessEqual(len(active), 2)
+        self.assertFalse(active)
         self.assertCountEqual([j for j, _ in seen], range(6))
         self.assertEqual(len({tid for _, tid in seen}), 2)
 

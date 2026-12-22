@@ -8,7 +8,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from pathlib import Path
 
 from evidence import verify
@@ -37,7 +38,6 @@ def load_checks(path=HERE / 'checks.tsv'):
 
 def check(job, out, timeout=300):
     start = time.monotonic()
-    print(f"{job['name']} started", flush=True)
     args = job['command'].split()
     if args[-1] in ('qa-shots', '/tmp/live-tabs'):
         args[-1] = str(out / Path(args[-1]).name)
@@ -67,13 +67,19 @@ def check(job, out, timeout=300):
 
 def run(jobs, out):
     start = time.monotonic()
-    passed = 0
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        pending = [pool.submit(check, job, out) for job in jobs]
-        for future in as_completed(pending):
-            status, line = future.result()
+    log_lock = Lock()
+
+    def execute(job):
+        # Publish completion before this worker can take the next check.
+        with log_lock:
+            print(f"{job['name']} started", flush=True)
+        status, line = check(job, out)
+        with log_lock:
             print(line, flush=True)
-            passed += status == 'passed'
+        return status == 'passed'
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        passed = sum(pool.map(execute, jobs))
     ok = passed == len(jobs) and bool(jobs)
     print('PASS' if ok else 'FAIL', f'{passed}/{len(jobs)} workers=2 elapsed={time.monotonic()-start:.2f}s')
     return 0 if ok else 1
