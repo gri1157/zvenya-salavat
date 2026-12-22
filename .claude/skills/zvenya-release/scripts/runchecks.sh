@@ -19,6 +19,7 @@ python3 .github/server/test_live.py > "$out/bot.txt" 2>&1; echo "bot exit=$?" >>
 python3 .github/server/test_teams.py > "$out/teams.txt" 2>&1; echo "teams exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_chat.py > "$out/chat.txt" 2>&1; echo "chat exit=$?" >> "$out/summary.txt"
 python3 .github/server/test_delivery.py > "$out/delivery.txt" 2>&1; echo "delivery exit=$?" >> "$out/summary.txt"
+node .github/qa/test-postgame-audit.cjs > "$out/postgame-audit.txt" 2>&1; echo "postgame-audit exit=$?" >> "$out/summary.txt"
 node .github/qa/check-pipelines.cjs > "$out/pipelines.txt" 2>&1; echo "pipelines exit=$?" >> "$out/summary.txt"
 node .github/qa/test-score.cjs > "$out/score.txt" 2>&1; echo "score exit=$?" >> "$out/summary.txt"
 node .github/data/test_league_games.js > "$out/league-games.txt" 2>&1; echo "league-games exit=$?" >> "$out/summary.txt"

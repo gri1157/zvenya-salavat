@@ -1,0 +1,41 @@
+name: Сверка после матча Салавата
+
+# Собственное расписание покрывает и отсутствие запуска сборщика.
+on:
+  schedule:
+    - cron: '47 5,7,9,10,12,15 * * *'  # 10:47, 12:47, 14:47, 15:47, 17:47, 20:47 по Уфе
+  workflow_run:
+    workflows: ['Очки Телеграм-игры', 'Разбор матча для Telegram', 'Привратник данных']
+    branches: [main]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['.github/workflows/postgame-audit.yml', '.github/qa/postgame-audit.cjs']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: { group: postgame-audit, cancel-in-progress: false }
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, persist-credentials: false, fetch-depth: 40 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Календарь и история автоматических запусков
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/qa/postgame-audit.cjs --plan "$RUNNER_TEMP/postgame.json"
+      - name: Браузер для изолированной проверки
+        if: steps.plan.outputs.due == 'true'
+        run: npm install --no-save --no-audit --no-fund playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Протокол, полный разбор и очки каждого участника
+        if: steps.plan.outputs.due == 'true'
+        run: node .github/qa/postgame-audit.cjs "$RUNNER_TEMP/postgame.json"

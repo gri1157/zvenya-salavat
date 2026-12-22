@@ -38,6 +38,7 @@ jobs:
       - name: Сбор данных и рассылки на всех этапах матча (без сети)
         run: |
           node .github/qa/check-pipelines.cjs
+          node .github/qa/test-postgame-audit.cjs
           node .github/qa/test-score.cjs
           node .github/data/test_league_games.js
           python3 .github/data/test_league_leaders.py

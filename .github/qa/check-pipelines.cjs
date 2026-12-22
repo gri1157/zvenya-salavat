@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const cwd = path.join(__dirname, '..', 'workflows');
-const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check'];
+const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit'];
 const parse = `import json, sys, yaml
 print(json.dumps({k: yaml.load(open(k + '.yml', encoding='utf8'), Loader=yaml.BaseLoader)
                   for k in sys.argv[1:]}))`;
@@ -83,7 +83,16 @@ for (const id of ['score', 'razbor']) {
   assert.match(files[id].jobs[id].if, /workflow_run\.conclusion == 'success'/);
 }
 assert.match(scripts.score, /qa\/score\.js index\.html[\s\S]+git add \.github\/data\/results.json/);
-console.log('Проверены YAML, синтаксис Bash и связи девяти задач. Задачи не запускались.');
+const audit = files['postgame-audit'];
+for (const parent of ['score', 'razbor', 'gate']) follows('postgame-audit', parent);
+assert.deepEqual(audit.permissions, { contents: 'read', actions: 'read' });
+assert.equal(audit.jobs.audit.steps[0].with['persist-credentials'], 'false');
+assert.ok(audit.on.schedule.some(s => s.cron === '47 5,7,9,10,12,15 * * *'));
+assert.ok(!audit.on.workflow_dispatch && !audit.on.pull_request);
+assert.match(scripts['postgame-audit'], /postgame-audit\.cjs --plan[\s\S]*postgame-audit\.cjs "/);
+assert.doesNotMatch(scripts['postgame-audit'], /git push|dispatches|qa\/score\.js|telegram/i);
+assert.match(scripts.check, /test-postgame-audit\.cjs/);
+console.log('Проверены YAML, синтаксис Bash и связи десяти задач. Задачи не запускались.');
 
 // Сводка работает с независимыми итогами протоколов. При прежних цифрах время последней игры могло измениться.
 const {checkedSeason} = require('../data/farm_build.js');
