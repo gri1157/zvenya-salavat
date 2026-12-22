@@ -1,0 +1,55 @@
+name: Замер 217 · отдельная ветка
+on:
+  push:
+    branches: ['codex/parallel-checks-stage-2']
+    paths: ['.github/workflows/check-pairs.yml', 'tools/ci_pairs/**']
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Пара ${{ matrix.pair }} · 62 проверки
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Подготовить зависимости и копию для чтения
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus python3-pil fonts-dejavu-core python3-yaml jq >/dev/null
+          mkdir "$RUNNER_TEMP/source" "$RUNNER_TEMP/pw" "$RUNNER_TEMP/out" "$RUNNER_TEMP/home"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/source"
+          chmod -R a-w "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/pw"
+          npm install --no-audit --no-fund --ignore-scripts playwright@1.48.2
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Сравнить два режима без внешней сети
+        env:
+          PAIR: ${{ matrix.pair }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo -n unshare --net --pid --fork --kill-child --mount-proc \
+            /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            /usr/bin/env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$RUNNER_TEMP/home" \
+            TZ=UTC LANG=C.UTF-8 ZV_QA_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 OMP_THREAD_LIMIT=1 \
+            NODE_PATH="$RUNNER_TEMP/pw/node_modules" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers" \
+            /usr/bin/python3 -B tools/ci_pairs/bench.py "$RUNNER_TEMP/out" "$PAIR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pair-${{ matrix.pair }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 3
