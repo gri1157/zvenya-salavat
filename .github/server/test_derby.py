@@ -299,14 +299,16 @@ class Derby(unittest.TestCase):
                     row["violator"]["shirt_number"] = 9 if row is v else 10
                 team.update(players=[dict(v["violator"], match_stats=[dict(id="pim", val=4)])],
                             pim=2 + sum(p["penalty_time"] for p in e["violations"] if p["violator"]["team_id"] == team["id"]))
-                v["quote"] = dict(description="Удаление. Щербаков Никита (Салават Юлаев). 2 мин. Удар клюшкой. 2 мин. Подножка.")
+                v["quote"] = dict(description=f"Удаление. Щербаков Никита (Салават Юлаев). {description}")
             return doc
 
-        with patch(__name__ + ".event_doc", side_effect=with_quote):
-            updated = replay(True)
-        self.assertEqual([p["min"] for p in updated["live"]["pens"] if p["t"] == 3080], [4])
-        self.assertEqual(updated["messages"], self.official["messages"])
-        self.assertEqual(updated["updates"], self.official["updates"])
+        for description in ("2 мин. Удар клюшкой. 2 мин. Подножка.", "4 мин. Удар клюшкой."):
+            seen = 0
+            with self.subTest(description=description), patch(__name__ + ".event_doc", side_effect=with_quote):
+                updated = replay(True)
+                self.assertEqual([p["min"] for p in updated["live"]["pens"] if p["t"] == 3080], [4])
+                self.assertEqual(updated["messages"], self.official["messages"])
+                self.assertEqual(updated["updates"], self.official["updates"])
 
     def test_periods_and_stats(self):
         per = self.official["live"]["per"]

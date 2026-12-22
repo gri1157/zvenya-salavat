@@ -33,6 +33,42 @@ def game(lg, row, event_id=3001655):
 
 
 class DayMobile(unittest.TestCase):
+    def test_khl_four_minutes_in_quote(self):
+        # Спартак — Динамо М, 22.12. На 24:13 в ленте 2, в описании эпизода и у игрока 4.
+        row = ["2026-12-22", "19:46", "Спартак", "Динамо М", "Москва", 902380]
+        start = int(datetime.fromisoformat("2026-12-22T19:46:00+03:00").timestamp())
+        self.card = dict(game("khl", row, 3001679), start_at=start*1000)
+        self.schedule = [dict(event=self.card)]
+        player = dict(name="Швец-Роговой Артём", team_id=44, shirt_number=57)
+        skater = dict(player, match_stats=[dict(id="pim", val=4)])
+        self.card["team_b"].update(pim=4, players=[skater])
+        reason = "Игра высоко поднятой клюшкой"
+        desc = f"Удаление. Швец-Роговой Артём (Динамо М). 4 мин. {reason}."
+        pen = dict(time=1453, period=2, penalty_time=2, penalty_reason=reason,
+                   violator=player, quote=dict(description=desc))
+
+        def penalties(*rows):
+            self.card["violations"] = list(rows)
+            return [(p["time"], p["side"], p["num"], p["min"], p["reason"])
+                    for p in self.read(row=row, now=start+8000)["pens"]]
+
+        short = ("24:13", 1, 57, 2, reason)
+        full = ("24:13", 1, 57, 4, reason)
+        self.assertEqual(penalties(pen), [full])
+        self.assertEqual(penalties(dict(pen, penalty_time=4)), [full])
+        self.assertEqual(penalties(pen, dict(pen, quote=None)), [short, short])
+        for bad in (desc.replace("Динамо М", "Спартак"), desc.replace(reason, "Подножка"),
+                    desc.replace("4 мин.", "2 мин."), desc.replace("Артём", "Александр")):
+            self.assertEqual(penalties(dict(pen, quote=dict(description=bad))), [short])
+        skater["match_stats"][0]["val"] = 2
+        self.assertEqual(penalties(pen), [short])
+        skater["match_stats"][0]["val"] = 4
+        self.card["team_b"]["pim"] = 2
+        self.assertEqual(penalties(pen), [short])
+        # Два кандидата и лишь две недостающие минуты. Не выбирать удаление наугад.
+        self.card["team_b"]["pim"] = skater["match_stats"][0]["val"] = 6
+        self.assertEqual([p[3] for p in penalties(pen, dict(pen, time=1500))], [2, 2])
+
     def test_two_different_minors_in_one_khl_violation(self):
         # Минск, 21.12, 33:59. Мобильная строка содержит лишь первую из двух причин.
         player = dict(name="Усов Илья", team_id=42, shirt_number=80)
