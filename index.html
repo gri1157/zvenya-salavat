@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.213";
+const APP_VERSION="1.115.214";
 const UPDATED={n:11,date:"22 декабря 2026",table:"22 декабря",after:"матча с Динамо Мн (21 декабря, 1:5)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -6142,7 +6142,7 @@ let fraction=0,anim=0,loading=false,queued=false,advancing=0,observed=-1,seenPla
 let drawing=false,start=null,drag=null,notes=new Map(),speed=1;
 const noteKey=()=>[chosen,a.quote||mediaKey||a.frames&&'frames'||'base',idx,mode].join('_');
 let frame=null,ready=false,available=false,requestId=0,failTimer,playing=false,manual=false,playingSince=0,seekTarget=null,lastAnswer=0,priorPoll=0;
-let bufferCheck=0;
+let bufferCheck=0,missingPause=false;
 let nativeVideo=null,fileURL='',timeOffset=0,watchFrom=0,recovered=false,offline=false;
 let mp4Only=!allowKhl&&onlyMp4(),binding=false,bindTimer,mediaKey='',verifiedMoment;
 let repeat=false,videoFrame=0,loopTimer;
@@ -6222,7 +6222,7 @@ function stop(){
  send('pause');switchPlay(false);manual=false;playingSince=watchFrom=0;queued=false;
 }
 function jump(target,run=false){
- clearTimeout(loopTimer);
+ clearTimeout(loopTimer);missingPause=false;
  t=clamp(target,first,last);
  seekTarget={v:t,due:performance.now()+2700,run};
  if(linked()){
@@ -6260,7 +6260,7 @@ function releaseMedia(){
  $('alignRow').hidden=true;$('playClip').hidden=true;$('rebind').hidden=true;
  if(localFiles)$('localClip').value='';
  dialog.clipId=dialog.clipDay=null;
- bufferCheck=0;timeOffset=0;frame=null;ready=available=false;seekTarget=null;
+ bufferCheck=0;missingPause=false;timeOffset=0;frame=null;ready=available=false;seekTarget=null;
  $('clipError').hidden=true;$('tagsFrame').setAttribute('hidden','');$('frame').replaceChildren();sourceLabel();updateTimeline()
 }
 function disconnected(msg,error=true){
@@ -6332,8 +6332,11 @@ function attachVideo(url,local=false,clipId=null,plan=null){
  if(a.frames&&v.requestVideoFrameCallback){
   const frameTick=(_,m)=>{
    if(v!==nativeVideo)return;
-   if(linked()&&!v.paused&&!v.seeking&&mode==='fact'&&!document.hidden)
-    readTime({event:'cmd_cb',cmd:'currentTime',value:m.mediaTime-timeOffset});
+   if(linked()&&!v.paused&&!v.seeking&&mode==='fact'&&!document.hidden){
+    // Запоздавший кадр не должен отматывать доску после перехода по часам MP4.
+    const at=Math.abs(v.currentTime-m.mediaTime)>.12?v.currentTime:m.mediaTime;
+    readTime({event:'cmd_cb',cmd:'currentTime',value:at-timeOffset});
+   }
    videoFrame=v.requestVideoFrameCallback(frameTick)
   };
   videoFrame=v.requestVideoFrameCallback(frameTick)
@@ -6519,11 +6522,12 @@ async function loadClip(fresh=false,reconnecting=false,skipClip=false){
   if(active())disconnected('Нет ответа от источника. Нажмите «Обновить видео».');
  }
 }
+const playInKhl='Нажмите ▶ в плеере КХЛ. Доска подключится автоматически.';
 function syncStatus(){
  if(previewing()){state(loading?'Открываем MP4…':'MP4 · без привязки');help('Нажмите ▶ для просмотра MP4. Привязать доску можно во время просмотра.');return}
  if(!linked()||manual){state(view==='ice'?'Режим доски':nativeVideo?'MP4 · без привязки':model&&frame?'КХЛ · отдельно':'Только схема');help('Доска работает независимо от видео.');return}
  state(seenPlay?(nativeVideo?'Синхронно с MP4':'Синхронно с КХЛ'):'Плеер готов',true);
- help(seenPlay?'Выберите фазу или вариант решения.':'Нажмите ▶ под доской для запуска повтора.');
+ help(seenPlay?'Выберите фазу или вариант решения.':frame&&a.camera?playInKhl:'Нажмите ▶ под доской для запуска повтора.');
 }
 function playerMessage(e){
  if(!frame||e.origin!==frameOrigin||e.source!==frame.contentWindow)return;
@@ -6554,6 +6558,7 @@ function playerMessage(e){
  // Два варианта начала записи с одинаковой длительностью. При полном первом сегменте
  // границы буфера попадают на 8,00 / 12,03 / 16,03 с. Поправка известна только для проверенных роликов.
  if(d.event==='cmd_cb'&&d.cmd==='bufferedEnd'&&a.fullSegmentShift&&linked()&&!manual&&!timeOffset){
+  if(missingPause&&!playing)return; // Перемотка прервёт запуск из iframe до первого шага часов.
   if(Number.isFinite(d.value)&&d.value>=7.96&&d.value<=36.10&&Math.abs(d.value-Math.round(d.value/4)*4-.02)<.065){
    const shift=sec=>+(sec+a.fullSegmentShift).toFixed(3);
    const move=p=>({...p,t:shift(p.t)}),next=shift(t),run=playing||!!seekTarget?.run,key=followed;
@@ -6575,7 +6580,14 @@ function readTime(d){
  if(!linked()||manual||d.event!=='cmd_cb')return;
  const now=performance.now();
  if(d.cmd==='paused'){
+  // При воспроизведении КХЛ иногда не передаёт value вместо false.
+  missingPause=!!frame&&!!a.camera&&d.value===undefined;
   if(typeof d.value!=='boolean')return;
+  if(frame&&a.camera&&d.value&&watchFrom&&now-watchFrom>1600){
+   // Telegram может ждать нажатия внутри iframe. Ответивший плеер не перезагружаем.
+   watchFrom=playingSince=0;seekTarget=null;switchPlay(false);
+   state('Плеер готов',true);help(playInKhl);return
+  }
   if(d.value===true&&(watchFrom||now-playingSince<1100||seekTarget?.run&&now<seekTarget.due))return;
   if(d.value!==true&&mode!=='fact'){if(seekTarget&&!seekTarget.run&&now<seekTarget.due)return;setMode('fact')}
   switchPlay(d.value!==true);
@@ -6584,6 +6596,8 @@ function readTime(d){
  if(d.cmd!=='currentTime'||!Number.isFinite(d.value))return;
  lastAnswer=now;
  const sec=d.value-(nativeVideo?0:timeOffset);
+ if(!playing&&missingPause&&!seekTarget&&mode==='fact'&&observed>=first-.01&&
+    sec>observed+.005&&sec-observed<.7&&sec<=last+.24)switchPlay(true);
  if(playing&&sec>observed+.005&&observed>=0&&!seekTarget){
   watchFrom=0;
   if(!seenPlay){seenPlay=true;syncStatus()}
@@ -6597,9 +6611,9 @@ function readTime(d){
  }
  if(mode!=='fact')return;
  if(playing&&sec>=last-.005&&(nativeVideo||a.tracked||repeat)){
-  if(repeat&&nativeVideo){restartPair();return}
+  if(repeat&&nativeVideo&&!a.size){restartPair();return}
   stop();jump(last);render(last);syncStatus();
-  // У КХЛ последняя отметка — сам гол. Покажем его до возврата к началу.
+  // У КХЛ и размеченного вложения последняя отметка — гол. Покажем его перед повтором.
   if(repeat)loopTimer=setTimeout(()=>{
    if(repeat&&linked()&&!playing&&mode==='fact'&&!document.hidden&&Math.abs(t-last)<.15)restartPair()
   },700);
@@ -6622,7 +6636,7 @@ const poll=setInterval(()=>{
  priorPoll=now;
  if(nativeVideo){
   if(!nativeVideo.seeking){
-   if(!a.frames||!videoFrame||nativeVideo.paused||seekTarget)
+   if(!a.frames||!videoFrame||nativeVideo.paused||seekTarget||now-advancing>120)
     readTime({event:'cmd_cb',cmd:'currentTime',value:nativeVideo.currentTime-timeOffset});
    readTime({event:'cmd_cb',cmd:'paused',value:nativeVideo.paused});
   }
