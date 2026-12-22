@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const cwd = path.join(__dirname, '..', 'workflows');
-const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit'];
+const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-preview'];
 const parse = `import json, sys, yaml
 print(json.dumps({k: yaml.load(open(k + '.yml', encoding='utf8'), Loader=yaml.BaseLoader)
                   for k in sys.argv[1:]}))`;
@@ -34,6 +34,21 @@ function follows(id, parent) {
     assert.equal(job.steps.find(s => s.uses?.startsWith('actions/checkout@')).with.ref, 'main');
   }
 }
+const calendar = files.season, preview = files['season-preview'];
+follows('check','season');
+assert.deepEqual(calendar.on.schedule.map(x=>x.cron), ['30 3 * * *','30 11 * * *']);
+assert.ok('workflow_dispatch' in calendar.on);
+assert.deepEqual(calendar.on.push.branches,['main']);
+assert.deepEqual(calendar.on.push.paths,['.github/data/season_build.js','.github/workflows/season.yml']);
+assert.equal(calendar.jobs.season.if, "github.ref == 'refs/heads/main'");
+assert.match(scripts.season,/node \.github\/data\/test_season\.js/);
+assert.match(scripts.season,/SEASON_FAIL=1/);
+assert.ok(calendar.jobs.season.steps.some(s=>s.if==="env.SEASON_FAIL == '1'" && s.run.includes('exit 1')));
+assert.deepEqual(Object.keys(preview.on),['pull_request']);
+assert.ok(calendar.on.push.paths.every(p=>preview.on.pull_request.paths.includes(p)));
+assert.deepEqual(preview.permissions,{contents:'read'});
+assert.equal(preview.jobs.preview.steps[0].with['persist-credentials'],'false');
+assert.match(scripts['season-preview'],/season_build\.js index\.html --dry\s+git diff --exit-code HEAD/);
 const { plan } = files.gate.jobs;
 assert.equal(plan.needs, 'gate');
 for (const job of [plan]) {
@@ -102,7 +117,7 @@ assert.ok(replay.on.schedule.length);
 assert.match(scripts['replay-audit'],/node .github\/qa\/replay-audit.cjs/);
 assert.doesNotMatch(scripts['replay-audit'],/git push|dispatches|telegram/i);
 assert.match(scripts.check,/test-films\.cjs/);
-console.log('Проверены YAML, синтаксис Bash и связи одиннадцати задач. Задачи не запускались.');
+console.log('Проверены YAML, синтаксис Bash и связи задач (' + ids.length + '). Задачи не запускались.');
 
 // Сводка работает с независимыми итогами протоколов. При прежних цифрах время последней игры могло измениться.
 const {checkedSeason} = require('../data/farm_build.js');

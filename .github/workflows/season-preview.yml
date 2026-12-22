@@ -1,0 +1,26 @@
+name: Сверка календаря перед выпуском
+# Отдельно от «Календаря сезона», чтобы проверка PR не запускала цепочку публикации данных.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/data/season_build.js', '.github/data/test_season.js', '.github/workflows/season.yml', '.github/workflows/season-preview.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Календари трёх лиг без записи
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Браузер
+        run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Сверить по сайтам лиг и убедиться, что файлы не менялись
+        run: |
+          node .github/data/season_build.js index.html --dry
+          git diff --exit-code HEAD -- index.html .github/server/season.json

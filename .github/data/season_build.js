@@ -183,19 +183,26 @@ async function mhlPage(p, url) {
 // Во время трансляции МХЛ иногда оставляет только названия двух клубов.
 // Сопоставляем после обхода всех страниц, чтобы не спутать парные встречи.
 function mhlMonth(items, month, old, log) {
-  const blanks = [], rows = [];
+  const blanks = new Map(), rows = [];
   for (const x of items) {
     const pair = (x.names || []).map(sp);
-    if (![x.num,x.d,x.t,x.city].some(sp) && pair.length===2 && pair.every(Boolean)) blanks.push(pair);
+    // Одна и та же трансляция может попасть на несколько страниц без номера.
+    if (![x.num,x.d,x.t,x.city].some(sp) && pair.length===2 && pair.every(Boolean)) blanks.set(JSON.stringify(pair),pair);
     else rows.push(...mhlRows([x]));
   }
-  const known = new Set(rows.map(r=>r[5]));
-  for (const [h,a] of blanks) {
-    const matches = old.filter(r=>+r[0].slice(5,7)===month && r[2]===h && r[3]===a && !known.has(r[5]));
+  const ym = ymd(month,1).slice(0,7);
+  const known = new Map(rows.map(r=>[r[5],r]));
+  for (const [h,a] of blanks.values()) {
+    const samePair = r=>r[0].slice(0,7)===ym && r[2]===h && r[3]===a;
+    const prior = old.filter(samePair);
+    const matches = prior.filter(r=>!known.has(r[5]));
+    if (prior.some(r=>known.has(r[5]) && !samePair(known.get(r[5])))) throw new Error('МХЛ: неоднозначная карточка '+h+' — '+a);
+    // Если все встречи уже разобраны по номерам, оставляем их свежие даты и время.
+    if (prior.length && !matches.length) continue;
     if (matches.length!==1) throw new Error('МХЛ: неоднозначная карточка '+h+' — '+a);
     const r=matches[0];
     log('МХЛ: неполная карточка, оставлено прежнее расписание №'+r[5]+' '+r[0]+' '+h+' — '+a);
-    rows.push(r.slice()); known.add(r[5]);
+    rows.push(r.slice());
   }
   return rows;
 }
@@ -218,6 +225,23 @@ async function getMhl(p, log, old=[]) {
   return all;
 }
 
+// Страница может открыться успешно, пока лига ещё перестраивает календарь.
+// Повторяем только её сбор, один раз, с той же проверкой полноты.
+async function collectLeague(lg, load, old, today, log=console.log, wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
+  async function attempt() {
+    const f = fillCity(uniq(await load()));
+    const bad = check(lg, f.rows, old, today);
+    if (bad.length) throw new Error(bad.join('\n'));
+    return f;
+  }
+  try { return await attempt() }
+  catch (e) {
+    log(LEAGUE[lg] + ': повтор через 20 с — ' + String(e).slice(0,300));
+    await wait(20000);
+    return attempt();
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2), dry = args.includes('--dry'), file = args.find(a => !a.startsWith('--'));
   const old = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
@@ -228,7 +252,7 @@ async function main() {
   const got = {}, errs = [];
   for (const [lg, get] of [['khl', getKhl], ['vhl', getVhl], ['mhl', getMhl]]) {
     try {
-      const f = fillCity(uniq(await get(p, console.log, old[lg])));
+      const f = await collectLeague(lg, () => get(p, console.log, old[lg]), old[lg], today);
       got[lg] = f.rows;
       if (f.who.length) console.log(`${LEAGUE[lg]}: город не указан у ${f.who.length} матчей — взят домашний город хозяев: ${f.who.slice(0, 12).join('; ')}${f.who.length > 12 ? '…' : ''}`);
     } catch (e) { errs.push(`${LEAGUE[lg]}: сайт не собрался — ${String(e).slice(0, 300)}`) }
@@ -236,15 +260,15 @@ async function main() {
   await b.close();
   const out = { v: 1, at: Object.assign({}, old.at), src: SRC, tz: TZ };
   for (const lg of ['khl', 'vhl', 'mhl']) {
-    const rows = got[lg], bad = rows ? check(lg, rows, old[lg], today) : [];
+    const rows = got[lg];
     if (rows) {
       const teams = rows2teams(rows), cities = [...new Set(rows.map(r => r[4]))];
       console.log(`${LEAGUE[lg]}: ${rows.length} матчей, ${Object.keys(teams).length} клубов, ${rows[0][0]} — ${rows[rows.length - 1][0]}; без времени впереди: ${rows.filter(r => r[0] >= today && !r[1]).length}`);
       console.log(`  города: ${cities.map(c => `${c}${c in TZ ? '' : ' (?)'}`).join(', ')}`);
       console.log(`  матчей у клубов: ${Object.entries(teams).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${n}`).join(', ')}`);
-    }
-    if (rows && !bad.length) { out[lg] = rows; out.at[lg] = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') }
-    else { errs.push(...bad); if (old[lg]) out[lg] = old[lg] }
+      out[lg] = rows;
+      out.at[lg] = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+    } else if (old[lg]) out[lg] = old[lg];
   }
   // «Торос» и «Толпар» — главное: их матчи сверяем отдельно, чтобы видеть в логе
   for (const [lg, t] of [['vhl', 'Торос'], ['mhl', 'Толпар'], ['khl', SAL]]) {
@@ -271,5 +295,5 @@ async function main() {
   if (errs.length) { console.log('НЕ СОШЛОСЬ:\n ' + errs.join('\n ')); process.exit(1) }
 }
 
-module.exports = { mhlMonth, khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
+module.exports = { collectLeague, mhlMonth, khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
