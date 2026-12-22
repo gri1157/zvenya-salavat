@@ -10,6 +10,7 @@ on:
     types: [completed]
   schedule:
     - cron: '5 8 * * *'   # 13:05 по Уфе — повтор, если утром протокола ещё не было
+  workflow_call:
   workflow_dispatch:
 
 permissions:

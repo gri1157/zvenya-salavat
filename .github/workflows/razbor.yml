@@ -12,6 +12,7 @@ on:
     types: [completed]
   schedule:
     - cron: '10 9 * * *'   # 14:10 по Уфе, после дневных повторов
+  workflow_call:
   workflow_dispatch:
 
 permissions:

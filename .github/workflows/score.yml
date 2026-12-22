@@ -14,6 +14,7 @@ on:
     types: [completed]
   schedule:
     - cron: '20 7,10 * * *'   # 12:20 и 15:20 по Уфе
+  workflow_call:
   workflow_dispatch:
 
 permissions:

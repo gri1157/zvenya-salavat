@@ -59,23 +59,29 @@ jobs:
         id: plan
         run: node .github/data/postgame_recovery.cjs "$RUNNER_TEMP/runs.json"
 
-  dispatch:
+  # Вложенные вызовы дожидаются записи main. Одного dispatch недостаточно
+  # для гарантированного запуска workflow_run после резервного сбора.
+  league:
     needs: plan
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      actions: write
-    steps:
-      - name: Запустить только недостающие этапы на main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOBS: ${{ needs.plan.outputs.jobs }}
-        run: |
-          set -euo pipefail
-          jq -es 'length == 1 and (.[0] | type == "array" and length <= 2 and length == (unique | length) and
-            all(.[]; . == "league" or . == "match" or . == "khl-protocols" or . == "score" or . == "razbor") and
-            (length < 2 or (. == ["khl-protocols","score"] or . == ["razbor","score"])))' <<< "$JOBS" >/dev/null
-          while IFS= read -r job; do
-            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/$job.yml/dispatches" -f ref=main
-          done < <(jq -r '.[]' <<< "$JOBS")
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.jobs), 'league') }}
+    uses: ./.github/workflows/league.yml
+
+  match:
+    needs: [plan, league]
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.jobs), 'match') && (needs.league.result == 'skipped' || needs.league.result == 'success') }}
+    uses: ./.github/workflows/match.yml
+
+  khl-protocols:
+    needs: [plan, match]
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.jobs), 'khl-protocols') && (needs.match.result == 'skipped' || needs.match.result == 'success') }}
+    uses: ./.github/workflows/khl-protocols.yml
+
+  score:
+    needs: [plan, khl-protocols]
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.jobs), 'score') && (needs.khl-protocols.result == 'skipped' || needs.khl-protocols.result == 'success') }}
+    uses: ./.github/workflows/score.yml
+
+  razbor:
+    needs: plan
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.jobs), 'razbor') }}
+    uses: ./.github/workflows/razbor.yml
