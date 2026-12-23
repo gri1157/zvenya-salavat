@@ -301,6 +301,41 @@ class DayMobile(unittest.TestCase):
         self.assertEqual(r["stats"]["goals"], [1, 1])
         self.assertEqual((len(r["goals"]), len(r["periods"])), (2, 4))
 
+    def test_mhl_final_shot_correction(self):
+        # В итоговой разбивке 23.12 у гостей добавлен один бросок в створ.
+        row = ["2026-12-23", "18:30", "МХК Спартак МАХ", "Красная машина Юниор", "Москва", 516]
+        self.card = dict(game("mhl", row, 3023099), khl_id=903534, start_at=1798039800000,
+                         score="5:0", scores=dict(first_period="2:0", second_period="2:0", third_period="1:0"),
+                         goals=[goal(t, f"{i}:0", p=t//1200+1) for i, t in enumerate((322, 520, 1505, 1612, 3167), 1)])
+        self.card["team_a"].update(shots_all=49, shots=26, pim=0)
+        self.card["team_b"].update(shots_all=64, shots=31, pim=0)
+        self.schedule = [dict(event=self.card)]
+        title = "<title>Игра номер 516 23 дек 2026: МХК Спартак МАХ-Красная машина Юниор (онлайн трансляция)</title>"
+        lines = ["Броски: 12-18 ; Броски в створ: 8-5 ; Голы: 2-0",
+                 "Броски: 20-24 ; Броски в створ: 10-14 ; Голы: 2-0",
+                 "Броски: 17-22 ; Броски в створ: 8-12 ; Голы: 1-0"]
+        blocks = [f'<div class="game-legend-item-text-block"><p><strong>Статистика {i} периода:</strong>'
+                  f' {line}</p></div>' for i, line in enumerate(lines, 1)]
+        page = title + "".join(blocks)
+        lines[1] = lines[1].replace("20-24", "20-23").replace("10-14", "10-13")
+        self.card["text_events"] = [dict(text=f"Статистика {i}-го периода: {s}") for i, s in enumerate(lines, 1)]
+
+        def read(body):
+            def fetch(url):
+                if url != "https://text.mhl.khl.ru/903534.html":
+                    return self.fake_get(url)
+                if body is None:
+                    raise TimeoutError()
+                return body
+            self.get.side_effect = fetch
+            return self.read("mhl", row, 1798058000)["periodStats"]
+
+        self.assertEqual([p["shots"] for p in read(page)], [[12, 18], [20, 24], [17, 22]])
+        self.assertEqual([p["sog"] for p in read(page)], [[8, 5], [10, 14], [8, 12]])
+        for bad in (None, page.replace("516", "517"), page.replace("10-14", "10-13"),
+                    page.replace("2-0", "1-1"), page + blocks[1], title + blocks[0]):
+            self.assertTrue(all("sog" not in p and "shots" not in p for p in read(bad)))
+
     def test_avoid_conflicting_statistics(self):
         self.card["text_events"] = [dict(text="Статистика матча: Голы: 1-0 ; Время в атаке: 09:32-05:23")]
         for i in range(1, 4):
