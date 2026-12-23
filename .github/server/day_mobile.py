@@ -161,6 +161,47 @@ def _penalties(e, sides, teams, limit):
     return sorted(result, key=lambda x: x["time"])
 
 
+def _khl_combined_minor(e, teams, pens, totals, parts):
+    """Одна цитата для 4+20 и встречных 2 минут. Только итоговая карточка."""
+    if not totals or not any(p["min"] == 20 for p in pens):
+        return
+    raw = e.get("violations") or []
+    candidates = []
+    for minor in raw:
+        try:
+            if minor["penalty_time"] != 2:
+                continue
+            person, quote = minor["violator"], minor["quote"]
+            side, = [i for i, team in enumerate(teams) if team["id"] == person["team_id"]]
+            team, opponent = teams[side], teams[1-side]
+            at, period = _stamp(minor), minor["period"]
+            same = [v for v in raw if v["time"] == minor["time"] and v["period"] == period]
+            if len(same) != 3 or not _positive(quote["id"]) or any(
+                    v["quote"]["id"] != quote["id"] or v["quote"]["description"] != quote["description"]
+                    for v in same):
+                continue
+            major, = [v for v in same if v["penalty_time"] == 20 and v["violator"] == person]
+            other, = [v for v in same if v["penalty_time"] == 2 and v["violator"]["team_id"] == opponent["id"]]
+            description = (f'Удаление. {person["name"]} ({team["name"]}). 4 мин. {minor["penalty_reason"]}. '
+                           f'20 мин. {major["penalty_reason"]} и {other["violator"]["name"]} '
+                           f'({opponent["name"]}) 2 мин. {other["penalty_reason"]}.')
+            if quote["description"] != description or not _number(person):
+                continue
+            player, = [p for p in team["players"] if _number(p) == _number(person) and p["name"] == person["name"]]
+            minutes, = [m["val"] for m in player["match_stats"] if m["id"] == "pim"]
+            own = [p for p in pens if p["side"] == side]
+            personal = [p for p in own if p["num"] == _number(person) and p["who"] == _person(person)]
+            target, = [p for p in personal if p["time"] == at and p["period"] == period and p["min"] == 2]
+            if (totals[side] == sum(p["min"] for p in own) + 2
+                    and minutes == sum(p["min"] for p in personal) + 2
+                    and parts[period-1]["pim"][side] == sum(p["min"] for p in own if p["period"] == period) + 2):
+                candidates.append(target)
+        except _BAD:
+            continue
+    if len(candidates) == 1:
+        candidates[0]["min"] = 4
+
+
 def _mhl_minutes(e, row, pens, totals, get):
     """Мобильная лента может склеить два одинаковых удаления в одну запись."""
     def minutes(side):
@@ -337,6 +378,8 @@ def load(lg, row, now, get):
                         for side in (0, 1)] for p in range(1, through+1)]
         pens = _penalties(e, sides, row[2:4], limit)
         stats, parts = _statistics(e, teams, periods, goals, live, target)
+        if lg == "khl" and not live:
+            _khl_combined_minor(e, teams, pens, stats.get("pim"), parts)
         extra = "Б" if series else "ОТ" if scores.get("overtime") or len(periods) == 4 else ""
         result = dict(league="КХЛ" if lg == "khl" else "МХЛ", home=row[2], away=row[3],
                       city=_text(e.get("location")) or row[4],
