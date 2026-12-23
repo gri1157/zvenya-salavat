@@ -5256,7 +5256,8 @@ function recordedGoal(game,goal,quote){
  return film.goals.find(p=>(quote===undefined||p.quote===quote)&&
   p.clock===goal.t&&p.score===goal.score&&p.mine===goal.mine&&sameGoalName(goal.who,p.author)&&
   (!p.onIce||p.assists.length===goal.assists?.length&&p.assists.every((n,i)=>
-   sameGoalName(goal.assists[i].who,p.onIce[p.mine?0:1][n]||p.offIceAssists?.[n]))))
+   // В ранних разборах указаны фамилия и имя, в новых только фамилия.
+   sameGoalName(goal.assists[i].who,(p.onIce[p.mine?0:1][n]||p.offIceAssists?.[n])?.split(' ')[0]))))
 }
 const knownCuts={
  'a08e2df6d3d1b90082fa873e06a5c9b19878ebf0571b094edd70c49ac0ddab5f':0,

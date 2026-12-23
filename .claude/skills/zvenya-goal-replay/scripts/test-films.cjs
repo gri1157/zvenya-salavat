@@ -114,7 +114,7 @@ async function run(browser,d,film,attachment=false){
     await p.locator('#razSel').selectOption(dates.includes(d)?d:dates[0]);
     const noMix=await p.evaluate(d=>{
       const game=goalReviewGame(d),g=goalSequence(game)[0];
-      return !!recordedGoal(game,g)&&!recordedGoal(game,{...g,assists:[{who:'Чужой'}]})&&!recordedGoal({...game,home:!game.home},g)&&!recordedGoal(game,{...g,t:g.t+1})&&
+      return !!recordedGoal(game,g)&&!recordedGoal(game,{...g,assists:g.assists.map(()=>({who:'Чужой'}))})&&!recordedGoal({...game,home:!game.home},g)&&!recordedGoal(game,{...g,t:g.t+1})&&
         !recordedGoal(game,{...g,score:'9:9'})&&!recordedGoal(game,g,123)&&!recordedGoal({...game,d:'2020-01-01'},g)
     },d);
     assert(noMix);
