@@ -4,8 +4,8 @@ const {chromium}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const [file='index.html',out]=process.argv.slice(2);
 const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+fs.readFileSync(file,'utf8')+'</body></html>';
-const origin='https://day-card.test',base='/api/public/matchdays',date='2026-12-21';
-const clubs=[['khl','КХЛ','Динамо Мн','Трактор'],['vhl','ВХЛ','Торос','Молот'],['mhl','МХЛ','Толпар','Красноярские Рыси']];
+const origin='https://day-card.test',base='/api/public/matchdays',date='2026-12-23';
+const clubs=[['khl','КХЛ','Динамо Мн','Трактор'],['vhl','ВХЛ','Магнитка','Звезда'],['mhl','МХЛ','Толпар','Красноярские Рыси']];
 const errors=[];
 if(out)fs.mkdirSync(out,{recursive:true});
 
@@ -35,7 +35,7 @@ async function run(browser,width,theme){
   const p=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true,timezoneId:'UTC',serviceWorkers:'block'});
   p.setDefaultTimeout(6500);
   p.on('pageerror',e=>errors.push(e.message));
-  await p.clock.install({time:new Date('2026-12-21T13:00:00Z')});
+  await p.clock.install({time:new Date('2026-12-23T13:00:00Z')});
   await p.addInitScript(theme=>{
     const noop=()=>{};
     window.Telegram={WebApp:{initData:'local-test',initDataUnsafe:{user:{id:1234,first_name:'QA'}},colorScheme:theme,
@@ -45,7 +45,7 @@ async function run(browser,width,theme){
     Object.assign(localStorage,{'zv-ui':'lite','zv-team':'sal','zv-onb':'1','zv-lang':'ru','zv-theme':theme});
   },theme);
   const games=clubs.map((_,i)=>snapshot(i,0));
-  let documents=0,hold=null,replied;
+  let documents=0,hold=null,replied,stale=false;
   const lateReply=new Promise(resolve=>{replied=resolve});
   const hits=[0,0,0];
   await p.route('**/*',async r=>{
@@ -61,7 +61,7 @@ async function run(browser,width,theme){
       const i=clubs.findIndex(([lg,,home,away])=>k===[base,lg,date,home,away].join('/'));
       if(i<0){errors.push('Unknown game '+k);return r.fulfill({status:404,json:{}})}
       hits[i]++;
-      const json={game:games[i],pending:false,stale:false,updated:await p.evaluate(()=>Math.floor(Date.now()/1000))};
+      const json={game:games[i],pending:false,stale,updated:await p.evaluate(()=>Math.floor(Date.now()/1000))};
       if(hold&&i===0){
         await hold;
         // При смене матча клиент может сам отменить старый запрос.
@@ -95,8 +95,8 @@ async function run(browser,width,theme){
   await p.clock.pauseAt(new Date(await p.evaluate(()=>Date.now())+1000));
   for(const i of [0,1,2]){
     const [lg,,home,away]=clubs[i];
-    const update=async step=>{
-      games[i]=snapshot(i,step);
+    const update=async (step,patch={})=>{
+      games[i]={...snapshot(i,step),...patch};
       const before=hits[i],label=lg+' '+width+' шаг '+step;
       const response=p.waitForResponse(r=>r.url().startsWith(origin+base+'/'+lg+'/'));
       // Один настоящий интервал открытой карточки. Не пропускаем циклы и не вызываем обновление сами.
@@ -143,15 +143,56 @@ async function run(browser,width,theme){
     assert.match(await card.locator('[data-dp="2"]').textContent(),/0\s*:\s*1/);
     await tab(0);
     assert.deepEqual((await shots.allTextContents()).map(Number),[1,3]);
-    await period(0);await tab(1);
+    // «Магнитка» — «Звезда», 23.12.2026. После второй шайбы пропала разбивка,
+    // затем при прежнем счёте вернулись броски в створ за второй период.
+    const gap={score:[0,2],partial:true,periods:[],periodStats:[],goals:[],pens:[],stats:{sog:[10,12]}};
+    const restored={...gap,partial:false,periods:[[0,0],[0,2]],stats:{sog:[11,12]},
+      periodStats:[{sog:[10,7]},{sog:[1,5]}]};
+    await update(5,{...gap,score:[0,1],periods:[[0,0],[0,1]]});
+    await card.locator('.dc-main-score').filter({hasText:/0\s*:\s*1/}).waitFor();
+    await update(6,gap);
+    await card.locator('.dc-main-score').filter({hasText:/0\s*:\s*2/}).waitFor();
+    const selected=card.locator('[data-dp][aria-pressed="true"]');
+    assert.equal(await selected.count(),1,'Выбор периода пропал');
+    assert.equal(await selected.getAttribute('data-dp'),'2');
+    assert.equal(await selected.locator('b').innerText(),'—');
+    assert.equal(await shots.count(),0,'За период показаны старые или общие броски');
+    await snap(lg+'-period-gap');
+    await update(7,restored);
+    await shots.last().filter({hasText:'5'}).waitFor();
+    assert.equal(await selected.getAttribute('data-dp'),'2');
+    assert.equal(await card.locator('[data-dt="0"]').getAttribute('aria-pressed'),'true');
+    assert.deepEqual((await shots.allTextContents()).map(Number),[1,5]);
+    await update(8,{...gap,periods:[[0,0]]});
+    await selected.locator('b').filter({hasText:'—'}).waitFor();
+    await period(0);
+    await update(4);
+    await card.locator('.dc-main-score').filter({hasText:/1\s*:\s*1/}).waitFor();
+    assert.equal(await selected.getAttribute('data-dp'),'0','Явный выбор всего матча потерян');
+    await tab(1);
     assert.equal(await rows.count(),2);
     const slider=card.locator('.dc-chart input');
     await slider.press('Home');await card.locator('.dc-goalpoint').click();
     assert.equal(await card.locator('.dc-selected time').textContent(),'09:40');
     await snap(lg+'-goals');
     await tab(2);assert.equal(await rows.count(),1);
+    await period(2);
+    if(i===2){
+      // Сокращённый итоговый протокол сбрасывает период только после подтверждения.
+      const final={...snapshot(i,2),live:false,stage:''};
+      stale=true;
+      await update(9,final);
+      await card.locator('[data-dayretry]').waitFor();
+      assert.equal(await selected.getAttribute('data-dp'),'2');
+      stale=false;
+      await update(10,final);
+      await card.locator('[data-dayretry]').waitFor({state:'hidden'});
+      await card.locator('.dc-board-state').filter({hasText:'Завершён'}).waitFor();
+      assert.equal(await selected.getAttribute('data-dp'),'0');
+      assert.equal(await card.locator('[data-dp="2"]').count(),0);
+    }
     await back();
-    assert(hits[i]>=5,lg+' updates missing');
+    assert(hits[i]>=10,lg+' updates missing');
     assert.deepEqual(errors,[]);
   }
   const afterClose=hits.slice();

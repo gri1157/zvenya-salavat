@@ -30,6 +30,40 @@ class Details(unittest.TestCase):
     def load(self, offset=0, lg="khl", date=NEXT, teams=None, wait=2):
         return self.service.public(self.api, lg, date, *(teams or ROW[2:4]), now=NOW+offset, wait=wait)
 
+    def test_last_minute_is_upcoming_until_kickoff(self):
+        # «Магнитка» — «Звезда», 23.12.2026. В 12:59 Уфы лига ещё готовила протокол.
+        day = "2026-12-23"
+        cal = {
+            "vhl": [[day, "11:00", "Магнитка", "Звезда", "Магнитогорск", 512]],
+            "khl": [[day, "15:30", "Сибирь", "Адмирал", "Новосибирск", 902383]],
+            "mhl": [[day, "14:30", "Кузнецкие Медведи", "Спутник Ал", "Новокузнецк", 514]],
+        }
+        self.api.season = lambda: cal
+        for lg, clock in (("vhl", "13:00"), ("khl", "17:30"), ("mhl", "16:30")):
+            with self.subTest(league=lg):
+                fixture = cal[lg][0]
+                kickoff = int(datetime.fromisoformat(day + "T" + clock + ":00+05:00").timestamp())
+                read = Mock(return_value=dict(home=fixture[2], away=fixture[3], live=True,
+                                              score=[0, 0], goals=[], pens=[], stats={}))
+                service = dd.Details(read)
+                for seconds in (61, 60, 1):
+                    reply = service.public(self.api, lg, day, *fixture[2:4], now=kickoff - seconds)
+                    self.assertEqual(reply, dict(game=None, upcoming=True, pending=False, stale=False))
+                read.assert_not_called()
+                at_start = service.public(self.api, lg, day, *fixture[2:4], now=kickoff)
+                self.assertEqual(at_start["game"]["score"], [0, 0])
+                read.assert_called_once_with(lg, fixture, kickoff)
+
+    def test_early_live_score_takes_priority_over_schedule(self):
+        # 22:40 Москвы уже следующий день в Уфе. Табло обновилось на минуту раньше.
+        start = int(datetime.fromisoformat(NEXT + "T00:40:00+05:00").timestamp())
+        result = [[1, 0], "1", [], [], [], True]
+        days = {NEXT: [[["00:40", *ROW[2:5], result]], [], []]}
+        with patch.object(dd.matchdays, "public", return_value={"days": days}):
+            reply = self.service.public(self.api, "khl", NEXT, *ROW[2:4], now=start - 60)
+            self.assertEqual(reply["game"]["score"], [1, 0])
+            self.read.assert_called_once()
+
     def test_only_fixture_in_ufa_day(self):
         self.assertIsNone(self.load(date=D))
         self.assertIsNone(self.load(teams=ROW[2:4][::-1]))

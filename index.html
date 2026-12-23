@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.218";
+const APP_VERSION="1.115.219";
 const UPDATED={n:11,date:"22 декабря 2026",table:"22 декабря",after:"матча с Динамо Мн (21 декабря, 1:5)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7368,7 +7368,9 @@ const matchDays=(()=>{
       const league=LANG==="en"?({"КХЛ":"KHL","ВХЛ":"VHL","МХЛ":"MHL"}[g.league]||g.league):g.league;
       const info=[`<strong>${esc(league)}</strong>`,`<span class="dc-day-full">${esc(title(g.date,{day:"numeric",month:"long"}))}</span><span class="dc-day-short">${esc(g.date.slice(5).split("-").reverse().join("."))}</span>`,who(g.city),g.time?esc(g.time)+t(" по Уфе"," Ufa"):""].filter(Boolean);
       const score=got?g.score.join("<i>:</i>"):"—";
-      const periods=g.periods?.slice(0,4)||[];
+      // При неполном ответе сохраняем доступ к выбранному периоду без старого счёта.
+      const count=Math.min(4,Math.max(period,g.periods?.length||0));
+      const periods=Array.from({length:count},(_,i)=>g.periods?.[i]);
       const series=g.extra==="Б"||g.stage==="Б";
       const rink=`<svg class="dc-ice" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="0 0 600 200">
  <g fill="none" stroke="currentColor" stroke-width="1.35">
@@ -7524,7 +7526,7 @@ const matchDays=(()=>{
         root.replaceChildren(view)
       }
       g={...data,goals:data.goals||[],pens:data.pens||[]};
-      if(period>(g.periods?.length||0))period=0;
+      if(g.confirmedFinal&&period>(g.periods?.length||0))period=0;
       render()
     }
     return {draw,clear}
@@ -7561,7 +7563,8 @@ const matchDays=(()=>{
     detail.querySelector("[data-dayretry]").hidden=!stale;
     detail.querySelector("[data-dayretry]").textContent=t("Обновить","Retry");
     detail.querySelector("[data-dayback] span").textContent=t("Матчи дня","Games of the day");
-    dayCard.draw(region,{...game,stale:!!(stale&&game.live&&(!conflict||error))},reset)
+    const confirmedFinal=!game.live&&!game.partial&&!stale&&!c.pending;
+    dayCard.draw(region,{...game,confirmedFinal,stale:!!(stale&&game.live&&(!conflict||error))},reset)
   }
   function closeCard(restore=true){
     if(!current)return false;
