@@ -161,71 +161,7 @@ def _penalties(e, sides, teams, limit):
     return sorted(result, key=lambda x: x["time"])
 
 
-def _khl_combined_minor(e, teams, pens, totals, parts):
-    """Одна цитата для 4+20 и встречных 2 минут. Только итоговая карточка."""
-    if not totals or not any(p["min"] == 20 for p in pens):
-        return
-    raw = e.get("violations") or []
-    candidates = []
-    for minor in raw:
-        try:
-            if minor["penalty_time"] != 2:
-                continue
-            person, quote = minor["violator"], minor["quote"]
-            side, = [i for i, team in enumerate(teams) if team["id"] == person["team_id"]]
-            team, opponent = teams[side], teams[1-side]
-            at, period = _stamp(minor), minor["period"]
-            same = [v for v in raw if v["time"] == minor["time"] and v["period"] == period]
-            if len(same) != 3 or not _positive(quote["id"]) or any(
-                    v["quote"]["id"] != quote["id"] or v["quote"]["description"] != quote["description"]
-                    for v in same):
-                continue
-            major, = [v for v in same if v["penalty_time"] == 20 and v["violator"] == person]
-            other, = [v for v in same if v["penalty_time"] == 2 and v["violator"]["team_id"] == opponent["id"]]
-            description = (f'Удаление. {person["name"]} ({team["name"]}). 4 мин. {minor["penalty_reason"]}. '
-                           f'20 мин. {major["penalty_reason"]} и {other["violator"]["name"]} '
-                           f'({opponent["name"]}) 2 мин. {other["penalty_reason"]}.')
-            if quote["description"] != description or not _number(person):
-                continue
-            player, = [p for p in team["players"] if _number(p) == _number(person) and p["name"] == person["name"]]
-            minutes, = [m["val"] for m in player["match_stats"] if m["id"] == "pim"]
-            own = [p for p in pens if p["side"] == side]
-            personal = [p for p in own if p["num"] == _number(person) and p["who"] == _person(person)]
-            target, = [p for p in personal if p["time"] == at and p["period"] == period and p["min"] == 2]
-            if (totals[side] == sum(p["min"] for p in own) + 2
-                    and minutes == sum(p["min"] for p in personal) + 2
-                    and parts[period-1]["pim"][side] == sum(p["min"] for p in own if p["period"] == period) + 2):
-                candidates.append(target)
-        except _BAD:
-            continue
-    if len(candidates) == 1:
-        candidates[0]["min"] = 4
-
-
-def _mhl_report(e, row, get):
-    """Одна загрузка для уточнений штрафов и бросков данной карточки."""
-    page = None
-
-    def read():
-        nonlocal page
-        if page is None:
-            page = ""
-            try:
-                body = get("https://text.mhl.khl.ru/%d.html" % e["khl_id"])
-                date = datetime.fromisoformat(row[0])
-                game = (f'Игра номер {row[5]} {date.day} {ds.MONTHS[date.month-1][:3]} {date.year}: '
-                        f'{row[2]}-{row[3]} (онлайн трансляция)')
-                title = re.search(r"<title>(.*?)</title>", body, re.S)
-                if title and html.unescape(title[1]).strip().endswith(game):
-                    page = body
-            except _BAD:
-                pass
-        return page
-
-    return read
-
-
-def _mhl_minutes(e, pens, totals, report):
+def _mhl_minutes(e, row, pens, totals, get):
     """Мобильная лента может склеить два одинаковых удаления в одну запись."""
     def minutes(side):
         return sum(p["min"] for p in pens if p["side"] == side)
@@ -251,8 +187,12 @@ def _mhl_minutes(e, pens, totals, report):
                         candidates.append((p, line))
         if not candidates:
             return False
-        page = report()
-        if not page:
+        page = get("https://text.mhl.khl.ru/%d.html" % e["khl_id"])
+        date = datetime.fromisoformat(row[0])
+        game = (f'Игра номер {row[5]} {date.day} {ds.MONTHS[date.month-1][:3]} {date.year}: '
+                f'{row[2]}-{row[3]} (онлайн трансляция)')
+        title = re.search(r"<title>(.*?)</title>", page, re.S)
+        if not title or not html.unescape(title[1]).strip().endswith(game):
             return False
         events = []
         for li in re.findall(r'<li class="b-text_translation_item">(.*?)</li>', page, re.S):
@@ -287,40 +227,7 @@ def _stats_line(text):
     return row
 
 
-def _mhl_final_shots(total, parts, report):
-    # Старая строка в ленте может расходиться с итоговой таблицей по периодам.
-    keys = ("shots", "sog")
-    if len(parts) not in (3, 4) or any(k not in total for k in keys):
-        return
-    if all(k in part for part in parts for k in keys):
-        return
-    periods = {}
-    for block in re.findall(r'<div class="game-legend-item-text-block">(.*?)</div>', report(), re.S):
-        line = " ".join(html.unescape(re.sub("<[^>]+>", " ", block)).split())
-        match = re.match(r"Статистика ([1-4]) периода:\s*(.*)", line)
-        if not match:
-            continue
-        i = int(match[1]) - 1
-        if i >= len(parts) or i in periods:
-            return
-        data = _stats_line(match[2])
-        if data.get("goals") != parts[i]["goals"] or any(k not in data for k in keys):
-            return
-        if any(not g <= s <= a for g, s, a in zip(data["goals"], data["sog"], data["shots"])):
-            return
-        if any(k in parts[i] and parts[i][k] != data[k] for k in keys):
-            return
-        periods[i] = data
-    if len(periods) != len(parts):
-        return
-    if any([sum(p[k][s] for p in periods.values()) for s in (0, 1)] != total[k] for k in keys):
-        return
-    for i, part in enumerate(parts):
-        for k in keys:
-            part[k] = periods[i][k]
-
-
-def _statistics(e, teams, periods, goals, live, target, report=None):
+def _statistics(e, teams, periods, goals, live, target):
     # В перерыве и после финала доступны отдельные строки по периодам. Во время
     # игры используем текущие значения команд, не старую «Статистику матча».
     total, parts = {}, [{} for _ in periods]
@@ -367,15 +274,10 @@ def _statistics(e, teams, periods, goals, live, target, report=None):
                 parts[-1][key] = current
     if not live and parts:
         # Не показываем разбивку, если лига исправила только общий протокол.
-        check_shots = False
         for k, pair in total.items():
             if all(k in row for row in parts) and [sum(row[k][s] for row in parts) for s in (0, 1)] != pair:
-                if k in ("sog", "shots"):
-                    check_shots = True
                 for row in parts:
                     row.pop(k, None)
-        if report and check_shots:
-            _mhl_final_shots(total, parts, report)
     return total, parts
 
 
@@ -434,10 +336,7 @@ def load(lg, row, now, get):
             periods = [[sum(g["period"] == p and g["side"] == side for g in goals)
                         for side in (0, 1)] for p in range(1, through+1)]
         pens = _penalties(e, sides, row[2:4], limit)
-        report = _mhl_report(e, row, get) if lg == "mhl" else None
-        stats, parts = _statistics(e, teams, periods, goals, live, target, report)
-        if lg == "khl" and not live:
-            _khl_combined_minor(e, teams, pens, stats.get("pim"), parts)
+        stats, parts = _statistics(e, teams, periods, goals, live, target)
         extra = "Б" if series else "ОТ" if scores.get("overtime") or len(periods) == 4 else ""
         result = dict(league="КХЛ" if lg == "khl" else "МХЛ", home=row[2], away=row[3],
                       city=_text(e.get("location")) or row[4],
@@ -445,7 +344,7 @@ def load(lg, row, now, get):
                       score=score, periods=periods, goals=goals, pens=pens, stats=stats, periodStats=parts,
                       source=source, live=live, stage=_PHASES[stage] if live else "", extra="" if live else extra,
                       logoUrls=[_logo(lg, t) for t in teams])
-        if report and not _mhl_minutes(e, pens, stats.get("pim"), report):
+        if lg == "mhl" and not _mhl_minutes(e, row, pens, stats.get("pim"), get):
             result["partial"] = True
         if series:
             result["shootout"] = series
