@@ -112,6 +112,19 @@ async function run(browser,width,theme){
     await shots.first().filter({hasText:String(4+i)}).waitFor();
     assert.equal(await score(),'1:0');
     assert.deepEqual((await shots.allTextContents()).map(Number),games[i].stats.sog);
+    // Выдержки из мобильных протоколов. «Сибирь» — «Адмирал» 23.12.2026:
+    // оба штрафа у хозяев. В МХЛ 21.12 два малых могли попасть в одну запись.
+    const penalties=card.locator('[data-key="ppc"]');
+    const sample={khl:{pim:[4,0],ppc:[2,0]},mhl:{pim:[8,8],ppc:[4,3]}}[lg];
+    if(sample){
+      await update(1,{stats:{...games[i].stats,...sample,pp:[0,0]}});
+      await penalties.waitFor();
+      assert.match(await penalties.innerText(),/Записи о штрафах/);
+      assert.deepEqual((await penalties.locator('b').allTextContents()).map(Number),sample.ppc);
+      assert.deepEqual((await card.locator('[data-key="pim"] b').allTextContents()).map(Number),sample.pim);
+      assert.match(await card.locator('[data-key="pp"]').innerText(),/Голы в большинстве/);
+      assert.doesNotMatch(await card.innerText(),/Попытки большинства/);
+    }else assert.equal(await penalties.count(),0,'ВХЛ не передала число записей');
     await snap(lg+'-stats');
     await tab(1);
     assert.equal(await rows.count(),1);
