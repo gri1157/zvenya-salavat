@@ -110,6 +110,28 @@ class VhlDetails(unittest.TestCase):
         self.assertEqual(changed["goals"][-1]["period"], 3)
         self.assertNotIn("sog", changed["stats"])  # Таблица ещё при счёте 0:1.
 
+    def test_period_summary_with_minute(self):
+        # ХК Тамбов — ХК Калуга, 23.12.2026. В таблице только броски в створ.
+        end = '<div class="game-event-item game-event-item--ga">20:04 Окончание 2 периода</div>'
+        summary = ('<div class="game-event-item game-event-item--co">'
+                   '<time class="game-event-item__time">40 мин</time>'
+                   '<p><strong>Статистика 2-го периода: </strong> Броски: 11-23 ; '
+                   'Броски в створ: 10-10 ; Голы: 3-0 ; Вбрасывания: 9-11 ; '
+                   'Блокированные броски: 8-1 ; Силовые приемы: 4-5 ; Штраф: 4-4</p></div>')
+
+        def stats(items):
+            game = read(page("перерыв", "6:3", "3:3 3:0", items + START))
+            self.assertNotIn("shots", game["stats"])
+            return game["periodStats"][1]
+
+        self.assertEqual(stats(summary + end)["shots"], [11, 23])
+        self.assertEqual(stats(summary + end)["sog"], [10, 10])
+        for items in (end + summary, summary, summary.replace("40 мин", "31 мин") + end,
+                      summary.replace("40 мин", "20 мин") + end,
+                      summary.replace("3-0", "2-0") + end,
+                      summary.replace("периода:", "периода к этой минуте:") + end):
+            self.assertNotIn("shots", stats(items))
+
     def test_away_overtime_and_shootout(self):
         ot = read(page("матч завершен", "0:1ОТ", "0:0 0:0 0:0 0:1", goal("62:19")))
         self.assertEqual((ot["extra"], ot["goals"][0]["period"]), ("ОТ", 4))

@@ -68,6 +68,7 @@ def _events(page, teams):
     # а отметки голов и штрафов — от начала игры. На границе важен порядок событий.
     goals, pens, summaries = {}, [], {}
     period = 0
+    ended = set()
     series = None
     parts = _ITEM.split(page)
     for kind, block in reversed(list(zip(parts[1::2], parts[2::2]))):
@@ -85,11 +86,18 @@ def _events(page, teams):
             start = re.search(r"Начало (?:([123]) периода|овертайма)", line)
             if start:
                 period = int(start[1] or 4)
+            end = re.search(r"Окончание ([123]) периода\b", line)
+            if end:
+                ended.add(int(end[1]))
             continue
         if kind == "co":
-            stat = re.match(r"Статистика (?:матча|([123])(?:-го)? периода|(овертайма)):", line)
+            # «40 мин Статистика 2-го периода» бывает после сирены. Внутри
+            # периода встречается тот же заголовок с промежуточными цифрами.
+            stat = re.match(r"(?:(20|40|60) мин )?Статистика (?:матча|([123])(?:-го)? периода|(овертайма)):", line)
             if stat:
-                n = 4 if stat[2] else int(stat[1] or 0)
+                n = 4 if stat[3] else int(stat[2] or 0)
+                if stat[1] and (n not in ended or int(stat[1]) != 20 * n):
+                    continue
                 summaries[n] = line.replace("ё", "е")
             continue
         tick = re.match(r"(\d{2}):([0-5]\d)", line)
