@@ -4,7 +4,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{createHash}=re
 const {chromium}=require('playwright');
 const {origin,khl,player,checkLabels,mockTelegram}=require('./test-admiral.cjs');
 const {constOf}=require('../../../../.github/data/match_fetch.js');
-const {checkFilm,targets}=require('../../../../.github/qa/replay-audit.cjs');
+const {checkFilm,targets,pending}=require('../../../../.github/qa/replay-audit.cjs');
 const league=require('../../../../.github/data/league-games.json');
 const html=fs.readFileSync(process.argv[2]||'index.html','utf8'),films=constOf(html,'reviewedGames');
 const day='2026-12-21',game=league.g[902379],minsk=films[day];
@@ -12,6 +12,11 @@ assert.deepEqual(minsk.goals.map(p=>[p.quote,p.clock,p.number]),[
   [2974736,52,80],[2974776,327,22],[2974960,945,14],[2975256,1640,27],[2975392,2227,12],[2975552,2691,13]
 ]);
 assert(targets(html,league,Date.parse('2026-12-22T01:00:00+05:00')).includes(day));
+const before='2026-12-23',season={khl:[[before,'','Нефтехимик','Салават Юлаев','Нижнекамск',902384]]};
+assert(targets(html,{g:{}},Date.parse('2026-12-24T00:05:00+05:00')).includes(before));
+assert.equal(pending(before,season).id,902384);
+assert.equal(pending(before,{khl:season.khl.concat(season.khl)}),undefined);
+assert.equal(pending(before,{khl:[[before,'','А','Б','',902384]]}),undefined);
 const rosters=[
   ['60 24 61 72 80 96','35 21 43 56 57 73'],['60 14 22 33 40 62','35 11 32 61 72 87'],
   ['60 7 12 14 24 71','35 11 37 52 72'],['60 27 72 80 93 96','60 21 32 52 56 57'],

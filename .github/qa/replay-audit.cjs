@@ -35,12 +35,21 @@ function recap(game,rows){
 const assert=require('node:assert/strict');
 const {constOf}=require('../data/match_fetch.js');
 const ufa=ms=>new Date(ms+5*3600000).toISOString().slice(0,10);
+// До утреннего архива берём только однозначную пару из календаря сезона.
+function pending(day,season){
+  const rows=season.khl.filter(([d,,h,a])=>d===day&&(h===club||a===club));
+  if(rows.length!==1)return;
+  const [d,,h,a,,id]=rows[0];
+  if(Number.isSafeInteger(id)&&id>0&&h&&a&&h!==a)return {id,d,h,a};
+}
 function targets(html,league,now){
   const result=new Set(dates(html,league,now));
   // Включаем также уже сыгранную игру сегодня и не теряем вчерашнюю после полуночи.
   for(const g of Object.values(league.g)){
     if((g.h===club||g.a===club)&&g.d>=ufa(now-2*86400000)&&g.d<=ufa(now)&&g.s)result.add(g.d);
   }
+  const yesterday=ufa(now-86400000);
+  if(constOf(html,'CAL').some(([d])=>d===yesterday))result.add(yesterday);
   return [...result];
 }
 function checkTrack(plan,track=plan){
@@ -71,6 +80,13 @@ function checkTrack(plan,track=plan){
   }
   assert(sides.size===2&&moves.size>1&&coords.size>1,'нет движения автора, шайбы или второй команды');
 }
+function checkNumbers(home,plan,cols){
+  const shirt=c=>(c.match(/\d+/g)||[]).map(Number).sort((x,y)=>x-y);
+  const [m,s]=cols[2].split(':').map(Number);
+  assert(m*60+s===plan.clock&&cols[3]===plan.score,'время в протоколе');
+  const teams=cols.slice(-2).map(shirt);
+  assert.deepEqual(home?teams:teams.reverse(),plan.onIce.map(t=>Object.keys(t).map(Number)),'номера на льду');
+}
 function checkFilm(game,film,rows){
   const home=game.h===club;
   assert(film&&film.home===home&&film.o===(home?game.a:game.h),'матч без привязки');
@@ -89,13 +105,7 @@ function checkFilm(game,film,rows){
     assert.equal(canon(plan.author),canon(author),'автор');
     assert.equal(canon(players[plan.number]),canon(author),'номер автора');
     assert.deepEqual(plan.assists.map(n=>canon(players[n])),passes.map(canon),'передачи');
-    if(goals){
-      const cols=goals[i],shirt=c=>(c.match(/\d+/g)||[]).map(Number).sort((x,y)=>x-y);
-      const [m,s]=cols[2].split(':').map(Number);
-      assert(m*60+s===sec&&cols[3]===plan.score,'время в протоколе');
-      const teams=cols.slice(-2).map(shirt);
-      assert.deepEqual(home?teams:teams.reverse(),plan.onIce.map(t=>Object.keys(t).map(Number)),'номера на льду');
-    }
+    if(goals)checkNumbers(home,plan,goals[i]);
     checkTrack(plan);
     if(plan.attachment)checkTrack(plan,plan.attachment);
   }
@@ -112,7 +122,26 @@ async function main(){
     await page.goto('https://www.khl.ru/calendar/1436/00/',{waitUntil:'networkidle',timeout:60000}).catch(()=>{});
     for(const day of days){
       const games=Object.values(league.g).filter(g=>g.d===day&&(g.h===club||g.a===club));
-      if(games.length!==1||!games[0].gl){report('::warning::'+day+' · ждём протокол игровых голов.');continue}
+      if(!games.length||games.length===1&&!games[0].gl){
+        const match=pending(day,require('../server/season.json'));
+        if(match&&(!games.length||games[0].id===match.id)){
+          let goals;
+          try{goals=gameRows(await protocol(page,match))}catch{}
+          if(goals?.length){
+            for(const r of goals)report(day+' · '+r[3]+' · '+r[2]+' · номера хозяев / гостей '+r.slice(-2).map(c=>(c.match(/\d+/g)||[]).join(',')).join(' / '));
+            const film=films[day],home=match.h===club;
+            if(film){
+              assert(film.home===home&&film.o===(home?match.a:match.h),'другая пара');
+              assert.equal(goals.length,film.goals.length,'число голов по протоколу');
+              for(const [i,g] of film.goals.entries())checkNumbers(home,g,goals[i]);
+              report(day+' · время, счёт и номера совпали с КХЛ. Полную сверку повторим после сбора.');
+              continue;
+            }
+          }
+        }
+        report('::warning::'+day+' · ждём архив для полной сверки голов.');continue;
+      }
+      if(games.length!==1){report('::warning::'+day+' · неоднозначный матч.');continue}
       const game=games[0],film=films[day];
       if(!game.gl.some(g=>g[0]<3900)){report(day+' · нет голов до серии буллитов.');continue}
       let rows;
@@ -135,5 +164,5 @@ async function main(){
     }
   }finally{await b.close()}
 }
-module.exports={targets,checkFilm,checkTrack};
+module.exports={targets,checkFilm,checkTrack,pending};
 if(require.main===module)main().catch(()=>{console.error('::error::Проверка повторов не завершена');process.exitCode=1});
