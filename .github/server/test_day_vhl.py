@@ -119,7 +119,34 @@ class VhlDetails(unittest.TestCase):
         self.assertEqual(so["extra"], "Б")
         self.assertEqual(so["goals"], [])
         self.assertEqual(so["periods"], [[0, 0]]*4)
+        self.assertNotIn("shootout", so)
         self.assertEqual(read(page("Серия бросков", "0:0", "0:0 0:0 0:0 0:0"))["stage"], "Б")
+
+    def test_vhl_series_uses_last_attempt_not_match_winner(self):
+        # ВХЛ 23.12.2026, №510 и №513. Лента от нового к старому.
+        def attempt(score):
+            return (f'<div class="game-event-item game-event-item--bu"><p>{score}</p>'
+                    '<strong>Послематчевый буллит:&nbsp;</strong>Выполнил&nbsp;'
+                    'игрок (Звезда). В воротах вратарь (Торос). Гол.</div>')
+
+        periods = "0:1 0:0 1:0 0:0"
+        goals = goal("45:00", "1-1", "РАВ", "Звезда") + goal("08:00")
+        home = attempt("<b>3</b><span>-</span><b>2</b>") + attempt("2 - 2")
+        result = read(page("матч завершен", "2:1 Б", periods+" 1:0", home+goals))
+        self.assertEqual(result["shootout"], [3, 2])
+        self.assertEqual((result["score"], result["stats"]["goals"]), ([2, 1], [1, 1]))
+        self.assertEqual((len(result["periods"]), len(result["goals"])), (4, 2))
+        away = attempt("1 - 2") + attempt("1 - 1")
+        for status in ("буллиты", "матч завершен"):
+            game = read(page(status, "1:2 Б", periods+" 0:1", away+goals))
+            self.assertEqual(game["shootout"], [1, 2])
+        for tally in ("0 - 0", "2 - 2", "2 - 1"):
+            live = read(page("буллиты", "1:1", periods, attempt(tally)+goals))
+            self.assertEqual(live["shootout"], [int(x) for x in tally.split(" - ")])
+        for invalid in (away, attempt("2 - 2"), attempt("?")+home, ""):
+            game = read(page("матч завершен", "2:1 Б", periods+" 1:0", invalid+goals))
+            self.assertNotIn("shootout", game)
+        self.assertNotIn("shootout", read(page("овертайм", "1:1", periods, home+goals)))
 
     def test_never_invent_events(self):
         anonymous = goal().replace('<a href="//vhlru.ru/players/12/">21. Иванов Иван</a>', "")

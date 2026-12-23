@@ -68,12 +68,19 @@ def _events(page, teams):
     # а отметки голов и штрафов — от начала игры. На границе важен порядок событий.
     goals, pens, summaries = {}, [], {}
     period = 0
+    series = None
     parts = _ITEM.split(page)
     for kind, block in reversed(list(zip(parts[1::2], parts[2::2]))):
-        if kind not in ("ga", "go", "pn", "co"):
+        if kind not in ("ga", "go", "pn", "co", "bu"):
             continue
         block = block[:4000]
         line = _text(block).replace("счёта", "счета")
+        if kind == "bu":
+            # Последний бросок содержит счёт всей серии. Пятая пара в шапке
+            # показывает лишь победителя, а повторы строк нельзя суммировать.
+            tally = re.match(r"(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*Послематчевый буллит:", line)
+            series = list(map(int, tally.groups())) if tally else None
+            continue
         if kind == "ga":
             start = re.search(r"Начало (?:([123]) периода|овертайма)", line)
             if start:
@@ -123,7 +130,7 @@ def _events(page, teams):
             if served:
                 ev["servedNum"], ev["servedBy"] = served[0]
             pens.append(ev)
-    return goals, pens, period, summaries
+    return goals, pens, period, summaries, series
 
 
 def _tables(page, teams):
@@ -200,7 +207,7 @@ def load(row, gid, now, get):
         return
     score, stage, extra = hdr
     live = bool(stage)
-    goals, pens, current, summaries = _events(page, teams)
+    goals, pens, current, summaries, series = _events(page, teams)
     timeline = " ".join(fields(page, "game__timeline"))
     periods = [[int(a), int(b)] for a, b in re.findall(r"(\d{1,2})\s*:\s*(\d{1,2})", timeline)][:4]
     if not live:
@@ -239,10 +246,16 @@ def load(row, gid, now, get):
     booked = [sum(p["min"] for p in pens if p["side"] == side) for side in (0, 1)]
     partial = not complete or not periods or "sog" not in stats or stats.get("pim") != booked
     logos = re.findall(r'class="game__team-logo">\s*<img src="(?:https:)?(//img\.khl\.ru/teams/ru/1430/\d+/\d+\.png)"', page)
-    return dict(league="ВХЛ", home=home, away=away, city=city,
+    result = dict(league="ВХЛ", home=home, away=away, city=city,
                 time=start.astimezone(_UFA).strftime("%H:%M") if clock else "",
                 score=score, extra=extra, periods=periods, goals=ordered, pens=pens,
                 stats=stats, periodStats=period_stats, live=live, stage=stage,
                 logoUrls=["https:"+s for s in logos] if len(logos) == 2 else [],
                 source="https://www.vhlru.ru/report/1430/?idgame=" + gid, liveSource=url,
                 partial=partial)
+    if series is not None and (stage == "Б" or extra == "Б"):
+        # В конце серии шапка и лента иногда обновляются в разное время.
+        winner = int(score[1] > score[0])
+        if score[0] == score[1] or series[winner] > series[1-winner]:
+            result["shootout"] = series
+    return result
