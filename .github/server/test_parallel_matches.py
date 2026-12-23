@@ -564,6 +564,36 @@ class ParallelMatches(unittest.TestCase):
         self.tick("toros", 7200, api.board_state("завершён", 1, 2), sync="agree")
         self.assertEqual(self.recipients(), [2])
 
+    def test_farm_recap_and_final_survive_lost_reply_and_restart(self):
+        self.games["sal"].clear()
+        self.subs.update({"1": dict(on=True, events_tolpar=["recap", "final"], events_toros=["recap", "final"]),
+                          "2": dict(on=True, m_tolpar="fin", m_toros="fin")})
+        api.save("subs")
+        telegram = api.tg.side_effect
+
+        def lose_reply(method, **payload):
+            reply = telegram(method, **payload)
+            if payload["chat_id"] == 1 and payload["text"].startswith(marker):
+                raise SystemExit("Остановка после отправки до получения ответа")
+            return reply
+
+        for team, league, marker in (("tolpar", "МХЛ", "📊"), ("toros", "ВХЛ", "🏁")):
+            with self.subTest(team=team, interrupted=marker):
+                self.calls.clear()
+                goal = dict(t=93, h=1, a=0, home=True, team=api.CLUBS[team], who="Иванов", ast=[])
+                feed = dict(comp={"A": [], "B": []}, goals=[goal], pens=[])
+                self.tick(team, 100, dict(api.board_state("1-й период", 1, 0), score_only=False), feed, source=league)
+                end = dict(api.board_state("Матч завершён", 1, 0), score_only=False)
+                with patch.object(api, "tg", side_effect=lose_reply), self.assertRaises(SystemExit):
+                    self.tick(team, 7400, end, feed, source=league)
+                for sec, source in ((7420, "СЭ"), (7440, league)):
+                    api._cache.clear()
+                    api.TL[team].clear()
+                    self.tick(team, sec, end, feed, source=source)
+                self.assertTrue(api.load("sent")[DAY + "t-" + team]["fin"])
+                self.assertCountEqual([(m, p["chat_id"], p["text"][0]) for m, p in self.calls],
+                                      [("sendMessage", 1, "📊"), ("sendMessage", 1, "🏁"), ("sendMessage", 2, "🏁")])
+
     def test_overtime_across_ufa_midnight_and_expiry(self):
         kickoff = api.ko_at(DAY, "21:30", api.UFA)
         self.games["sal"][DAY]["kickoff"] = kickoff

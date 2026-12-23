@@ -4727,7 +4727,61 @@ def _new_penalties(st, pens, national=False):
             yield p
 
 
-def more_notices(key, rec, se, st, feed, pens, us, them, now, late, per):
+def farm_final_stats(key, d, rec, us, them, extra, per, now):
+    """Вторая пауза тоже называется «Статистика матча», даже при безголевом третьем периоде."""
+    fields = ("sog", "fo", "pim")
+    play = [us, them]
+    if extra == "Б":
+        play[int(them > us)] -= 1
+    # В тексте лиги складываем только полный набор периодов до сирены, без победного буллита.
+    rows = (per or {}).get("ps", [])
+    totals = {}
+    if ([r["p"] for r in rows] == ([1, 2, 3, 4] if extra else [1, 2, 3])
+            and all(matchdays._pair(r["sc"]) for r in rows)
+            and [sum(r["sc"][i] for r in rows) for i in (0, 1)] == play):
+        for field in fields:
+            if all(matchdays._pair(r["v"].get(field)) for r in rows):
+                totals[field] = [sum(r["v"][field][i] for r in rows) for i in (0, 1)]
+    if len(totals) == len(fields):
+        return totals
+
+    # Итоговые счётчики лиги могут появиться до строк последнего периода.
+    # Используем тот же проверенный протокол и общий кэш, что и в «Матчах дня».
+    fixture = season_team(key).get(d)
+    if (not fixture or fixture.get("home") != rec["home"] or not fixture.get("o")
+            or fixture["o"].casefold() != rec["o"].casefold()):
+        return totals
+    team = TEAMS[key]
+    home, away = team["name"], fixture["o"]
+    if not rec["home"]:
+        home, away = away, home
+    try:
+        card = day_details.cards.public(_THIS, team["cal"], d, home, away, now=now) or {}
+        game = card.get("game") or {}
+        if (card.get("pending") or card.get("stale") or not 0 <= now - card.get("updated", 0) <= day_scores.FRESH
+                or game.get("live") is not False or game.get("partial") or game.get("date") != d
+                or game.get("league") != team["league"] or (game.get("home"), game.get("away")) != (home, away)
+                or game.get("extra", "") != extra or game.get("score") != ([us, them] if rec["home"] else [them, us])):
+            return totals
+        verified = {}
+        for field in fields:
+            pair = game["stats"].get(field)
+            if matchdays._pair(pair):
+                verified[field] = pair if rec["home"] else pair[::-1]
+        # При отсутствии счётчиков команд оба источника могут повторить одну
+        # строку второй паузы. Совпадение счёта само по себе её не подтверждает.
+        last = (game.get("periodStats") or [{}])[-1]
+        previous = (per or {}).get("now", {})
+        if (previous.get("goals") == play and not any(k in last for k in fields)
+                and all(previous.get(k) == pair for k, pair in verified.items())):
+            return totals
+        totals.update(verified)
+    except Exception as exc:
+        print("Сводка фарм-клуба", key, type(exc).__name__, file=sys.stderr)
+    return totals
+
+
+def more_notices(key, rec, se, st, feed, pens, us, them, now, late, per, d):
     current = se["period"]
     label = CLUBS[key] + " — " + rec["o"]
     score = f"{label} · {us}:{them}"
@@ -4751,12 +4805,15 @@ def more_notices(key, rec, se, st, feed, pens, us, them, now, late, per):
         for g in feed:
             if g["who"]:
                 lines.append(f"{g['us']}:{g['them']} · " + g["who"] + (" (" + ", ".join(g["a"]) + ")" if g["a"] else ""))
+        farm = key in ONLINE
+        stats = (farm_final_stats(key, d, rec, us, them, se.get("x", ""), per, now)
+                 if farm else (per or {}).get("now", {}))
         for k, title in (("sog", "Броски в створ"), ("fo", "Вбрасывания"), ("pim", "Штраф")):
-            pair = (per or {}).get("now", {}).get(k)
+            pair = stats.get(k)
             if pair:
                 lines.append(title + " · %s:%s" % tuple(pair))
         if len(lines) > 1:
-            optional_notice(key, "recap", "\n".join(lines))
+            optional_notice(key, "recap", "\n".join(lines), delivery_key=f"{key}|{d}|recap" if farm else None)
 
 
 def merge_farm(key, rec, se, on, correction):
@@ -4953,7 +5010,7 @@ def team_tick(key, now):
         feed, pens, us, them = farm_events(key, d, rec, se, on, st, now, late, ko)
     else:
         feed, pens, us, them = nat_events(key, rec, se, st, now, late, d)
-    more_notices(key, rec, se, st, feed, pens, us, them, now, late, info.get("per"))
+    more_notices(key, rec, se, st, feed, pens, us, them, now, late, info.get("per"), d)
     if se.get("score_only") and not info.get("correction"):
         # Когда играет «Салават», фарм-клубам не приходят даже квитанции Telegram.
         # Запоминаем только реально наблюдавшиеся и сверенные ступени счёта.
@@ -4977,7 +5034,8 @@ def team_tick(key, now):
             h, a = (us, them) if rec["home"] else (them, us)
             push_team(key, f"🏁 {T['title']}: {res}!\n{team_line(key, rec, h, a)}"
                       + (f"\n💚 Голы игроков «Салавата»: {', '.join(sy)}" if sy else "")
-                      + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""), kind="final")
+                      + ("\nМатч сборной — очки в игре не начисляются." if key == "nat" else ""), kind="final",
+                      delivery_key=f"{key}|{d}|final" if key in ONLINE else None)
     sal_feed.remember(st, us, them, se["period"])
     goal_review.remember(st, feed, rec["home"])
     team_set(key, d, rec, nat, now, {**info, "fhr": se.get("fhr"), "events": se.get("events", []),
