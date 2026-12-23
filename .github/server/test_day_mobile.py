@@ -69,6 +69,47 @@ class DayMobile(unittest.TestCase):
         self.card["team_b"]["pim"] = skater["match_stats"][0]["val"] = 6
         self.assertEqual([p[3] for p in penalties(pen, dict(pen, time=1500))], [2, 2])
 
+    def test_khl_final_combined_minor_and_misconduct(self):
+        # Спартак — Динамо М, 22.12. На 60:00 три строки с общей цитатой.
+        row = ["2026-12-22", "19:46", "Спартак", "Динамо М", "Москва", 902380]
+        start = int(datetime.fromisoformat("2026-12-22T19:46:00+03:00").timestamp())
+        self.card = dict(game("khl", row, 3001679), start_at=start*1000)
+        self.schedule = [dict(event=self.card)]
+        home = dict(name="Комтуа Максим", team_id=42, shirt_number=10)
+        away = dict(name="Шафигуллин Булат", team_id=44, shirt_number=29)
+        personal = dict(id="pim", val=28)
+        self.card["team_a"].update(pim=28, players=[dict(home, match_stats=[personal])])
+        summary = dict(text="Статистика 3-го периода: Штраф: 28-2")
+        self.card["text_events"] = [summary]
+        major = "Дисциплинарный штраф до конца матча"
+        text = (f"Удаление. Комтуа Максим (Спартак). 4 мин. Удар клюшкой. 20 мин. {major} "
+                "и Шафигуллин Булат (Динамо М) 2 мин. Удар клюшкой.")
+        pen = dict(time=3600, period=3, penalty_time=2, penalty_reason="Удар клюшкой",
+                   violator=home, quote=dict(id=2979747, description=text))
+        other = dict(pen, violator=away)
+        rows = [dict(pen, penalty_time=20, penalty_reason=major), pen, other,
+                dict(pen, time=3229, quote=None), dict(pen, time=3087, quote=None)]
+        self.card["violations"] = rows
+
+        def last():
+            return sorted((x["side"], x["min"]) for x in self.read(row=row, now=start+8000)["pens"]
+                          if x["time"] == "60:00")
+
+        short = [(0, 2), (0, 20), (1, 2)]
+        for _ in range(2):
+            self.assertEqual(last(), [(0, 4), (0, 20), (1, 2)])
+            self.assertEqual(pen["penalty_time"], 2)
+        for item, field, value in ((personal, "val", 26), (self.card["team_a"], "pim", 26),
+                                   (summary, "text", "Статистика 3-го периода: Штраф: 26-2"),
+                                   (other, "quote", dict(pen["quote"], id=99)),
+                                   (pen, "penalty_reason", "Подножка")):
+            with patch.dict(item, {field: value}):
+                self.assertEqual(last(), short)
+        with patch.dict(self.card, game_state_key="in_progress", period=3):
+            self.assertEqual(last(), short)
+        rows.append(dict(pen))
+        self.assertEqual(last(), [(0, 2), *short])
+
     def test_two_different_minors_in_one_khl_violation(self):
         # Минск, 21.12, 33:59. Мобильная строка содержит лишь первую из двух причин.
         player = dict(name="Усов Илья", team_id=42, shirt_number=80)
@@ -259,6 +300,41 @@ class DayMobile(unittest.TestCase):
         self.assertEqual((r["extra"], r["shootout"], r["score"]), ("Б", [1, 3], [1, 2]))
         self.assertEqual(r["stats"]["goals"], [1, 1])
         self.assertEqual((len(r["goals"]), len(r["periods"])), (2, 4))
+
+    def test_mhl_final_shot_correction(self):
+        # В итоговой разбивке 23.12 у гостей добавлен один бросок в створ.
+        row = ["2026-12-23", "18:30", "МХК Спартак МАХ", "Красная машина Юниор", "Москва", 516]
+        self.card = dict(game("mhl", row, 3023099), khl_id=903534, start_at=1798039800000,
+                         score="5:0", scores=dict(first_period="2:0", second_period="2:0", third_period="1:0"),
+                         goals=[goal(t, f"{i}:0", p=t//1200+1) for i, t in enumerate((322, 520, 1505, 1612, 3167), 1)])
+        self.card["team_a"].update(shots_all=49, shots=26, pim=0)
+        self.card["team_b"].update(shots_all=64, shots=31, pim=0)
+        self.schedule = [dict(event=self.card)]
+        title = "<title>Игра номер 516 23 дек 2026: МХК Спартак МАХ-Красная машина Юниор (онлайн трансляция)</title>"
+        lines = ["Броски: 12-18 ; Броски в створ: 8-5 ; Голы: 2-0",
+                 "Броски: 20-24 ; Броски в створ: 10-14 ; Голы: 2-0",
+                 "Броски: 17-22 ; Броски в створ: 8-12 ; Голы: 1-0"]
+        blocks = [f'<div class="game-legend-item-text-block"><p><strong>Статистика {i} периода:</strong>'
+                  f' {line}</p></div>' for i, line in enumerate(lines, 1)]
+        page = title + "".join(blocks)
+        lines[1] = lines[1].replace("20-24", "20-23").replace("10-14", "10-13")
+        self.card["text_events"] = [dict(text=f"Статистика {i}-го периода: {s}") for i, s in enumerate(lines, 1)]
+
+        def read(body):
+            def fetch(url):
+                if url != "https://text.mhl.khl.ru/903534.html":
+                    return self.fake_get(url)
+                if body is None:
+                    raise TimeoutError()
+                return body
+            self.get.side_effect = fetch
+            return self.read("mhl", row, 1798058000)["periodStats"]
+
+        self.assertEqual([p["shots"] for p in read(page)], [[12, 18], [20, 24], [17, 22]])
+        self.assertEqual([p["sog"] for p in read(page)], [[8, 5], [10, 14], [8, 12]])
+        for bad in (None, page.replace("516", "517"), page.replace("10-14", "10-13"),
+                    page.replace("2-0", "1-1"), page + blocks[1], title + blocks[0]):
+            self.assertTrue(all("sog" not in p and "shots" not in p for p in read(bad)))
 
     def test_avoid_conflicting_statistics(self):
         self.card["text_events"] = [dict(text="Статистика матча: Голы: 1-0 ; Время в атаке: 09:32-05:23")]
