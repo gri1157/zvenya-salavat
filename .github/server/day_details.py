@@ -32,7 +32,7 @@ def resolve(api, lg, date, home, away, now):
     if clock:
         row[1] = msk.strftime("%H:%M")
     # Расписание не даёт права на запрос вымышленного эфира до вбрасывания.
-    upcoming = not result and (dt.timestamp() > now if clock else date > datetime.fromtimestamp(
+    upcoming = not result and (dt.timestamp() > now + 60 if clock else date > datetime.fromtimestamp(
         now, matchdays.UFA).date().isoformat())
     return row, upcoming
 
