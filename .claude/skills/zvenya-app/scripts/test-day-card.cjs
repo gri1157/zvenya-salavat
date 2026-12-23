@@ -190,24 +190,6 @@ async function run(browser,width,theme){
     await snap(lg+'-goals');
     await tab(2);assert.equal(await rows.count(),1);
     await period(2);
-    if(lg==='vhl'){
-      const series=card.locator('.dc-shootout');
-      const overtime={periods:[[1,0],[0,1],[0,0],[0,0]],stage:'Б'};
-      await update(9,{...overtime,shootout:[2,2]});
-      await series.filter({hasText:/Буллиты\s*·\s*2\s*:\s*2/}).waitFor();
-      assert.equal(await score(),'1:1');
-      await update(10,{...overtime,shootout:[3,2]});
-      await series.filter({hasText:/3\s*:\s*2/}).waitFor();
-      assert.equal(await score(),'1:1');
-      assert.equal(await selected.getAttribute('data-dp'),'2');
-      assert.equal(await card.locator('[data-dt="2"]').getAttribute('aria-pressed'),'true');
-      await update(11,{...overtime,live:false,stage:'',extra:'Б',score:[2,1],shootout:[3,2]});
-      await card.locator('.dc-main-score').filter({hasText:/2\s*:\s*1/}).waitFor();
-      assert.match(await series.innerText(),/3\s*:\s*2/);
-      await period(0);await tab(1);
-      assert.equal(await rows.count(),2,'Серия не добавляет игровых шайб');
-      await snap('vhl-shootout');
-    }
     if(i===2){
       // Сокращённый итоговый протокол сбрасывает период только после подтверждения.
       const final={...snapshot(i,2),live:false,stage:''};

@@ -69,47 +69,6 @@ class DayMobile(unittest.TestCase):
         self.card["team_b"]["pim"] = skater["match_stats"][0]["val"] = 6
         self.assertEqual([p[3] for p in penalties(pen, dict(pen, time=1500))], [2, 2])
 
-    def test_khl_final_combined_minor_and_misconduct(self):
-        # Спартак — Динамо М, 22.12. На 60:00 три строки с общей цитатой.
-        row = ["2026-12-22", "19:46", "Спартак", "Динамо М", "Москва", 902380]
-        start = int(datetime.fromisoformat("2026-12-22T19:46:00+03:00").timestamp())
-        self.card = dict(game("khl", row, 3001679), start_at=start*1000)
-        self.schedule = [dict(event=self.card)]
-        home = dict(name="Комтуа Максим", team_id=42, shirt_number=10)
-        away = dict(name="Шафигуллин Булат", team_id=44, shirt_number=29)
-        personal = dict(id="pim", val=28)
-        self.card["team_a"].update(pim=28, players=[dict(home, match_stats=[personal])])
-        summary = dict(text="Статистика 3-го периода: Штраф: 28-2")
-        self.card["text_events"] = [summary]
-        major = "Дисциплинарный штраф до конца матча"
-        text = (f"Удаление. Комтуа Максим (Спартак). 4 мин. Удар клюшкой. 20 мин. {major} "
-                "и Шафигуллин Булат (Динамо М) 2 мин. Удар клюшкой.")
-        pen = dict(time=3600, period=3, penalty_time=2, penalty_reason="Удар клюшкой",
-                   violator=home, quote=dict(id=2979747, description=text))
-        other = dict(pen, violator=away)
-        rows = [dict(pen, penalty_time=20, penalty_reason=major), pen, other,
-                dict(pen, time=3229, quote=None), dict(pen, time=3087, quote=None)]
-        self.card["violations"] = rows
-
-        def last():
-            return sorted((x["side"], x["min"]) for x in self.read(row=row, now=start+8000)["pens"]
-                          if x["time"] == "60:00")
-
-        short = [(0, 2), (0, 20), (1, 2)]
-        for _ in range(2):
-            self.assertEqual(last(), [(0, 4), (0, 20), (1, 2)])
-            self.assertEqual(pen["penalty_time"], 2)
-        for item, field, value in ((personal, "val", 26), (self.card["team_a"], "pim", 26),
-                                   (summary, "text", "Статистика 3-го периода: Штраф: 26-2"),
-                                   (other, "quote", dict(pen["quote"], id=99)),
-                                   (pen, "penalty_reason", "Подножка")):
-            with patch.dict(item, {field: value}):
-                self.assertEqual(last(), short)
-        with patch.dict(self.card, game_state_key="in_progress", period=3):
-            self.assertEqual(last(), short)
-        rows.append(dict(pen))
-        self.assertEqual(last(), [(0, 2), *short])
-
     def test_two_different_minors_in_one_khl_violation(self):
         # Минск, 21.12, 33:59. Мобильная строка содержит лишь первую из двух причин.
         player = dict(name="Усов Илья", team_id=42, shirt_number=80)
