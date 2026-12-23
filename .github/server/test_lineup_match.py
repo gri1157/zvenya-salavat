@@ -80,6 +80,58 @@ class MatchLineup(unittest.TestCase):
     def current(self):
         return api.public_lineup(self.at)
 
+    def test_club_captain_missing_right_parenthesis(self):
+        # Гостевая карточка клуба 23.12.2026, четвёртая пара. Варианты чтения одной ячейки.
+        texts = ["ПАНИН (Ю _", "_ ПАНИНЮ —", "ПАНИН К _", "_ ПАНИН(Ю —",
+                 "ПАНИН (К _", "ПАНИН (К", "_ ПАНИН(Ю"]
+        roster = {"ПАНИН": [("Григорий Панин", 11, "D")], "КОМАРОВ": [("Александр Комаров", 8, "D")]}
+
+        def marks(variants, other=None):
+            cells = [dict(kind="D", num=[11], text=variants)]
+            if other:
+                cells.append(dict(kind="D", num=[8], text=other))
+            result, bad = lm.sostav.match(cells, roster)
+            self.assertFalse(bad)
+            return [cell["cap"] for cell in result]
+
+        self.assertEqual(marks(texts), ["К"])
+        self.assertEqual(marks(["ПАНИН (A", "ПАНИН (А _"]), ["А"])
+        self.assertEqual(marks(["ПАНИН (К", "ПАНИН (К"]), [None])
+        self.assertEqual(marks(["ПАНИН К", "ПАНИН К _"]), [None])
+        self.assertEqual(marks(["ПАНИН", "ЧУЖОЙ (К", "ЧУЖОЙ (К _"]), [None])
+        self.assertEqual(marks(texts + ["ПАНИН (А"]), [None])
+        self.assertEqual(marks(texts + ["ПАНИН (А)"]), ["А"])
+        self.assertEqual(marks(["ПАНИН (КЛ", "ПАНИН (КЛ _"]), [None])
+        self.assertEqual(marks(texts, ["КОМАРОВ (К)"]), [None, "К"])
+        self.assertEqual(marks(texts, ["КОМАРОВ (К", "КОМАРОВ (К _"]), [None, None])
+
+    def test_captain_survives_restart_and_league_confirmation(self):
+        day = "2026-12-23"
+        kickoff = api.ko_at(day, "21:30", api.UFA)
+        api.calendar.return_value = {day: dict(o="Нефтехимик", home=False, kickoff=kickoff)}
+        self.at = kickoff - 3600
+        rec = copy.deepcopy(PHOTO)
+        rec["f"][1][0] = "Шелдон Ремпал"
+        rec["f"][2][2] = "Мэттью Маджо"
+        rec["d"][0][1] = "Дин Стюарт"
+        rec["d"][2] = ["Никита Зоркин", "Никита Щербаков"]
+        rec["d"][3][0] = "Григорий Панин"
+        rec["cap"] = {"Григорий Панин": "К", "Вадим Шипачев": "А", "Владислав Ефремов": "А"}
+        self.posts[api.TG_CHANNEL] = [post("Наш состав на игру против «Нефтехимика»", self.at)]
+        self.images[self.content] = rec
+        api.save("subs")
+        self.assertTrue(self.tick())
+        self.assertFalse(api.load("lineups")[day]["home"])
+        self.assertEqual(self.current()["cap"], rec["cap"])
+        self.assertEqual([method for method, _ in self.calls], ["sendPhoto", "sendPhoto"])
+        api._cache.clear()
+        lm._pictures.clear()
+        self.rows["khl"] = listing("khl", list(reversed(lm.players(rec))))
+        self.assertFalse(self.tick())
+        self.assertIn("khl", self.current()["sources"])
+        self.assertEqual(self.current()["revision"], 1)
+        self.assertEqual(len(self.calls), 2)
+
     def test_travel_predictions_bad_host_and_post_dates(self):
         for phrase in ("Наш состав на выезд", "Предполагаемый состав на матч", "Наш состав на сезон",
                        "Игроки на раскатке", "Состав на игру завтра утром"):
