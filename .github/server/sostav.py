@@ -212,18 +212,6 @@ def _cap(text):
     return c, text[:m.start()]
 
 
-def _partial_cap(cell):
-    """Если правая скобка пропала, требуем два разных чтения с точной фамилией и одной буквой."""
-    surname = norm(cell["name"].split(" ", 1)[-1])
-    tags = []
-    for text in set(cell["text"] or []):
-        m = re.search(r"\(\s*([КKАA])[\s_|—-]*$", text)
-        if m and norm(text[:m.start()]) == surname:
-            tags.append(m.group(1).translate(LAT))
-    if len(tags) >= 2 and len(set(tags)) == 1:
-        return tags[0]
-
-
 def match(cs, ros):
     """Сверяет прочитанные места со списком игроков.
 
@@ -263,13 +251,6 @@ def match(cs, ros):
     for c in res:
         if c["name"] and any(o is not c and o["name"] == c["name"] and o["score"] >= c["score"] for o in res):
             c["name"] = None
-    # Полная отметка приоритетнее. При конкуренции за одну роль никого не выбираем.
-    inferred = [(c, _partial_cap(c)) for c in res if c["name"] and not c["cap"] and c["kind"] != "G"]
-    for tag, limit in (("К", 1), ("А", 2)):
-        candidates = [c for c, mark in inferred if mark == tag]
-        if len(candidates) + sum(c["cap"] == tag for c in res) <= limit:
-            for c in candidates:
-                c["cap"] = tag
     return res, [c for c in res if not c["name"]]
 
 
