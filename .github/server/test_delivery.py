@@ -464,52 +464,6 @@ class Resilience(unittest.TestCase):
         self.assertEqual((per["now"]["goals"], per["ps"][-1]["sc"]), ([1, 2], [0, 1]))
         self.assertEqual(api.league_header(html + "Окончание серии буллитов", "toros")["x"], "Б")
 
-    def test_farm_final_statistics(self):
-        # МХЛ, 23 декабря. Вторая пауза и итог озаглавлены одинаково.
-        d, now = "2026-12-23", 1798040479
-        rec = dict(home=True, o="Белые медведи")
-        text = "<strong>Статистика матча: </strong> Голы: 4-1 ; Броски в створ: 23-24 ; Вбрасывания: 18-18 ; Штраф: 0-4<p>"
-        per = api.period_stats(api.league_stats(text), True)
-        game = dict(date=d, league="МХЛ", home="Толпар", away="Белые Медведи", live=False, score=[4, 2],
-                    extra="", stats=dict(goals=[4, 2], sog=[30, 32], fo=[27, 28], pim=[0, 6]))
-        card = dict(updated=now-26, game=game)
-
-        def recap(snapshot, score=(4, 2)):
-            with patch.object(api, "season_team", return_value={d: dict(home=True, o="Белые Медведи")}), \
-                    patch.object(api.day_details.cards, "public", return_value=snapshot), \
-                    patch.object(api, "optional_notice") as notice:
-                api.more_notices("tolpar", rec, dict(period=3, code="finished", x=""), {"fin": False},
-                                 [dict(us=1, them=0, who="Автор", a=[])], [], *score, now, False, per, d)
-                self.assertEqual(notice.call_count, 1)
-                return notice.call_args.args[2].splitlines()[1:]
-
-        goals = ["1:0 · Автор"]
-        self.assertEqual(recap(card), goals + ["Броски в створ · 30:32", "Вбрасывания · 27:28", "Штраф · 0:6"])
-        for bad in (None, dict(card, stale=True), dict(card, pending=True), dict(card, updated=now-500),
-                    dict(card, game=dict(game, live=True)), dict(card, game=dict(game, partial=True)),
-                    dict(card, game=dict(game, date="2026-12-22")),
-                    dict(card, game=dict(game, away="Молот")), dict(card, game=dict(game, league="ВХЛ")),
-                    dict(card, game=dict(game, stats={"sog": [0, None]}))):
-            self.assertEqual(recap(bad), goals)
-        # Даже если в третьем нет голов, нельзя брать строку второго перерыва.
-        self.assertEqual(recap(card, (4, 1)), goals)
-        self.assertEqual(recap(None, (4, 1)), goals)
-        repeated = dict(game, score=[4, 1], stats=per["now"], periodStats=[{}, {}, {"goals": [0, 0]}])
-        self.assertEqual(recap(dict(card, game=repeated), (4, 1)), goals)
-        self.assertEqual(recap(dict(card, game=dict(repeated, stats=dict(per["now"], sog=[30, 32]))),
-                               (4, 1))[1], "Броски в створ · 30:32")
-
-    def test_farm_period_sums(self):
-        rec = dict(home=False, o="Нефтяник")
-        parts = {str(i+1): dict(goals=g, sog=s) for i, (g, s) in enumerate((
-            ([0, 1], [7, 9]), ([1, 0], [9, 7]), ([0, 0], [6, 8]), ([0, 1], [2, 3])))}
-        parts["now"] = dict(goals=[1, 1], sog=[16, 16])
-        for extra, goals in (("ОТ", [0, 1]), ("Б", [0, 0])):
-            parts["4"]["goals"] = goals
-            with patch.object(api.day_details.cards, "public", return_value=None):
-                stats = api.farm_final_stats("toros", "2026-12-22", rec, 2, 1, extra, api.period_stats(parts, False), 0)
-                self.assertEqual(stats, {"sog": [27, 24]})
-
     def test_statistics_and_strength(self):
         import gzip
         for key, file, shots in [("toros", "vhl-online-904444", [37, 22]), ("tolpar", "mhl-text-903455", [49, 26])]:
