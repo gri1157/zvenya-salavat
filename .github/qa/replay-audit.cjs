@@ -84,6 +84,8 @@ function checkNumbers(home,plan,cols){
   const shirt=c=>(c.match(/\d+/g)||[]).map(Number).sort((x,y)=>x-y);
   const [m,s]=cols[2].split(':').map(Number);
   assert(m*60+s===plan.clock&&cols[3]===plan.score,'время в протоколе');
+  const credited=cols.slice(5,-2).flatMap(c=>[...c.matchAll(/№\s*(\d+)/g)].map(m=>Number(m[1])));
+  if(credited.length)assert.deepEqual(credited,[plan.number,...plan.assists],'номера автора и ассистентов');
   const teams=cols.slice(-2).map(shirt);
   assert.deepEqual(home?teams:teams.reverse(),plan.onIce.map(t=>Object.keys(t).map(Number)),'номера на льду');
 }
@@ -104,7 +106,10 @@ function checkFilm(game,film,rows){
     const players=plan.onIce[mine?0:1];
     assert.equal(canon(plan.author),canon(author),'автор');
     assert.equal(canon(players[plan.number]),canon(author),'номер автора');
-    assert.deepEqual(plan.assists.map(n=>canon(players[n])),passes.map(canon),'передачи');
+    // Ассистент может смениться до гола. Его нельзя добавлять на лёд ради сверки передачи.
+    const extras=plan.offIceAssists||{};
+    for(const n of Object.keys(extras))assert(!players[n]&&plan.assists.includes(Number(n)),'ассистент вне льда');
+    assert.deepEqual(plan.assists.map(n=>canon(players[n]||extras[n]||'')),passes.map(canon),'передачи');
     if(goals)checkNumbers(home,plan,goals[i]);
     checkTrack(plan);
     if(plan.attachment)checkTrack(plan,plan.attachment);
