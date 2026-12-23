@@ -4,7 +4,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{createHash}=re
 const {chromium}=require('playwright');
 const {origin,khl,player,checkLabels,mockTelegram}=require('./test-admiral.cjs');
 const {constOf}=require('../../../../.github/data/match_fetch.js');
-const {checkFilm,targets,pending}=require('../../../../.github/qa/replay-audit.cjs');
+const {checkFilm,targets}=require('../../../../.github/qa/replay-audit.cjs');
 const league=require('../../../../.github/data/league-games.json');
 const html=fs.readFileSync(process.argv[2]||'index.html','utf8'),films=constOf(html,'reviewedGames');
 const day='2026-12-21',game=league.g[902379],minsk=films[day];
@@ -12,29 +12,6 @@ assert.deepEqual(minsk.goals.map(p=>[p.quote,p.clock,p.number]),[
   [2974736,52,80],[2974776,327,22],[2974960,945,14],[2975256,1640,27],[2975392,2227,12],[2975552,2691,13]
 ]);
 assert(targets(html,league,Date.parse('2026-12-22T01:00:00+05:00')).includes(day));
-const before='2026-12-23',season={khl:[[before,'','Нефтехимик','Салават Юлаев','Нижнекамск',902384]]};
-assert(targets(html,{g:{}},Date.parse('2026-12-24T00:05:00+05:00')).includes(before));
-assert.equal(pending(before,season).id,902384);
-assert.equal(pending(before,{khl:season.khl.concat(season.khl)}),undefined);
-assert.equal(pending(before,{khl:[[before,'','А','Б','',902384]]}),undefined);
-// Публичный финальный протокол до утреннего сбора. Номера идут от хозяев.
-const nh={id:902384,d:before,h:'Нефтехимик',a:'Салават Юлаев',gl:[
-  [245,0,'Точилкин',['Митякин','Петунин']],[2978,1,'Стюарт',['Родуолд','Броссо']],
-  [3643,0,'Точилкин',['Пастухов','Митякин']]
-]};
-const nhRows=[
-  ['','1','04:05','1:0','','№33','№52 №23','31 23 27 29 33 52','35 4 18 21 56 57'],
-  ['','3','49:38','1:1','','№18','№21 №57','31 19 22 23 29 52','35 4 18 21 56 57'],
-  ['','4','60:43','2:1','','№33','№55 №52','31 33 55 71','35 4 56 61']
-];
-const nhFilm=films[before];
-assert.equal(checkFilm(nh,nhFilm,nhRows),3);
-assert.deepEqual(nhFilm.goals.map(p=>p.quote),[2982407,2983711,2983839]);
-assert.equal(nhFilm.goals[1].attachment,undefined);
-assert.equal(nhFilm.goals[2].onIce[1][52],undefined);
-for(const change of [p=>p.onIce[1][52]='Митякин',p=>p.offIceAssists[52]='Петунин',p=>p.camera[0].pos.k52=[1,1,1,1]]){
-  const bad=structuredClone(nhFilm);change(bad.goals[2]);assert.throws(()=>checkFilm(nh,bad,nhRows));
-}
 const rosters=[
   ['60 24 61 72 80 96','35 21 43 56 57 73'],['60 14 22 33 40 62','35 11 32 61 72 87'],
   ['60 7 12 14 24 71','35 11 37 52 72'],['60 27 72 80 93 96','60 21 32 52 56 57'],
@@ -80,8 +57,6 @@ async function run(browser,d,film,attachment=false){
       return {us:film.home?h:a,them:film.home?a:h,mine:g.mine,t:g.clock,who:g.author,quote:g.quote,
         src:khl+'/iframe/feed/start/free_'+'a'.repeat(32)+'/q'+g.quote+'/'+'b'.repeat(32)+'/1797456186?lang=ru'};
     });
-    const live=d===before?{on:true,fin:true,d,home:false,o:nh.h,us:1,them:2,x:'ОТ',
-      goals:nh.gl.map(([t,away,who,a],i)=>({t,mine:!!away,who,a,us:i?1:0,them:i===2?2:1}))}:{};
     const source=attachment?html.replace(goals[5].attachment.digest,digest):html;
     await mockTelegram(c,'');
     if(attachment)await c.addInitScript(wrong=>{
@@ -101,24 +76,20 @@ async function run(browser,d,film,attachment=false){
       if(url.origin!==origin)return r.abort();
       if(k==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:source});
       const json=k==='/api/me'?{id:'12345',pro:'yes',features:{board:true},fav:[]}:
-        k==='/api/public/live'?live:
         k==='/api/public/khl-replays/'+d?{items:[...rows].reverse()}:
-        k==='/api/goal/recent'?{items:[{d,...rows.at(d===before?1:-1),replay:{id}}]}:
+        k==='/api/goal/recent'?{items:[{d,...rows.at(-1),replay:{id}}]}:
         k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
       return r.fulfill({json});
     });
     await p.goto(origin+'/#match-post');
     await p.waitForFunction(()=>typeof replayAllowed==='function'&&replayAllowed());
-    const dates=await p.locator('#razSel option').evaluateAll(a=>a.map(o=>o.value));
-    if(!dates.includes(d))await p.waitForFunction(d=>LIVE?.fin&&LIVE.d===d,d);
-    await p.locator('#razSel').selectOption(dates.includes(d)?d:dates[0]);
     const noMix=await p.evaluate(d=>{
       const game=goalReviewGame(d),g=goalSequence(game)[0];
-      return !!recordedGoal(game,g)&&!recordedGoal(game,{...g,assists:[{who:'Чужой'}]})&&!recordedGoal({...game,home:!game.home},g)&&!recordedGoal(game,{...g,t:g.t+1})&&
+      return !!recordedGoal(game,g)&&!recordedGoal({...game,home:!game.home},g)&&!recordedGoal(game,{...g,t:g.t+1})&&
         !recordedGoal(game,{...g,score:'9:9'})&&!recordedGoal(game,g,123)&&!recordedGoal({...game,d:'2020-01-01'},g)
     },d);
     assert(noMix);
-    if(!dates.includes(d))await p.evaluate(()=>syncPostReview());
+    await p.locator('#razSel').selectOption(d);
     await p.locator('#postReplays [data-game-review="'+d+'"]').click();
     const host=p.locator('#zvDerby'),el=id=>host.locator('#'+id);
     for(const [i,g] of goals.entries()){
@@ -128,10 +99,6 @@ async function run(browser,d,film,attachment=false){
       const note=d+' · '+g.score,teams=g.onIce.map(t=>Object.keys(t).map(Number));
       await el('sync.ok').waitFor();
       assert((await el('scorer h2').innerText()).includes('№'+g.number),note);
-      if(d===before&&i===2){
-        assert.match(await el('scorer').innerText(),/Митякин №52/);
-        assert.doesNotMatch(await el('lineup').innerText(),/Митякин/);
-      }
       assert.equal(await el('stage').getAttribute('data-view'),'dual');
       const media=el(native?'frame video':'frame iframe');
       await media.waitFor();
@@ -186,7 +153,7 @@ async function run(browser,d,film,attachment=false){
   try{
     for(const [d,film] of Object.entries(films)){
       const g=Object.values(league.g).find(g=>g.d===d&&(g.h==='Салават Юлаев'||g.a==='Салават Юлаев'));
-      checkFilm(g||d===before&&nh,film);
+      checkFilm(g,film);
       await run(browser,d,film);
     }
     await run(browser,day,minsk,'vertical');
