@@ -90,6 +90,34 @@ for D in ['2026-11-10', '2026-11-26']:
     except A.Bad as e:
         ok = False; print('   ', e)
     bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'MyScore → протокол %s: счёт, исход, состав и голы как у khl.ru' % D)
+    if D == '2026-11-26':
+        # 23.12.2026, КХЛ 902384. Вариант имени №81 проверяем в строке игрока, голе и передаче.
+        def renamed(name):
+            return json.loads(A.jdump(m).replace('Маджо М.', name))
+
+        variant = renamed('Маджио М.')
+        assert variant != m and M.convert(x, variant, D) == M.convert(x, m, D)
+        roster, lo, hi = A.const(x, 'RAW')
+        def with_roster(rows):
+            return x[:lo] + A.jdump(rows) + x[hi:]
+
+        conflict = with_roster(roster + [[98, 'Мэттью Маджио', 'F']])
+        wrong_number = with_roster([[98, *r[1:]] if r[0] == 81 else r for r in roster])
+        same_number = with_roster(roster + [[81, 'Другой Игрок', 'F']])
+        updated = x.replace('Мэттью Маджо', 'Мэттью Маджио')
+        assert M.convert(updated, variant, D) == M.convert(updated, m, D)
+        duplicate = renamed('Маджио М.')
+        rows = next(t['rows'] for t in duplicate['tables'] if t['head'] and t['head'][0].upper() == 'ИГРОК')
+        rows.append(['Маджо М.'] + next(r[1:] for r in rows if r[0] == 'Маджио М.'))
+        for page, data in [(x, renamed('Маджио А.')), (x, renamed('Маджио')), (conflict, variant),
+                           (wrong_number, variant), (same_number, variant),
+                           (x.replace('Мэттью Маджо', 'Михаил Маджо'), variant), (x, duplicate)]:
+            try:
+                M.convert(page, data, D)
+            except A.Bad:
+                continue
+            raise AssertionError('MyScore принял неоднозначную запись №81')
+        print('ок  MyScore распознаёт №81 и отклоняет дубли и неоднозначные данные')
 # буллиты, а графа «В» у вратарей ещё пустая (так было 04.12): победителя даёт строка победного буллита на 65:00
 import copy as _c
 D = '2026-11-10'
