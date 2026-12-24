@@ -63,3 +63,35 @@ for (const [day, expected] of [[10, [10, 14]], [12, [4, 6]], [26, [8, 8]]]) {
   assert.deepEqual(['hpim', 'apim'].map(k => archive.g[0][archive.c.indexOf(k)]), expected);
 }
 console.log('✓ Штрафы КХЛ: дерби 16.12, неполные данные и три сохранённых протокола');
+
+// Нижнекамск, 23.12. В HTML нет подтверждения минут гостей. У КХЛ явно 4:0.
+async function missingMinutes(){
+  const { confirmMinutes } = require('./league_games');
+  const g = { id: 902384, d: '2026-12-23', h: 'Нефтехимик', a: 'Салават Юлаев', s: [2,1], pim: [4,null] };
+  const card = { id: 3001695, khl_id: g.id, outer_stage_id: 1436, start_at: 1798043400000,
+    team_a: { id: 36, name: g.h }, team_b: { id: 32, name: g.a }, game_state_key: 'finished', score: '2:1' };
+  const players = Array.from({length: 22}, (_,i) => ({shirt_number: i+1, match_stats:[{id:'pim',val:0}]}));
+  const event = { ...card, team_a: { ...card.team_a, pim: 4, players: players.map((p,i)=>({...p,match_stats:[{id:'pim',val:i<2?2:0}]})) }, team_b: { ...card.team_b, pim: 0, players },
+    violations: [1055,2077].map(time => ({time, penalty_time: 2, violator: { team_id: 36 }})) };
+  const schedule = async d => { assert.equal(d, g.d); return [{event: card}]; };
+  const details = async id => { assert.equal(id, card.id); return {event}; };
+  assert.deepEqual(await confirmMinutes(g, schedule, details), [4,0]);
+  assert.deepEqual(await confirmMinutes({...g,pim:[null,0]}, schedule, details), [4,0]);
+  assert.deepEqual(await confirmMinutes({...g,pim:[null,null]}, schedule, details), [4,0]);
+  assert.deepEqual(g.pim, [4,null]);
+  const skip = async () => assert.fail('Лишний запрос КХЛ');
+  assert.deepEqual(await confirmMinutes({...g, pim: [4,0]}, skip, skip), [4,0]);
+  assert.deepEqual(await confirmMinutes(g, async () => [{event: card},{event: card}], skip), g.pim);
+  for(const change of [{id: 1}, {khl_id: 2}, {score: '1:2'}, {outer_stage_id: 1437},
+      {start_at: card.start_at + 86400000}, {game_state_key: 'in_progress'}, {team_a: event.team_b},
+      {team_b: {...event.team_b, name: 'Трактор'}}, {team_a: {...event.team_a, pim: 6}},
+      {team_b: {...event.team_b, players: []}},
+      {team_b: {...event.team_b, players: players.map(()=>players[0])}},
+      {team_b: {...event.team_b, players: [...players.slice(1), {shirt_number:1,match_stats:[{id:'pim',val:2}]}]}},
+      {violations: []}, {violations: [...event.violations, {penalty_time:2, violator:{team_id:32}}]},
+      ...[null,undefined,'',false,-1,2].map(pim=>({team_b: {...event.team_b, pim}}))]) {
+    assert.deepEqual(await confirmMinutes(g, schedule, async () => ({event: {...event,...change}})), g.pim);
+  }
+  console.log('✓ Явный ноль КХЛ, чужая игра и неполные данные');
+}
+missingMinutes().catch(e=>{console.error(e);process.exitCode=1});

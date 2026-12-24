@@ -30,6 +30,10 @@ class Details(unittest.TestCase):
     def load(self, offset=0, lg="khl", date=NEXT, teams=None, wait=2):
         return self.service.public(self.api, lg, date, *(teams or ROW[2:4]), now=NOW+offset, wait=wait)
 
+    # Игра уже есть в архиве. Проверяем минуту до старта с пустым табло и архивом,
+    # сохраняя настоящий расчёт времени Уфы и обработчик получения протокола.
+    @patch.object(dd.ds, "board", SimpleNamespace(rows={}))
+    @patch.object(dd.matchdays, "PROTOCOLS", Mock(read_text=Mock(return_value='{"g":{}}')))
     def test_last_minute_is_upcoming_until_kickoff(self):
         # «Магнитка» — «Звезда», 23.12.2026. В 12:59 Уфы лига ещё готовила протокол.
         day = "2026-12-23"

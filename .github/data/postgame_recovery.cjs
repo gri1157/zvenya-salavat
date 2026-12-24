@@ -1,5 +1,6 @@
 // Только диагностика. Допустимые цепочки ограничены в chain и gate.yml.
 const fs = require('node:fs');
+const { getCalendar } = require('./khl_calendar.cjs');
 const { constOf, missing, needsStandings, NAMES } = require('./match_fetch.js');
 const { todo } = require('../khl/khl_protocols.js');
 
@@ -18,16 +19,6 @@ function available(job, runs, now) {
     // Учитываем промежуток между коммитом, workflow_run и чтением нового main.
     return !Number.isFinite(elapsed) || elapsed < 5 * 60000 || (path === job && elapsed < 45 * 60000);
   });
-}
-
-async function getCalendar(day) {
-  const from = Date.parse(day + 'T00:00:00+05:00') / 1000;
-  const query = new URLSearchParams({ 'q[start_at_gt_time_from_unixtime]': from,
-    'q[start_at_lt_time_from_unixtime]': from + 86400, order_direction: 'asc' });
-  const res = await fetch('https://khl.api.webcaster.pro/api/khl_mobile/events_v2.json?' + query,
-    { redirect: 'error', signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } });
-  if (!res.ok) throw Error('HTTP ' + res.status);
-  return res.json();
 }
 
 // Только подтверждение финала для существующей цепочки. Очки и статистику здесь не пишем.
