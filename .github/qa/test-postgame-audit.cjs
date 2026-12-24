@@ -1,7 +1,7 @@
 // Никакой сети, токенов, рабочих прогнозов и записи результатов.
 'use strict';
 const assert = require('node:assert/strict');
-const { dates, history, inspect, audit, get } = require('./postgame-audit.cjs');
+const { dates, history, inspect, audit } = require('./postgame-audit.cjs');
 const d = '2026-12-23', side = 'Салават Юлаев';
 const at = time => Date.parse('2026-12-24T' + time + ':00+05:00');
 const page = data => 'const APP_VERSION="1.0.0";\n' +
@@ -77,37 +77,13 @@ async function jobs(runs, outcome = 'success') {
   async function rollout({ event = trigger, source = {}, before = old, after = {}, calc = rows } = {}) {
     let elapsed = 0;
     const load = async () => ({ status: base.status, live: base.live, seal: base.seal, deployed: base.deployed,
-      ...(elapsed ? (typeof after === 'function' ? after(elapsed) : after) : before), now: at('15:40') + elapsed });
+      ...(elapsed ? after : before), now: at('15:40') + elapsed });
     const { reports: [result] } = await audit({ ...base, ...source }, event, load,
       async () => ({ calc, errors: 0, recap }), async ms => { elapsed += ms; assert(elapsed <= 420000); },
       () => at('15:40') + elapsed);
     return { elapsed, result };
   }
   assert.deepEqual(await rollout(), { elapsed: 30000, result: ok });
-  // Страница уже выложена, у процесса собственный цикл проверки версии.
-  const changing = (state,ms=0) => ({status: { ...base.status, bot_version: '0.9.0',
-    version_sync: { state, checked: (at('15:40') + ms) / 1000, since: at('15:40') / 1000 } }});
-  const stages = ms => ms < 40000 ? changing('current',ms) : ms < 50000 ? changing('checking',ms) : {};
-  assert.deepEqual(await rollout({ after: stages }), { elapsed: 50000, result: ok });
-  assert.deepEqual(await rollout({ event: null, before: changing('busy') }), { elapsed: 10000, result: ok });
-  const stuck = await rollout({ before: changing('current'), after: ms => changing('checking',ms) });
-  assert.equal(stuck.elapsed, 90000);
-  assert.deepEqual(stuck.result.errors, ['версии страницы и процесса бота']);
-  for (const before of [changing('invalid'), changing('match'), changing('current',-310000),
-    {status: { ...base.status, bot_version: '0.9.0' } }]) {
-    const bad = await rollout({before});
-    assert.equal(bad.elapsed, 0);
-    assert.deepEqual(bad.result.errors, ['версии страницы и процесса бота']);
-  }
-  let calls = 0, delays = [];
-  const read = () => get('https://test.invalid/', {}, async (_, options) => {
-    assert.equal(options.method, 'GET');
-    return ++calls === 2 ? {ok: true, text: () => 'ok'} : {ok: false, status: 502};
-  }, ms => delays.push(ms));
-  assert.equal(await read(), 'ok');
-  await assert.rejects(read, /GET/);
-  assert.equal(calls, 4);
-  assert.deepEqual(delays, [10000,10000]);
   const expired = await rollout({ after: old });
   assert.equal(expired.elapsed, 420000);
   assert.match(expired.result.errors.join(), /публикация матча/);
@@ -119,9 +95,6 @@ async function jobs(runs, outcome = 'success') {
   assert.equal(partial.elapsed, 30000);
   assert.deepEqual(partial.result.errors, ['полнота протокола КХЛ']);
   assert.equal(partial.result.matched, 2);
-  const shortSwap = await rollout({source: {html: short}, after: ms => ({live: short, ...stages(ms)})});
-  assert.equal(shortSwap.elapsed, 50000);
-  assert.deepEqual(shortSwap.result.errors, ['полнота протокола КХЛ']);
   const unsent = { status: { ...base.status, forecast: { ...base.status.forecast, sent: false } } };
   assert.deepEqual((await rollout({ after: unsent })).result.errors, ['отметка отправки итогов']);
   for (const args of [{ event: null }, { event: { ...trigger, conclusion: 'failure' } },

@@ -193,38 +193,12 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
   return report;
 }
 
-// Страница становится доступна до двух опросов новой версии процессом бота.
-// Только свежий сигнал штатной смены. При матче, сбое или старом статусе не ждём.
-function switching({status, live, now}, html) {
-  const sync = status.version_sync;
-  if (!['current', 'checking', 'busy'].includes(sync?.state)) return false;
-  const age = now - sync.checked * 1000;
-  const version = html.match(/const APP_VERSION="([\d.]+)"/)?.[1];
-  return age >= -5000 && age <= 75000 && version && status.version === version &&
-    live.includes('const APP_VERSION="' + version + '"') && status.bot_version && status.bot_version !== version &&
-    (sync.state === 'current' || now - sync.since * 1000 <= 600000);
-}
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 // Сразу после автосбора зелёная проверка и серверный cron могут ещё не успеть за main.
 // Ждём только отставание по конкретному матчу и только при подтверждённом старом коммите.
 async function audit(source, run, load, calculate = offline,
-    sleep = pause, clock = Date.now) {
+    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), clock = Date.now) {
   const { plan, results, recap } = source, d = plan.days.at(-1);
-  let switchDeadline;
-  async function readServer() {
-    let data = await load();
-    while (switching(data, source.html)) {
-      switchDeadline ??= clock() + 90000;
-      const left = switchDeadline - clock();
-      if (left <= 0) break;
-      await sleep(Math.min(10000, left));
-      data = await load();
-    }
-    return data;
-  }
-  let snapshot = await readServer();
+  let snapshot = await load();
   const deadline = snapshot.now + 7 * 60000;
   const behind = () => snapshot.deployed?.behind && (snapshot.status.last_game < d ||
     !eq(snapshot.deployed.recap, recap) || !eq(snapshot.deployed.results[d], results[d]));
@@ -244,18 +218,17 @@ async function audit(source, run, load, calculate = offline,
       const left = deadline - clock();
       if (left <= 0) break;
       await sleep(Math.min(30000, left));
-      snapshot = await readServer();
+      snapshot = await load();
     }
     reports = await inspectAll(false);
   }
   return { now: snapshot.now, reports };
 }
 
-async function get(url, headers = {}, request = fetch, sleep = pause) {
+async function get(url, headers = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt) await sleep(10000);
     try {
-      const res = await request(url, { method: 'GET', headers: { ...headers, 'Cache-Control': 'no-cache' },
+      const res = await fetch(url, { method: 'GET', headers: { ...headers, 'Cache-Control': 'no-cache' },
         signal: AbortSignal.timeout(20000), redirect: 'error' });
       if (res.ok) return await res.text();
     } catch { /* Не печатаем ответ, URL и заголовки. */ }
@@ -308,7 +281,7 @@ async function main() {
   }
 }
 
-module.exports = { dates, history, inspect, audit, get };
+module.exports = { dates, history, inspect, audit };
 if (require.main === module) main().catch(e => {
   const why = { GET: 'нет свежего ответа источника после двух попыток', stale: 'устаревший или неполный ответ сервера',
     history: 'неполная история GitHub', workflow: 'не найдена задача сверки' };
