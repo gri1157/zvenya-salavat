@@ -1268,36 +1268,36 @@
   "s": {
    "79933f7014": {
     "mgr": 15,
-    "coach": 10,
+    "coach": 20,
     "agent": -5,
-    "tot": 20,
+    "tot": 30,
     "gf": 4,
     "ga": 2,
     "w": "S"
    },
    "b802591a77": {
     "mgr": 15,
-    "coach": 41,
+    "coach": 51,
     "agent": 15,
-    "tot": 71,
+    "tot": 81,
     "gf": 4,
     "ga": 1,
     "w": "S"
    },
    "a3386a5d09": {
     "mgr": 120,
-    "coach": 52,
+    "coach": 57,
     "agent": -5,
-    "tot": 167,
+    "tot": 172,
     "gf": 3,
     "ga": 6,
     "w": "O"
    },
    "80f548fd4a": {
     "mgr": 35,
-    "coach": 52,
+    "coach": 62,
     "agent": 0,
-    "tot": 87,
+    "tot": 97,
     "gf": 4,
     "ga": 2,
     "w": "S"
@@ -1313,18 +1313,18 @@
    },
    "c2eecb01f8": {
     "mgr": 15,
-    "coach": 61,
+    "coach": 71,
     "agent": 0,
-    "tot": 76,
+    "tot": 86,
     "gf": 3,
     "ga": 2,
     "w": "S"
    },
    "e145ddbb8a": {
     "mgr": 15,
-    "coach": 41,
+    "coach": 51,
     "agent": -5,
-    "tot": 51,
+    "tot": 61,
     "gf": 5,
     "ga": 2,
     "w": "S"
@@ -1358,9 +1358,9 @@
    },
    "f9298ace7b": {
     "mgr": 35,
-    "coach": 61,
+    "coach": 71,
     "agent": 0,
-    "tot": 96,
+    "tot": 106,
     "gf": 4,
     "ga": 2,
     "w": "S"
