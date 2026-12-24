@@ -99,5 +99,5 @@ async function main() {
   await b.close();
 }
 
-module.exports = { missing, constOf, needsStandings, NAMES };
+module.exports = { missing, constOf, needsStandings };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
