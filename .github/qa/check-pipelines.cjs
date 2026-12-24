@@ -122,7 +122,9 @@ assert.match(scripts['postgame-audit'], /postgame-audit\.cjs --plan[\s\S]*postga
 const auditPlan = audit.jobs.audit.steps.find(s => s.id === 'plan');
 assert.match(auditPlan.env.RELEASE, /workflow_run.name != 'Привратник данных'/);
 assert.match(auditPlan.run, /gate\.yml\/runs\?branch=main&event=push&head_sha=\$RELEASE/);
-assert.match(auditPlan.run, /run_attempt == 1 and \.status == "in_progress"/);
+assert.match(auditPlan.run, /run_attempt == 1 and .*in_progress.*queued.*pending/);
+assert.match(audit.concurrency.group, /Привратник данных.*'push'.*'postgame-audit-release'.*'postgame-audit'/);
+assert.equal(audit.concurrency['cancel-in-progress'], 'false');
 assert.ok(Number(audit.jobs.audit['timeout-minutes']) >= 15);
 assert.doesNotMatch(scripts['postgame-audit'], /git push|dispatches|qa\/score\.js|telegram/i);
 const bot = audit.jobs.bot;
