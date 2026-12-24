@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main, fetch-depth: 40 }
+        with: { ref: main }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Есть ли матчи без протокола
@@ -39,7 +39,6 @@ jobs:
         run: |
           cp index.html /tmp/old.html
           node .github/khl/khl_protocols.js index.html /tmp/khl.json
-          if [ -s /tmp/khl.json ]; then python3 .github/data/complete_roster.py index.html /tmp/khl.json; fi
           [ -s /tmp/khl.json ] && python3 .github/khl/kp_update.py index.html /tmp/khl.json --force   # в khl.json только матчи без протокола и неполные — их перезаписываем
           git status --porcelain index.html | grep -q . || { echo "SKIP=1" >> "$GITHUB_ENV"; echo "ничего не внесено"; }
       - name: Защита качества

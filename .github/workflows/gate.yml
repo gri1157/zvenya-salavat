@@ -5,21 +5,6 @@ name: Привратник данных
 on:
   schedule:
     - cron: '10 */3 * * *'
-  # После исправления сборщика не ждём следующего cron. Файлы данных сюда не входят.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/gate.yml'
-      - '.github/data/postgame_recovery.cjs'
-      - '.github/data/league_games.js'
-      - '.github/data/khl_calendar.cjs'
-      - '.github/data/match_fetch.js'
-      - '.github/data/add_game.py'
-      - '.github/data/complete_roster.py'
-      - '.github/data/myscore_to_khl.py'
-      - '.github/khl/khl_protocols.js'
-      - '.github/khl/khl-browser.js'
-      - '.github/khl/kp_update.py'
   workflow_dispatch:
 
 permissions:
@@ -36,10 +21,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: main }
       - name: Сверка
-        if: github.event_name != 'push'
         run: python3 .github/data/check_games.py index.html --json .github/data/need.json || true
       - name: Сохранить, если изменилось
-        if: github.event_name != 'push'
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
@@ -51,7 +34,7 @@ jobs:
 
   plan:
     needs: gate
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'schedule' || github.event_name == 'push')
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

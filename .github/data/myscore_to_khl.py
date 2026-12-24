@@ -30,7 +30,7 @@ def due(h, D, now=None):
     return (now or dt.datetime.now(dt.timezone.utc)) >= start + dt.timedelta(hours=WAIT_H)
 
 
-def convert(h, m, D, official=None):
+def convert(h, m, D):
     CAL, _, _ = A.const(h, 'CAL'); RAW, _, _ = A.const(h, 'RAW')
     cal = [c for c in CAL if c[0] == D]
     if not cal: raise A.Bad('нет матча %s в календаре' % D)
@@ -82,19 +82,6 @@ def convert(h, m, D, official=None):
         row = [flip(i), str(n), '1', z(r[c['Г']]), z(r[c['ПЕР']]), z(r[c['О']]), z(r[c['+/-']]), z(r[c['ШТР']]), str(ppg.get(i, 0)), str(shg.get(i, 0)),
                z(r[c['БР']]), z(r[c['ВБ']]), z(r[c['ВБВ']]), r[c['ВР']] if re.match(r'^\d+:\d\d$', r[c['ВР']]) else '-', z(r[c['СИЛ']]), z(r[c['БЛ']])]
         (d_rows if RAW[i][2] == 'D' else f_rows).append(row)
-    if official:
-        # Неполный хронометраж КХЛ не повод терять игроков в резервном составе.
-        expected = set()
-        for role in ('Защитники', 'Нападающие'):
-            boards = [t['rows'] for t in official['tables'] if t.get('ctx', [])[:1] == [role]
-                      and t['rows'] and t['rows'][0][:2] == ['Игрок', '№']]
-            if len(boards) != 2:
-                continue
-            table = boards[0 if home else 1]
-            col = table[0].index('И')
-            expected.update(int(r[1]) for r in table[1:] if len(r) > col and r[col] == '1')
-        if expected - {RAW[i][0] for i in seen}:
-            raise A.Bad('MyScore: в резервном составе отсутствуют игравшие по протоколу КХЛ')
     sc = m.get('sc') or []
     if len(sc) != 2: raise A.Bad('MyScore: нет итогового счёта')
     our, their = (sc[0], sc[1]) if home else (sc[1], sc[0])
@@ -151,9 +138,7 @@ def main():
         sys.exit(0 if due(h, sys.argv[3]) else 1)
     h = open(sys.argv[1], encoding='utf-8').read(); m = json.load(open(sys.argv[2], encoding='utf-8')); D = sys.argv[3]
     try:
-        path = sys.argv[5] if len(sys.argv) > 5 else None
-        official = json.load(open(path, encoding='utf-8')) if path and os.path.isfile(path) else None
-        raw = convert(h, m, D, official)
+        raw = convert(h, m, D)
     except A.Bad as e:
         print('MyScore → протокол не собран:', e); sys.exit(1)
     json.dump(raw, open(sys.argv[4], 'w', encoding='utf-8'), ensure_ascii=False)

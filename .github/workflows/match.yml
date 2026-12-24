@@ -53,7 +53,7 @@ jobs:
             if [ $ok = 0 ] && python3 .github/data/myscore_to_khl.py --due index.html $d; then
               echo "$d: протокола khl.ru нет — беру матч с MyScore"
               node .github/data/myscore.js index.html 1 --date $d --out /tmp/match/ms-$d.json \
-                && python3 .github/data/myscore_to_khl.py index.html /tmp/match/ms-$d.json $d /tmp/match/myscore-khl-$d.json /tmp/match/khl-$d.json \
+                && python3 .github/data/myscore_to_khl.py index.html /tmp/match/ms-$d.json $d /tmp/match/myscore-khl-$d.json \
                 && python3 .github/data/add_game.py index.html /tmp/match/myscore-khl-$d.json $d && ok=1 && SRC="$SRC MyScore"
             fi
             [ $ok = 1 ] || { echo "$d: не внесён — попробую в следующий раз (MyScore — через 12 часов после начала матча)"; break; }

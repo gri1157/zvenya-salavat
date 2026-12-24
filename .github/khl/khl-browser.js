@@ -79,7 +79,7 @@ const zvCompact = o => {
   return { id: +o.id, date, opp, h: H ? 1 : 0, P, GK, GKT, G, tm, ner, so: o.so ? o.so.slice(1) : null };
 };
 
-window.zvKHL = async (ids, includeTables = false) => {
+window.zvKHL = async ids => {
   const C = [], ND = {}, log = [];
   for (const id of ids) {
     let ok = false;
@@ -87,16 +87,7 @@ window.zvKHL = async (ids, includeTables = false) => {
       try {
         const f = await zvLoad('/game/1436/' + id + '/protocol/', 30000);
         await new Promise(r => setTimeout(r, 2500));
-        const raw = zvExtract(f.contentDocument, id);
-        const g = zvCompact(raw);
-        if (includeTables) {
-          const tables = [...raw.pl, ['Заброшенные шайбы', raw.goals], ['Буллиты', raw.so]];
-          for (const name of ['В неравных составах', 'Броски по воротам']) {
-            for (const rows of raw.team[name] || []) tables.push([name, rows]);
-          }
-          g.official = { id: g.id, title: raw.title,
-            tables: tables.filter(([,rows]) => rows).map(([name,rows]) => ({ctx:[name], rows})) };
-        }
+        const g = zvCompact(zvExtract(f.contentDocument, id));
         f.remove();
         for (const p of g.P) ND[p[0]] = p[1];
         for (const k of g.GK) ND[k[0]] = k[1];
