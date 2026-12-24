@@ -113,6 +113,9 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
   const leagueGames = leagueRows(league).filter(m => m.d === d), m = leagueGames[0];
   const stats = constOf(html, 'AH').filter(a => a[0] === d), a = stats[0];
   const rows = constOf(html, 'KP')[d] || [];
+  const absentTime = a?.[4]?.filter(r => r[1] === null).length || 0;
+  if (absentTime) notes.push('КХЛ пока не указала время на льду для ' + absentTime +
+    ' из ' + a[4].length + ' полевых. Опубликовано смен — ' + rows.reduce((n,r) => n + (r[7] || 0), 0));
   const homeFirst = (us, them) => g.h ? [us, them] : [them, us];
   expect(matches.length === 1 && calendar.length === 1 && calendar[0][2] === g.o && calendar[0][3] === g.h,
     statsBy, 'матч и календарь');
@@ -127,7 +130,8 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
     g?.dr?.every(id => rows.some(r => r[0] === id)) && rows.filter(r => r[8] > 0 && r[10] > 0).length >= 3;
   // Малое число смен остаётся ошибкой протокола, но не отменяет сверку уже рассчитанных очков.
   const mainReady = !errors.length && !pending.length && playersReady;
-  expect(playersReady && !todo(html, ufa(now).slice(0, 10)).includes(d), recapBy, 'полнота протокола КХЛ');
+  expect(playersReady && !absentTime && rows.length === g?.dr?.length &&
+    !todo(html, ufa(now).slice(0, 10)).includes(d), recapBy, 'полнота протокола КХЛ');
   const published = constOf(live, 'GAMES').filter(r => r.d === d);
   expect(published.length === 1 && eq(published, matches) && eq(constOf(live, 'AH').filter(r => r[0] === d), stats)
     && (!latest || status.last_game === d), statsBy, 'публикация матча и статистики');

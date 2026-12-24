@@ -21,6 +21,10 @@ function thin(html, today) {
   let KP; try { KP = JSON.parse(html.slice(ki + 9, ke).replace(/;\s*$/, '')) } catch (e) { return [] }
   // Даже при достаточной сумме смен в AH могут оставаться явные пропуски времени.
   const missingTimes = new Set();
+  const games = html.match(/^const GAMES=(\[.*\]);$/m);
+  if (games) for (const g of JSON.parse(games[1])) {
+    if (g.dr?.length < KP[g.d]?.length) missingTimes.add(g.d);
+  }
   const ah = html.match(/^const AH=(\[.*\]);$/m);
   if (ah) for (const [d,,,,rows] of JSON.parse(ah[1])) {
     if (rows?.some(r => r[1] === null)) missingTimes.add(d);
@@ -70,7 +74,7 @@ async function main() {
   }
   if (!ids.length) { await b.close(); fs.writeFileSync(out, ''); return }
   p.on('console', m => { if (m.type() === 'log') console.log(m.text()) });
-  const res = await p.evaluate(ids => zvKHL(ids), ids);
+  const res = await p.evaluate(ids => zvKHL(ids, true), ids);
   await b.close();
   const j = JSON.parse(res);
   if (!j.C.length) { console.log('ни один протокол не собран'); process.exit(1) }

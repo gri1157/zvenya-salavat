@@ -57,7 +57,8 @@ assert.deepEqual(trigger.push.branches, ['main']);
 assert.deepEqual(trigger.push.paths.slice().sort(), [
   '.github/workflows/gate.yml', '.github/data/postgame_recovery.cjs', '.github/data/league_games.js',
   '.github/data/match_fetch.js', '.github/data/add_game.py', '.github/data/myscore_to_khl.py',
-  '.github/data/khl_calendar.cjs', '.github/khl/khl_protocols.js', '.github/khl/kp_update.py'
+  '.github/data/khl_calendar.cjs', '.github/khl/khl_protocols.js', '.github/khl/kp_update.py',
+  '.github/data/complete_roster.py', '.github/khl/khl-browser.js'
 ].sort());
 assert.ok(!trigger.workflow_run && !trigger.pull_request);
 assert.match(plan.if, /github\.event_name == 'push'/);
@@ -75,6 +76,7 @@ assert.equal(plan.steps.at(-1).env, undefined);
 assert.match(scripts.gate, /actions\/runs\?branch=main&per_page=100[\s\S]+postgame_recovery\.cjs/);
 assert.doesNotMatch(scripts.gate, /dispatches/);
 assert.ok(files.check.on.workflow_run.workflows.includes(files.gate.name));
+assert.match(scripts['khl-protocols'], /khl_protocols\.js[\s\S]*complete_roster\.py[\s\S]*kp_update\.py[\s\S]*diff-report\.py[\s\S]*check\.js/);
 const { chain } = require('../data/postgame_recovery.cjs');
 const stages = ['league','match','khl-protocols','score'];
 for (const [i, task] of stages.entries()) assert.deepEqual(chain([task]), stages.slice(i));

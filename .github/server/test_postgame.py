@@ -114,8 +114,15 @@ class Postgame(unittest.TestCase):
         self.assertEqual((record["ok"], record["failed"]), (["1"], {"5": "blocked"}))
         self.assertNotIn("171", record["title"])
         self.sent.clear()
+        # После уточнения состава меняются очки тренера. Сохраняем ту же игровую дату.
+        points.update(coach=30, tot=181)
+        Path(api.RESULTS).write_text(json.dumps({day(-1): game}), encoding="utf8")
+        api._res.update(mtime=0, data={})
+        api._cache.clear()
+        self.assertEqual(api.results()[day(-1)]["s"]["p"]["tot"], 181)
         api.announce()
         self.assertFalse(self.sent)
+        self.assertEqual(api.load("delivery")["rows"].count(record), 1)
 
     def test_recap_and_shootout_files(self):
         self.assertFalse(api.razbor_tick(MORNING))
@@ -136,7 +143,10 @@ class Postgame(unittest.TestCase):
         self.assertTrue(all(not self.texts(n) for n in (1, 2, 4, 5)))
         api._cache.clear()
         self.assertFalse(api.shootout_tick(MORNING + 60))
+        Path(api.RAZBOR).write_text(json.dumps(dict(d=DAY, text="Уточнение", full=True)), encoding="utf8")
+        self.sent.clear()
         self.assertFalse(api.razbor_tick(MORNING + 60))
+        self.assertFalse(self.sent)
 
     def forecast_status(self, stamp):
         def readonly(*args, **kwargs):

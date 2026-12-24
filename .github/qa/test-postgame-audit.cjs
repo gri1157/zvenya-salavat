@@ -52,6 +52,10 @@ async function jobs(runs, outcome = 'success') {
   await fail(/матч и календарь/, { now: at('12:00'), html: missed, live: missed });
   await fail(/матч и календарь/, { html: page({ ...src, GAMES: [game, game] }) });
   await fail(/полнота/, { html: page({ ...src, KP: { [d]: src.KP[d].slice(1) } }) });
+  const incomplete = page({ ...src, AH: [[d,31,24,[['Вратарь']],[[0,null],[1,723],[2,932]]]] });
+  const missingIce = await check({html:incomplete, live:incomplete});
+  assert.match(missingIce.notes.join(), /время на льду для 1 из 3/);
+  assert.deepEqual(missingIce.errors, ['полнота протокола КХЛ']);
   await fail(/публикация/, { live: missed });
   await fail(/броски/, { html: page({ ...src, AH: [[d, 24, 31, [], []]] }) });
   await fail(/полный разбор/, { recap: { ...recap, text: 'Старый текст' } });

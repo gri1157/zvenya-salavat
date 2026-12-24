@@ -15,8 +15,10 @@ on:
       - '.github/data/khl_calendar.cjs'
       - '.github/data/match_fetch.js'
       - '.github/data/add_game.py'
+      - '.github/data/complete_roster.py'
       - '.github/data/myscore_to_khl.py'
       - '.github/khl/khl_protocols.js'
+      - '.github/khl/khl-browser.js'
       - '.github/khl/kp_update.py'
   workflow_dispatch:
 

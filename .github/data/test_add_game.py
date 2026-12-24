@@ -131,6 +131,19 @@ for D in ['2026-11-10', '2026-11-26']:
     _, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
     CAL, c1, c2 = A.const(x, 'CAL')
     if not any(c[0] == D for c in CAL): x = x[:c1] + A.jdump(sorted(CAL + [[D, '19:00', og['o'], og['h']]])) + x[c2:]
+    if D == '2026-11-10':
+        import complete_roster as C
+        official['id'] = 902245
+        incomplete = A.build(x, M.convert(x, shorter, D), D, D)[0]
+        fixed = C.complete(incomplete, x, shorter, official, D)
+        assert len(A.const(incomplete, 'GAMES')[0][-1]['dr']) == 19
+        assert len(A.const(fixed, 'GAMES')[0][-1]['dr']) == 20
+        assert fixed == C.complete(fixed, x, shorter, official, D)
+        changed, lo, hi = A.const(incomplete, 'SE')
+        changed[next(iter(changed))][1] += 1
+        edited = incomplete[:lo] + A.jdump(changed) + incomplete[hi:]
+        assert edited == C.complete(edited, x, shorter, official, D)
+        print('ок  дополнение состава MyScore данными КХЛ, повтор и защита от перезаписи правок')
     try:
         out, summary, notes = A.build(x, M.convert(x, m, D), D, '2026-11-28')
         ng = [g for g in A.const(out, 'GAMES')[0] if g['d'] == D][0]
