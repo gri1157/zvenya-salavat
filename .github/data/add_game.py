@@ -67,7 +67,7 @@ def parse_so(T, home):
     return {'r': att, 's': [fa, fb] if home else [fb, fa]}
 
 
-def build(h, raw, D, today):
+def build(h, raw, D, today, *, now=None):
     notes = []
     T = raw['tables']
     CAL, _, _ = const(h, 'CAL')
@@ -128,7 +128,20 @@ def build(h, raw, D, today):
                 return sec(t, who)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
                                 sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=toi_of(r, c), hit=num('СПр'), blk=num('БлБ')))
-    if len(zero) > 2: raise Bad('нет времени на льду у %d игроков (%s) — khl.ru ещё дописывает протокол' % (len(zero), ', '.join(zero)))
+    partial = len(zero) > 2
+    if partial:
+        # После тех же 12 часов, что и для MyScore, сохраняем весь официальный
+        # состав только при подтверждении матча архивом ниже. Время не угадываем.
+        from myscore_to_khl import due
+        if (raw.get('src') or not raw.get('id') or len(cal) != 1 or not cal[0][1] or not due(h, D, now)
+                or len(skaters) != 20 or len({s['n'] for s in skaters}) != 20
+                or len(avgi) != len(zero) or len(avgi) > 4 or 'const TOI_BAD=' not in h):
+            raise Bad('нет времени на льду у %d игроков — khl.ru ещё дописывает протокол' % len(zero))
+        for s in skaters:
+            if s['i'] in avgi:
+                s['toi'] = None
+        avgd = ['КХЛ не указала время на льду у %d полевых. Оставлены пропуски до уточнения.' % len(avgi)]
+        zero = []
     for w in zero:
         if not any(q.startswith(w + ':') for q in avgd): notes.append('%s: в протоколе «-» вместо времени на льду и пустая строка — на лёд не выходил, записан 0:00' % w)
     notes.extend(avgd)
@@ -144,6 +157,7 @@ def build(h, raw, D, today):
     gt = [t for t in T if t['ctx'] and t['ctx'][0] == 'Заброшенные шайбы']
     if not gt: raise Bad('нет таблицы голов')
     G = []; ph = pa = 0; so_us = so_them = 0
+    timeline = []
     for r in gt[0]['rows'][1:]:
         if len(r) < 9 or not re.match(r'^\d+:\d+$', r[3] or ''): continue
         per = int(r[1]) if r[1].isdigit() else 5
@@ -155,6 +169,7 @@ def build(h, raw, D, today):
         a, b = map(int, r[3].split(':'))
         if a + b != ph + pa + 1: raise Bad('счёт по ходу матча скачет: %s' % r[3])
         hs = a > ph; ph, pa = a, b
+        timeline.append([sec(r[2]), 0 if hs else 1])
         st = STR.get(r[4])
         if not st: raise Bad('незнакомое обозначение гола «%s»' % r[4])
         if hs == home:
@@ -215,6 +230,13 @@ def build(h, raw, D, today):
         R = t['rows']; j = [k for k, r in enumerate(R) if r == ['Всего']]
         tot.append(int(R[j[0] + 1][1]) if j else None)
     if len(tot) != 2 or None in tot: raise Bad('нет бросков по воротам')
+    if partial:
+        if (len(lc) != 1 or str(lc[0]['id']) != str(raw['id'])
+                or (lc[0]['h'], lc[0]['a']) != ((US, opp) if home else (opp, US))
+                or [r[:2] for r in lc[0].get('gl', [])] != timeline or lc[0]['sh'] != tot
+                or sum(s['sog'] for s in skaters) != tot[side]
+                or sum(s['pim'] for s in skaters) != lc[0]['pim'][side]):
+            raise Bad('неполное время на льду и нет подтверждения статистики в архиве КХЛ')
     sf, sa = (tot[0], tot[1]) if home else (tot[1], tot[0])
     # Пустые ворота входят в командные броски, но не в строку вратаря.
     if len(lc) == 1 and lc[0]['h' if home else 'a'] == US and lc[0]['a' if home else 'h'] == opp:
@@ -246,8 +268,10 @@ def build(h, raw, D, today):
     for s in skaters:
         r = RAW[s['i']]; gp = r[3]
         times = [v[1] for row in archive for v in (row[4] or []) if v[0] == s['i']]
-        prev = sum(times) if len(times) == gp else sec(r[8]) * gp
-        r[8] = mmss((prev + s['toi']) // (gp + 1))
+        if s['toi'] is not None:
+            known = [v for v in times if v is not None]
+            total, count = (sum(known), len(known)) if len(times) == gp else (sec(r[8]) * gp, gp)
+            r[8] = mmss((total + s['toi']) // (count + 1))
         r[3] = gp + 1
         r[4] += s['g']; r[5] += s['a']; r[6] += s['pm']; r[7] += s['pim']
     out = h[:rs] + '[' + ',\n '.join(jdump(r) for r in RAW) + ']' + h[re_:]
@@ -282,7 +306,7 @@ def build(h, raw, D, today):
         out = out[:mm.start()] + new + out[mm.end():]
     # INJ: кто сыграл — уже в строю
     INJ, is_, ie = const(out, 'INJ')
-    played = {RAW[s['i']][1] for s in skaters if s['toi'] > 0} | {g['app'] for g in goalies if g['toi'] > 0}
+    played = {RAW[s['i']][1] for s in skaters if (s['toi'] or 0) > 0} | {g['app'] for g in goalies if g['toi'] > 0}
     back = [n for n in INJ if n in played]
     for n in back: INJ.pop(n)
     if back: notes.append('сыграли и убраны из травмированных/«Тороса»: ' + ', '.join(back))
@@ -334,7 +358,7 @@ def build(h, raw, D, today):
             if (so_rec['s'][0] > so_rec['s'][1]) != (res == 'W'): notes.append('серия буллитов %d:%d не совпала с итогом матча' % tuple(so_rec['s']))
             SS, ss_, se_ = const(out, 'SOS'); SS[D] = so_rec
             out = out[:ss_] + jdump(SS) + out[se_:]
-    # игрокам без времени на льду записано их среднее — помечаем в TOI_BAD, чтобы приложение не считало его настоящим
+    # Отмечаем и старые оценки, и явные пропуски. Они не подтверждают игровое время.
     if avgi and 'const TOI_BAD=' in out:
         TB, ts, te = const(out, 'TOI_BAD')
         if TB.get(D) != 'all':

@@ -28,6 +28,7 @@ new = []
 for a in AH:
     d = a[0]
     if d in have or d <= last_pub or not a[4] or len(a[4]) < 17 or d not in G: continue
+    if any(r[1] is None for r in a[4]): continue  # нельзя определять звенья по неполным минутам
     g = G[d]
     F = sorted([r for r in a[4] if RAW[r[0]][2] == 'F'], key=lambda r: -r[1])
     D = sorted([r for r in a[4] if RAW[r[0]][2] == 'D'], key=lambda r: -r[1])

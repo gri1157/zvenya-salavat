@@ -1,12 +1,13 @@
 """Вносит официальные протоколы сайта КХЛ (скорость, пробег, время в большинстве и меньшинстве,
 кто на льду при голах, командные показатели) в константы KP, KG, KT файла index.html.
-Остальные данные не трогает.
+При догрузке заполняет только явно отмеченные пропуски времени на льду.
 
 Запуск: python3 .github/khl/kp_update.py index.html khl.json [--force]
 khl.json — то, что вернула функция zvKHL(...) из .github/khl/khl-browser.js: {"ND":{...},"C":[...]}.
 Без --force уже внесённые даты не перезаписываются.
 """
-import json, sys
+import json, math, sys
+from pathlib import Path
 
 src, data = sys.argv[1], sys.argv[2]
 force = '--force' in sys.argv
@@ -35,10 +36,71 @@ GAMES, _, _ = span('GAMES')
 KP, _, _ = span('KP')
 KG, _, _ = span('KG')
 KT, _, _ = span('KT')
-C = json.load(open(data, encoding='utf-8'))['C']
+source = json.load(open(data, encoding='utf-8'))
+C, names = source['C'], source.get('ND') or {}
+AH = span('AH')[0] if 'const AH=' in h else []
+unknown = span('TOI_BAD')[0] if 'const TOI_BAD=' in h else {}
+restored = set()
 KIND = {'РАВ': 'ev', 'БОЛ': 'pp', 'МЕН': 'sh'}
 year = {m: (2026 if m >= 8 else 2027) for m in range(1, 13)}
 done, skipped = [], []
+
+
+def surname(s):
+    s = s.lower().replace('ё', 'е')
+    return 'маджо' if s == 'маджио' else s
+
+
+def restore_toi(g, d):
+    # Только null, введённый сборщиком. Старые числовые оценки и отметку «all» сохраняем.
+    flags = unknown.get(d)
+    if not isinstance(flags, list) or not flags:
+        return
+    games = [m for m in GAMES if m['d'] == d]
+    history = [a for a in AH if a[0] == d]
+    if len(games) != 1 or len(history) != 1 or sum(x['date'] == g['date'] for x in C) != 1:
+        return
+    game, rows = games[0], history[0][4]
+    opponent = {'Торпедо': 'Торпедо НН', 'Драконы': 'Шанхай Дрэгонс', 'ХК Сочи': 'Сочи'}.get(g.get('opp'), g.get('opp'))
+    if not rows or not opponent or game['o'] != opponent or game['h'] != g.get('h') or game['h'] not in (0, 1):
+        return
+    try:
+        path = Path(__file__).resolve().parents[1] / 'data' / 'league-games.json'
+        match = json.loads(path.read_text(encoding='utf-8'))['g'][str(g['id'])]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    clubs = ['Салават Юлаев', opponent] if game['h'] else [opponent, 'Салават Юлаев']
+    if (not isinstance(match, dict) or match.get('d') != d or match.get('id') != g['id'] or
+            [match.get('h'), match.get('a')] != clubs):
+        return
+    # После удаления ФИО в zvKHL у полевого №, роль, ... секунды, смены, ... километры.
+    roster = sorted(game['dr'])
+    if (len(set(roster)) != len(roster) or sorted(r[0] for r in rows) != roster or
+            sorted(idx[p[0]] for p in g['P']) != roster):
+        return
+    for p in g['P']:
+        n = p[0]
+        who = names.get(str(n))
+        player = RAW[idx[n]]
+        if (sum(r[0] == n for r in RAW) != 1 or p[1] != player[2] or not isinstance(who, str) or
+                not who.strip() or surname(who.split()[0]) != surname(player[1].split()[-1])):
+            return
+    players = {idx[p[0]]: p for p in g['P']}
+    for r in rows:
+        i = r[0]
+        if i not in flags or r[1] is not None:
+            continue
+        p = players[i]
+        seconds, shifts, km = p[13], p[14], p[26]
+        if (type(seconds) is not int or seconds <= 0 or type(shifts) is not int or shifts <= 0 or
+                type(km) not in (int, float) or not math.isfinite(km) or km <= 0):
+            continue
+        r[1] = seconds
+        restored.add(i)
+        flags.remove(i)
+    if not flags:
+        del unknown[d]
+
 
 for g in C:
     dd, mm = g['date'].split('.')
@@ -78,7 +140,21 @@ for g in C:
     f = lambda v: float(v) if v not in ('', None) else 0
     KT[d] = [sec(vv[0][0]), sec(vv[1][0]), f(vv[0][1]), f(vv[1][1]), sec(cp[0][2]), sec(cp[1][2]), int(cp[0][1]), int(cp[1][1]),
              int(cp[0][0]), int(cp[1][0]), int(cp[0][3]), int(cp[1][3]), int(cp[0][4]), int(cp[1][4]), sec(tl[0][1]), sec(tl[0][2])]
+    restore_toi(g, d)
     done.append(d)
+
+if restored:
+    for i in restored:
+        times = [r[1] for a in AH for r in a[4] or [] if r[0] == i]
+        known = [t for t in times if t is not None]
+        if len(times) == RAW[i][3] and known and all(type(t) is int and t >= 0 for t in known):
+            minutes, seconds = divmod(sum(known) // len(known), 60)
+            RAW[i][8] = '%02d:%02d' % (minutes, seconds)
+    compact = lambda rows: json.dumps(rows, ensure_ascii=False, separators=(',', ':'))
+    for k, value in (('AH', compact(AH)), ('TOI_BAD', compact(unknown)),
+                     ('RAW', '[' + ',\n '.join(compact(r) for r in RAW) + ']')):
+        _, a, e = span(k)
+        h = h[:a] + value + h[e:]
 
 js = lambda v: json.dumps(dict(sorted(v.items())), ensure_ascii=False, separators=(',', ':'))
 for k, v in (('KP', KP), ('KG', KG), ('KT', KT)):

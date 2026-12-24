@@ -36,7 +36,7 @@ def returned_players(old, new):
             continue
         dressed = added[day].get('dr') or []
         for i, seconds, *_ in skaters:
-            if not (type(i) is int and 0 <= i < len(raw) and i in dressed and seconds > 0):
+            if not (type(i) is int and 0 <= i < len(raw) and i in dressed and seconds is not None and seconds > 0):
                 continue
             number, name, _, games = raw[i][:4]
             prior = before.get(name)

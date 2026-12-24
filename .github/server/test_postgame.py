@@ -52,6 +52,35 @@ class Postgame(unittest.TestCase):
     def texts(self, user):
         return [m["text"] for m in self.sent if m["chat_id"] == user]
 
+    def test_botcheck_recovery(self):
+        import io, runpy, contextlib
+        from time import time
+        st = dict(now=time(), started=time(), sent=[dict(t=time(), ok=1, fail=0, text="hidden", err=["private"])],
+                  checks=[dict(ok=True, name="Статистика")])
+        for key in ("ready", "missing", "stale", "delivery"):
+            state = json.loads(json.dumps(st))
+            if key == "missing":
+                state["checks"][0]["ok"] = False
+            if key == "stale":
+                state["now"] -= 300
+            if key == "delivery":
+                state["sent"][0].update(ok=0, fail=1)
+            out = io.StringIO()
+            with patch("sys.argv", ["botcheck.py", "https://example.test"]), \
+                    patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(state).encode())) as get, \
+                    patch("subprocess.run") as git, contextlib.redirect_stdout(out):
+                git.return_value.stdout = str(int(time()))
+                script = str(Path(__file__).with_name("botcheck.py"))
+                if key == "ready":
+                    runpy.run_path(script)
+                else:
+                    with self.assertRaises(SystemExit) as result:
+                        runpy.run_path(script)
+                    self.assertTrue(result.exception.code)
+                get.assert_called_once()
+                self.assertEqual(get.call_args[0][0].get_method(), 'GET')
+                self.assertNotRegex(out.getvalue(), 'hidden|private')
+
     def test_final_and_private_points(self):
         for uid, gf in [("1", 3), ("4", 2), ("5", 4)]:
             api.load("game")[uid] = {"picks": {DAY: dict(gf=gf, ga=gf - 1, w="S")}}

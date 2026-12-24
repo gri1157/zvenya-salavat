@@ -68,6 +68,16 @@ async function test() {
   await verify({ now: now + 3 * 86400e3 }, []);
   await verify({ now: now - 86400e3 }, []);
   const saved = {league: {g: {game: meta}}};
+  // Матч внесён через резерв раньше архива. Уточняем архив даже при пустом need.
+  const inserted = {html: page(true, false).replace('"gf":5', '"h":0,"o":"Ак Барс","gf":5'), need: {}};
+  await verify(inserted, ['league']);
+  await verify({...inserted, league: {g: {wrong: {...meta, h: 'Нефтехимик'}}}}, ['league']);
+  await verify({...inserted, runs: [run('season','in_progress')]}, []);
+  await verify({...inserted, ...saved}, ['khl-protocols']);
+  await verify({...inserted, ...saved, html: inserted.html.replace('"h":0','"h":1')}, ['khl-protocols']);
+  const home = {html: inserted.html.replace('"h":0','"h":1').replace('"Ак Барс",0', '"Ак Барс",1')};
+  await verify({...home, ...saved}, ['league']);
+  await verify({...home, league: {g: {game: {...meta, h:meta.a, a:meta.h}}}}, ['khl-protocols']);
   await verify(saved, ['match']);
   await verify({...saved, html: page(false, false, 0)}, ['league']);
   await verify({...saved, html: page(false, false, 0), runs: [run('league', 'queued')]}, []);

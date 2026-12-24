@@ -39,6 +39,7 @@ day_vhl	0.2	unittest	6	0	python3 .github/server/test_day_vhl.py
 teams	10.1	checks	197	0	python3 .github/server/test_teams.py
 chat	0.6	checks	91	0	python3 .github/server/test_chat.py
 khl	0.2	checks	5	0	node .github/khl/test_todo.js
+restore-toi	0.5	unittest	3	0	python3 .github/khl/test_restore_toi.py
 addgame	0.8	checks	17	0	python3 .github/data/test_add_game.py index.html
 availability	0.1	unittest	5	0	python3 .github/data/test_availability.py
 season	0.1	checks	18	0	node .github/data/test_season.js

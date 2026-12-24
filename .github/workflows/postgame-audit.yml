@@ -22,7 +22,9 @@ jobs:
   audit:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
+    outputs:
+      due: ${{ steps.plan.outputs.due }}
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, persist-credentials: false, fetch-depth: 40 }
@@ -32,10 +34,32 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/qa/postgame-audit.cjs --plan "$RUNNER_TEMP/postgame.json"
+          RELEASE: ${{ github.event_name == 'push' && github.sha || (github.event.workflow_run.event == 'push' && github.event.workflow_run.name != 'Привратник данных' && github.event.workflow_run.head_sha) || '' }}
+        run: |
+          # После одного релиза могут прийти push, score и razbor. У самого gate есть
+          # обязательная сверка по завершении, в том числе при ошибке сбора.
+          if [[ "$RELEASE" =~ ^[0-9a-f]{40}$ ]]; then
+            active=$(gh api "repos/{owner}/{repo}/actions/workflows/gate.yml/runs?branch=main&event=push&head_sha=$RELEASE" \
+              --jq '[.workflow_runs[] | select(.run_attempt == 1 and .status == "in_progress")] | length' || true)
+            if [[ "$active" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Сбор этого выпуска ещё идёт. Сверка подключена к завершению Привратника."
+              exit 0
+            fi
+          fi
+          node .github/qa/postgame-audit.cjs --plan "$RUNNER_TEMP/postgame.json"
       - name: Браузер для изолированной проверки
         if: steps.plan.outputs.due == 'true'
         run: npm install --no-save --no-audit --no-fund playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: Протокол, полный разбор и очки каждого участника
         if: steps.plan.outputs.due == 'true'
         run: node .github/qa/postgame-audit.cjs "$RUNNER_TEMP/postgame.json"
+
+  # После исправления сборщика проверяем бота и при неполной статистике КХЛ.
+  bot:
+    needs: audit
+    if: >-
+      !cancelled() && needs.audit.outputs.due == 'true' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Привратник данных' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.run_attempt == 1 && github.run_attempt == 1
+    uses: ./.github/workflows/botcheck.yml

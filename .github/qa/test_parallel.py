@@ -16,7 +16,7 @@ class ParallelTests(unittest.TestCase):
         jobs = parallel.load_checks()
         names = {j['name'] for j in jobs}
         self.assertTrue({'pipelines', 'bot-release', 'postflight', 'midnight', 'postgame-audit',
-                         'films-ui', 'delivery', 'group_delivery', 'live-tabs', 'check'} <= names)
+                         'films-ui', 'delivery', 'group_delivery', 'live-tabs', 'restore-toi', 'check'} <= names)
         for job in jobs:
             script = next(s for s in job['command'].split() if s.startswith('.'))
             self.assertTrue((parallel.ROOT / script).is_file(), script)

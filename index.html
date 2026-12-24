@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.226";
+const APP_VERSION="1.115.227";
 const UPDATED={n:11,date:"22 декабря 2026",table:"22 декабря",after:"матча с Динамо Мн (21 декабря, 1:5)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -4094,7 +4094,8 @@ function razbor(d){
     const top=Object.entries(pts).sort((p,q)=>(q[1][0]+q[1][1])-(p[1][0]+p[1][1])||q[1][0]-p[1][0]).filter(([,v])=>v[0]+v[1]>=2);
     if(top.length)lines.push(`Очки: ${top.map(([i,v])=>`${nm(+i)} ${v[0]}+${v[1]}`).join(", ")}.`)}
   if(a&&a[4]&&a[4].length){const pl4=a[4],mx=k=>pl4.slice().sort((p,q)=>q[k]-p[k])[0];
-    const t=mx(1),sh=mx(3),pm=mx(2);if(TOI_BAD[a[0]]!=="all")lines.push(`Больше всех времени — ${nm(t[0])} ${mmss(t[1])}.`);
+    const t=mx(1),sh=mx(3),pm=mx(2);if(pl4.every(r=>toiOK(a[0],r[0])))lines.push(`Больше всех времени — ${nm(t[0])} ${mmss(t[1])}.`);
+    else lines.push("КХЛ пока опубликовала время на льду не для всех игроков.");
     if(sh[3]>=4)lines.push(`Больше всех бросков — ${nm(sh[0])} (${sh[3]}).`);if(pm[2]>=2)lines.push(`Лучший плюс-минус — ${nm(pm[0])} (+${pm[2]}).`)}
   else lines.push("Протокол игроков ещё не внесён: время, броски и плюс-минус по игрокам появятся после обновления данных.");
   if(kp){const f=kp.filter(r=>r[10]>0&&r[8]>0).sort((p,q)=>q[8]-p[8])[0];if(f)lines.push(`Быстрее всех — ${nm(f[0])}: ${f1(f[8])} км/ч в среднем, ${f1(f[10])} км за матч.`)}

@@ -19,12 +19,18 @@ const MIN_KM = 40, MIN_SHIFTS = 300, RECHECK_DAYS = 5;
 function thin(html, today) {
   const ki = html.indexOf('const KP='), ke = html.indexOf('\n', ki);
   let KP; try { KP = JSON.parse(html.slice(ki + 9, ke).replace(/;\s*$/, '')) } catch (e) { return [] }
+  // Даже при достаточной сумме смен в AH могут оставаться явные пропуски времени.
+  const missingTimes = new Set();
+  const ah = html.match(/^const AH=(\[.*\]);$/m);
+  if (ah) for (const [d,,,,rows] of JSON.parse(ah[1])) {
+    if (rows?.some(r => r[1] === null)) missingTimes.add(d);
+  }
   const t = today ? new Date(today) : new Date();
   return Object.keys(KP).filter(d => {
     if ((t - new Date(d)) / 864e5 > RECHECK_DAYS) return false;
     const rows = KP[d] || [];
     const km = rows.reduce((a, r) => a + (+r[10] || 0), 0), sh = rows.reduce((a, r) => a + (+r[7] || 0), 0);
-    return rows.length > 0 && (km < MIN_KM || sh < MIN_SHIFTS);
+    return missingTimes.has(d) || (rows.length > 0 && (km < MIN_KM || sh < MIN_SHIFTS));
   });
 }
 function todo(html, today) {
