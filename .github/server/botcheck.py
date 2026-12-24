@@ -4,25 +4,45 @@
     python3 .github/server/botcheck.py https://72-56-92-163.sslip.io
 """
 import json
-import os
 import re
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from http.client import IncompleteRead
+from urllib.error import HTTPError, URLError
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 UFA = timezone(timedelta(hours=5))
 host = (sys.argv[1] if len(sys.argv) > 1 else "https://72-56-92-163.sslip.io").rstrip("/")
 fmt = lambda ts: datetime.fromtimestamp(ts, UFA).strftime("%d.%m %H:%M")
-try:
-    req = urllib.request.Request(host + "/api/public/status", headers={"Cache-Control": "no-cache"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        st = json.loads(r.read())
-except Exception as e:
-    print(f"✗ сервер не отвечает: {e}")
-    sys.exit(1)
+
+
+def read_status():
+    # При смене процесса шлюз ненадолго теряет соединение. Повторяем только чтение.
+    for delay in (10, 20, 0):
+        req = urllib.request.Request(host + "/api/public/status", headers={"Cache-Control": "no-cache"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())
+        except HTTPError as e:
+            e.close()
+            reason = f"HTTP {e.code}"
+            transient = e.code in (502, 503, 504)
+        except (OSError, IncompleteRead, ValueError) as e:
+            cause = e.reason if isinstance(e, URLError) else e
+            reason = type(cause).__name__
+            transient = isinstance(cause, (TimeoutError, socket.timeout, ConnectionError, IncompleteRead)) or (
+                isinstance(cause, socket.gaierror) and cause.errno == socket.EAI_AGAIN)
+        if not transient or not delay:
+            sys.exit(f"Не удалось прочитать статус бота ({reason})")
+        print(f"Статус бота временно недоступен ({reason}). Повторное чтение через {delay} с.")
+        time.sleep(delay)
+
+
+st = read_status()
 bad = []
 if not isinstance(st.get("now"), (int, float)) or abs(time.time() - st["now"]) > 120:
     sys.exit("Сервер не подтвердил свежесть статуса бота")
