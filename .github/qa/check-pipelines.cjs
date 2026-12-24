@@ -136,6 +136,8 @@ assert.match(bot.if, /needs.audit.outputs.due == 'true'/);
 assert.match(bot.if, /workflow_run.name == 'Привратник данных'/);
 assert.match(bot.if, /workflow_run.event == 'push'/);
 assert.ok('workflow_call' in files.botcheck.on);
+assert.deepEqual(files.botcheck.on.push, {branches: ['main'], paths: ['.github/server/botcheck.py']});
+assert.deepEqual(files.botcheck.on.schedule, [{cron: '7,37 * * * *'}]);
 assert.deepEqual(files.botcheck.permissions, {contents: 'read'});
 assert.equal(files.botcheck.jobs.check.steps[0].with['persist-credentials'], 'false');
 assert.match(scripts.botcheck, /server\/botcheck\.py/);
