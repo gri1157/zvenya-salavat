@@ -17,8 +17,8 @@ import owner_stats
 TTL = 30 * 60
 FEATURES = {"board": "Доска Pro", "vote": "Приём прогнозов", "recap": "Рассылка разбора"}
 CHATS = ("sal", "toros", "tolpar")
-ROLLBACK = {"version": "1.115.224", "base": "1.115.223",
-            "url": "https://github.com/gri1157/zvenya-salavat/compare/main...rollback/1.115.224-to-223?expand=1"}
+ROLLBACK = {"version": "1.115.225", "base": "1.115.224",
+            "url": "https://github.com/gri1157/zvenya-salavat/compare/main...rollback/1.115.225-to-224?expand=1"}
 ENTRY = {}
 MUTATE = threading.Lock()
 WAKE_SAL = threading.Event()

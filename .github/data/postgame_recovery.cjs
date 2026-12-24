@@ -1,6 +1,6 @@
 // Только диагностика. Допустимые цепочки ограничены в chain и gate.yml.
 const fs = require('node:fs');
-const { constOf, missing, needsStandings } = require('./match_fetch.js');
+const { constOf, missing, needsStandings, NAMES } = require('./match_fetch.js');
 const { todo } = require('../khl/khl_protocols.js');
 
 const writers = ['league', 'match', 'khl-protocols', 'myscore', 'farm', 'season', 'so'];
@@ -20,7 +20,40 @@ function available(job, runs, now) {
   });
 }
 
-async function plan({ html, need, league, recap, results, runs, seal, now }) {
+async function getCalendar(day) {
+  const from = Date.parse(day + 'T00:00:00+05:00') / 1000;
+  const query = new URLSearchParams({ 'q[start_at_gt_time_from_unixtime]': from,
+    'q[start_at_lt_time_from_unixtime]': from + 86400, order_direction: 'asc' });
+  const res = await fetch('https://khl.api.webcaster.pro/api/khl_mobile/events_v2.json?' + query,
+    { redirect: 'error', signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } });
+  if (!res.ok) throw Error('HTTP ' + res.status);
+  return res.json();
+}
+
+// Только подтверждение финала для существующей цепочки. Очки и статистику здесь не пишем.
+async function confirmed(game, html, season, getEvents) {
+  const club = 'Салават Юлаев';
+  const stage = Number(season?.src?.khl?.match(/\/calendar\/(\d+)\//)?.[1]);
+  const rows = season?.khl?.filter(([d,,h,a]) => d === game.d && (h === club || a === club));
+  if (!stage || rows?.length !== 1 || !getEvents) return false;
+  const [,time,home,away,,id] = rows[0];
+  const opponent = game.h ? away : home;
+  if (!Number.isInteger(id) || id <= 0 || (game.h ? home : away) !== club ||
+      (NAMES[opponent] || opponent) !== game.o) return false;
+  const cal = constOf(html, 'CAL').filter(([d]) => d === game.d);
+  if (cal.length !== 1 || (time && cal[0][1] && time !== cal[0][1])) return false;
+  const kickoff = Date.parse(game.d + 'T' + (time || cal[0][1]) + ':00+03:00');
+  if (!Number.isFinite(kickoff) || ufa(kickoff).slice(0,10) !== game.d) return false;
+  const matches = (await getEvents(game.d)).filter(r => r?.event?.khl_id === id);
+  if (matches.length !== 1) return false;
+  const e = matches[0].event;
+  const score = typeof e.score === 'string' && /^(\d{1,2}):(\d{1,2})$/.exec(e.score);
+  return e.outer_stage_id === stage && e.start_at === kickoff && e.game_state_key === 'finished' &&
+    e.team_a?.name === home && e.team_b?.name === away && (game.h ? e.team_a : e.team_b)?.khl_id === 38 &&
+    !!score && Number(score[1]) !== Number(score[2]);
+}
+
+async function plan({ html, need, league, recap, results, runs, seal, now, readSeason, getEvents }) {
   const local = ufa(now), today = local.slice(0, 10);
   const first = ufa(now - 3 * 86400e3).slice(0, 10);
   // Даём закончить игру после полуночи. Сегодняшний матч никогда не собираем.
@@ -35,6 +68,17 @@ async function plan({ html, need, league, recap, results, runs, seal, now }) {
     if (saved) return ready(needsStandings(html, pending) ? 'league' : 'match');
     // Повторно используем подтверждённую дату даже при неизменившемся need.json.
     if (need['нет_в_приложении']?.includes(absent.d)) return ready('league');
+    if (!available('league', runs, now)) return [];
+    // После тайм-аута Allhockey need.json может остаться пустым. Одного CAL недостаточно.
+    try {
+      if (await confirmed(absent, html, readSeason?.(), getEvents)) {
+        console.log('Финал подтверждён календарём КХЛ', absent.d);
+        return ['league'];
+      }
+    } catch {
+      console.warn('::warning::Не удалось сверить календарь КХЛ для ' + absent.d);
+    }
+    console.log('Нет подтверждения финала для ' + absent.d + ', ждём следующую сверку');
     return [];
   }
   const games = constOf(html, 'GAMES');
@@ -88,9 +132,10 @@ async function main() {
     html: fs.readFileSync('index.html', 'utf8'),
     need: read('.github/data/need.json'), league: read('.github/data/league-games.json'),
     recap: read('.github/data/razbor.json'), results: read('.github/data/results.json'),
-    runs: read(process.argv[2]).workflow_runs, seal: closed, now: Date.now()
+    runs: read(process.argv[2]).workflow_runs, seal: closed, now: Date.now(),
+    readSeason: () => read('.github/server/season.json'), getEvents: getCalendar
   }));
-  console.log(jobs.length ? 'Нужен резервный запуск ' + jobs.join(', ') : 'Резервный запуск не требуется');
+  console.log(jobs.length ? 'Нужен резервный запуск ' + jobs.join(', ') : 'Резервный запуск не назначен');
   fs.appendFileSync(process.env.GITHUB_OUTPUT, 'jobs=' + JSON.stringify(jobs) + '\n');
 }
 
