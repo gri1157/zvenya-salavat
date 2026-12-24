@@ -1,7 +1,7 @@
 // Никакой сети, токенов, рабочих прогнозов и записи результатов.
 'use strict';
 const assert = require('node:assert/strict');
-const { dates, history, inspect } = require('./postgame-audit.cjs');
+const { dates, history, inspect, audit } = require('./postgame-audit.cjs');
 const d = '2026-12-23', side = 'Салават Юлаев';
 const at = time => Date.parse('2026-12-24T' + time + ':00+05:00');
 const page = data => 'const APP_VERSION="1.0.0";\n' +
@@ -52,6 +52,10 @@ async function jobs(runs, outcome = 'success') {
   await fail(/матч и календарь/, { now: at('12:00'), html: missed, live: missed });
   await fail(/матч и календарь/, { html: page({ ...src, GAMES: [game, game] }) });
   await fail(/полнота/, { html: page({ ...src, KP: { [d]: src.KP[d].slice(1) } }) });
+  const incomplete = page({ ...src, AH: [[d,31,24,[['Вратарь']],[[0,null],[1,723],[2,932]]]] });
+  const missingIce = await check({html:incomplete, live:incomplete});
+  assert.match(missingIce.notes.join(), /время на льду для 1 из 3/);
+  assert.deepEqual(missingIce.errors, ['полнота протокола КХЛ']);
   await fail(/публикация/, { live: missed });
   await fail(/броски/, { html: page({ ...src, AH: [[d, 24, 31, [], []]] }) });
   await fail(/полный разбор/, { recap: { ...recap, text: 'Старый текст' } });
@@ -66,6 +70,41 @@ async function jobs(runs, outcome = 'success') {
   await fail(/покрытие/, { seal: {}, results: {} });
   const none = { seal: {}, results: {}, deployed: { recap, results: {} }, status: { ...base.status, forecast: { d, closed: 0, scored: 0, missing: 0 } } };
   assert.deepEqual((await check(none, { calc: {} })).errors, []);
+  // Успешный сбор после контрольного срока опередил публикацию. Все ответы и часы подменены.
+  const trigger = { ...run, head_branch: 'main' };
+  const old = { live: missed, deployed: { behind: true, recap: {}, results: {} },
+    status: { ...base.status, last_game: '2026-12-21', razbor: {} } };
+  async function rollout({ event = trigger, source = {}, before = old, after = {}, calc = rows } = {}) {
+    let elapsed = 0;
+    const load = async () => ({ status: base.status, live: base.live, seal: base.seal, deployed: base.deployed,
+      ...(elapsed ? after : before), now: at('15:40') + elapsed });
+    const { reports: [result] } = await audit({ ...base, ...source }, event, load,
+      async () => ({ calc, errors: 0, recap }), async ms => { elapsed += ms; assert(elapsed <= 420000); },
+      () => at('15:40') + elapsed);
+    return { elapsed, result };
+  }
+  assert.deepEqual(await rollout(), { elapsed: 30000, result: ok });
+  const expired = await rollout({ after: old });
+  assert.equal(expired.elapsed, 420000);
+  assert.match(expired.result.errors.join(), /публикация матча/);
+  const noPicks = await rollout({ source: none, before: { ...old, seal: {}, status: none.status }, after: none, calc: {} });
+  assert.equal(noPicks.elapsed, 30000);
+  assert.deepEqual(noPicks.result.errors, []);
+  const short = page({ ...src, KP: { [d]: src.KP[d].map((r,i) => i ? r : [...r.slice(0,7),79,...r.slice(8)]) } });
+  const partial = await rollout({ source: { html: short }, after: { live: short } });
+  assert.equal(partial.elapsed, 30000);
+  assert.deepEqual(partial.result.errors, ['полнота протокола КХЛ']);
+  assert.equal(partial.result.matched, 2);
+  const unsent = { status: { ...base.status, forecast: { ...base.status.forecast, sent: false } } };
+  assert.deepEqual((await rollout({ after: unsent })).result.errors, ['отметка отправки итогов']);
+  for (const args of [{ event: null }, { event: { ...trigger, conclusion: 'failure' } },
+    { event: { ...trigger, run_attempt: 2 } }, { event: { ...trigger, event: 'workflow_dispatch' } },
+    { before: unsent }, { before: { ...old, deployed: null } }, { source: { html: missed } },
+    { before: { ...old, status: none.status } }, { before: { ...old, deployed: { ...old.deployed, behind: false } } },
+    { source: { results: {} } }, { source: { recap: { ...recap, full: false } } },
+    { source: { plan: await jobs([]) } }, { calc: { first: rows.second, second: rows.first } }]) {
+    assert.equal((await rollout(args)).elapsed, 0);
+  }
   await fail(/автоматического внесения/, { plan: await jobs([run], 'skipped') });
   await fail(/ручное/, { plan: await jobs([{ ...run, event: 'workflow_dispatch' }]) });
   await fail(/ручное/, { plan: await jobs([{ ...run, run_attempt: 2 }]) });

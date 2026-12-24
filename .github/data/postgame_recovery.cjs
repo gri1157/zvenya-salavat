@@ -52,11 +52,11 @@ async function plan({ html, need, league, recap, results, runs, seal, now, readS
   const pending = missing(html, today);
   const absent = pending.find(g => g.d >= first);
   const ready = job => available(job, runs, now) ? [job] : [];
+  const archived = game => Object.values(league.g || {}).some(g => g.d === game.d &&
+    (game.h ? g.h : g.a) === 'Салават Юлаев' && (game.h ? g.a : g.h) === game.o);
   if (absent) {
-    const saved = Object.values(league.g || {}).some(g => g.d === absent.d &&
-      (absent.h ? g.h : g.a) === 'Салават Юлаев' && (absent.h ? g.a : g.h) === absent.o);
     // Сначала обновляем отстающую таблицу. После league сборщик запустится сам.
-    if (saved) return ready(needsStandings(html, pending) ? 'league' : 'match');
+    if (archived(absent)) return ready(needsStandings(html, pending) ? 'league' : 'match');
     // Повторно используем подтверждённую дату даже при неизменившемся need.json.
     if (need['нет_в_приложении']?.includes(absent.d)) return ready('league');
     if (!available('league', runs, now)) return [];
@@ -73,6 +73,14 @@ async function plan({ html, need, league, recap, results, runs, seal, now, readS
     return [];
   }
   const games = constOf(html, 'GAMES');
+  // MyScore может уже внести игру в GAMES, пока в архиве лиги нет протокола.
+  const calendar = constOf(html, 'CAL');
+  const gap = games.some(g => {
+    if (g.d < first || g.d >= today || !g.o || ![0, 1].includes(g.h)) return false;
+    const rows = calendar.filter(([d]) => d === g.d);
+    return rows.length === 1 && rows[0][2] === g.o && rows[0][3] === g.h && !archived(g);
+  });
+  if (gap) return ready('league');
   const game = games.at(-1), d = game?.d;
   if (!d || d < first || d >= today) return [];
   const jobs = [];

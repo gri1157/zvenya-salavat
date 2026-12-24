@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const cwd = path.join(__dirname, '..', 'workflows');
-const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-preview'];
+const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-preview', 'botcheck'];
 const parse = `import json, sys, yaml
 print(json.dumps({k: yaml.load(open(k + '.yml', encoding='utf8'), Loader=yaml.BaseLoader)
                   for k in sys.argv[1:]}))`;
@@ -51,6 +51,20 @@ assert.equal(preview.jobs.preview.steps[0].with['persist-credentials'],'false');
 assert.match(scripts['season-preview'],/season_build\.js index\.html --dry\s+git diff --exit-code HEAD/);
 const { plan } = files.gate.jobs;
 assert.equal(plan.needs, 'gate');
+const trigger = files.gate.on;
+assert.deepEqual(trigger.schedule, [{cron: '10 */3 * * *'}]);
+assert.deepEqual(trigger.push.branches, ['main']);
+assert.deepEqual(trigger.push.paths.slice().sort(), [
+  '.github/workflows/gate.yml', '.github/data/postgame_recovery.cjs', '.github/data/league_games.js',
+  '.github/data/match_fetch.js', '.github/data/add_game.py', '.github/data/myscore_to_khl.py',
+  '.github/data/khl_calendar.cjs', '.github/khl/khl_protocols.js', '.github/khl/kp_update.py',
+  '.github/data/complete_roster.py', '.github/khl/khl-browser.js'
+].sort());
+assert.ok(!trigger.workflow_run && !trigger.pull_request);
+assert.match(plan.if, /github\.event_name == 'push'/);
+assert.match(plan.if, /github\.run_attempt == 1/);
+assert.doesNotMatch(plan.if, /workflow_dispatch/);
+assert.equal(files.gate.concurrency['cancel-in-progress'], 'false');
 for (const job of [plan]) {
   assert.match(job.if, /github.event_name == 'schedule'/);
   assert.match(job.if, /github.ref == 'refs\/heads\/main'/);
@@ -62,6 +76,7 @@ assert.equal(plan.steps.at(-1).env, undefined);
 assert.match(scripts.gate, /actions\/runs\?branch=main&per_page=100[\s\S]+postgame_recovery\.cjs/);
 assert.doesNotMatch(scripts.gate, /dispatches/);
 assert.ok(files.check.on.workflow_run.workflows.includes(files.gate.name));
+assert.match(scripts['khl-protocols'], /khl_protocols\.js[\s\S]*complete_roster\.py[\s\S]*kp_update\.py[\s\S]*diff-report\.py[\s\S]*check\.js/);
 const { chain } = require('../data/postgame_recovery.cjs');
 const stages = ['league','match','khl-protocols','score'];
 for (const [i, task] of stages.entries()) assert.deepEqual(chain([task]), stages.slice(i));
@@ -97,6 +112,7 @@ for (const id of ['score', 'razbor']) {
   assert.ok(files[id].on.schedule.length);
   assert.match(files[id].jobs[id].if, /workflow_run\.conclusion == 'success'/);
 }
+assert.match(scripts.match, /myscore_to_khl\.py index\.html .*myscore-khl-\$d\.json \/tmp\/match\/khl-\$d\.json/);
 assert.match(scripts.score, /qa\/score\.js index\.html[\s\S]+git add \.github\/data\/results.json/);
 const audit = files['postgame-audit'];
 for (const parent of ['score', 'razbor', 'gate']) follows('postgame-audit', parent);
@@ -105,7 +121,25 @@ assert.equal(audit.jobs.audit.steps[0].with['persist-credentials'], 'false');
 assert.ok(audit.on.schedule.some(s => s.cron === '47 5,7,9,10,12,15 * * *'));
 assert.ok(!audit.on.workflow_dispatch && !audit.on.pull_request);
 assert.match(scripts['postgame-audit'], /postgame-audit\.cjs --plan[\s\S]*postgame-audit\.cjs "/);
+const auditPlan = audit.jobs.audit.steps.find(s => s.id === 'plan');
+assert.match(auditPlan.env.RELEASE, /workflow_run.name != 'Привратник данных'/);
+assert.match(auditPlan.run, /gate\.yml\/runs\?branch=main&event=push&head_sha=\$RELEASE/);
+assert.match(auditPlan.run, /run_attempt == 1 and .*in_progress.*queued.*pending/);
+assert.match(audit.concurrency.group, /Привратник данных.*'push'.*'postgame-audit-release'.*'postgame-audit'/);
+assert.equal(audit.concurrency['cancel-in-progress'], 'false');
+assert.ok(Number(audit.jobs.audit['timeout-minutes']) >= 15);
 assert.doesNotMatch(scripts['postgame-audit'], /git push|dispatches|qa\/score\.js|telegram/i);
+const bot = audit.jobs.bot;
+assert.equal(bot.needs, 'audit');
+assert.equal(bot.uses, './.github/workflows/botcheck.yml');
+assert.match(bot.if, /needs.audit.outputs.due == 'true'/);
+assert.match(bot.if, /workflow_run.name == 'Привратник данных'/);
+assert.match(bot.if, /workflow_run.event == 'push'/);
+assert.ok('workflow_call' in files.botcheck.on);
+assert.deepEqual(files.botcheck.permissions, {contents: 'read'});
+assert.equal(files.botcheck.jobs.check.steps[0].with['persist-credentials'], 'false');
+assert.match(scripts.botcheck, /server\/botcheck\.py/);
+assert.doesNotMatch(scripts.botcheck, /dispatches|git push/);
 const ci = files.check;
 assert.equal(ci.jobs.check.name, 'Автопроверка');
 assert.deepEqual(ci.on.push.branches, ['main']);

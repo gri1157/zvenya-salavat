@@ -93,12 +93,15 @@ function deployedData(commit) {
   if (!sha) return null;
   const load = file => JSON.parse(require('node:child_process').execFileSync('git',
     ['show', sha + ':.github/data/' + file + '.json'], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }));
-  try { return { results: load('results'), recap: load('razbor') }; }
-  catch { return null; }
+  try {
+    const behind = require('node:child_process').spawnSync('git',
+      ['merge-base', '--is-ancestor', sha, 'HEAD^'], { stdio: 'ignore' }).status === 0;
+    return { results: load('results'), recap: load('razbor'), behind };
+  } catch { return null; }
 }
 
 // У сервера и razbor.json одна ячейка последней игры. Очки и протокол проверяем по каждой дате.
-async function inspect(d, { html, league, results, recap, deployed, live, status, seal, plan, now }, calculate = offline) {
+async function inspect(d, { html, league, results, recap, deployed, live, status, seal, plan, now }, calculate = offline, checkDelay = false) {
   const errors = [], pending = [], notes = [];
   function expect(ok, minute, label) {
     if (!ok) (now >= next(d) + minute * 60000 ? errors : pending).push(label);
@@ -110,6 +113,9 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
   const leagueGames = leagueRows(league).filter(m => m.d === d), m = leagueGames[0];
   const stats = constOf(html, 'AH').filter(a => a[0] === d), a = stats[0];
   const rows = constOf(html, 'KP')[d] || [];
+  const absentTime = a?.[4]?.filter(r => r[1] === null).length || 0;
+  if (absentTime) notes.push('КХЛ пока не указала время на льду для ' + absentTime +
+    ' из ' + a[4].length + ' полевых. Опубликовано смен — ' + rows.reduce((n,r) => n + (r[7] || 0), 0));
   const homeFirst = (us, them) => g.h ? [us, them] : [them, us];
   expect(matches.length === 1 && calendar.length === 1 && calendar[0][2] === g.o && calendar[0][3] === g.h,
     statsBy, 'матч и календарь');
@@ -120,8 +126,11 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
     g.dr?.length && g.dr.every(id => a[4].some(r => r[0] === id)), statsBy, 'статистика игроков и броски');
   expect(g && m && g.g?.length === g.gf + g.ga - (g.x === 'Б' ? 1 : 0) &&
     eq(g.g.map(r => r[0]), m.gl?.map(r => Number(r[1] !== g.h))), statsBy, 'игровые голы без победного буллита');
-  expect(rows.length && new Set(rows.map(r => r[0])).size === rows.length &&
-    g?.dr?.every(id => rows.some(r => r[0] === id)) && rows.filter(r => r[8] > 0 && r[10] > 0).length >= 3 &&
+  const playersReady = rows.length && new Set(rows.map(r => r[0])).size === rows.length &&
+    g?.dr?.every(id => rows.some(r => r[0] === id)) && rows.filter(r => r[8] > 0 && r[10] > 0).length >= 3;
+  // Малое число смен остаётся ошибкой протокола, но не отменяет сверку уже рассчитанных очков.
+  const mainReady = !errors.length && !pending.length && playersReady;
+  expect(playersReady && !absentTime && rows.length === g?.dr?.length &&
     !todo(html, ufa(now).slice(0, 10)).includes(d), recapBy, 'полнота протокола КХЛ');
   const published = constOf(live, 'GAMES').filter(r => r.d === d);
   expect(published.length === 1 && eq(published, matches) && eq(constOf(live, 'AH').filter(r => r[0] === d), stats)
@@ -141,7 +150,8 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
   expect(full, recapBy, 'полный разбор и его текст');
   const matched = Object.keys(picks).filter(id => Number.isFinite(stored[id]?.tot) && eq(stored[id], ui?.calc[id])).length;
   const total = Object.keys(picks).reduce((sum, id) => sum + (Number.isFinite(stored[id]?.tot) ? stored[id].tot : 0), 0);
-  expect(!n || (g && result && ['gf','ga','o','h','x'].every(k => result[k] === g[k])), scoresBy, 'матч в результатах');
+  const sameGame = !n || (g && result && ['gf','ga','o','h','x'].every(k => result[k] === g[k]));
+  expect(sameGame, scoresBy, 'матч в результатах');
   expect(ui && count(stored) === n && count(ui.calc) === n && matched === n && ui.errors === 0,
     scoresBy, 'индивидуальные очки и вклад в рейтинг');
   expect(deployed && eq(deployed.results[d], result), scoresBy, 'очки в версии рабочего бота');
@@ -159,16 +169,60 @@ async function inspect(d, { html, league, results, recap, deployed, live, status
 
   const runs = plan.runs.filter(r => r.start >= next(d) && r.start < next(d) + day);
   const manual = [...new Set(runs.filter(r => r.manual).map(r => r.task))];
+  const matchedAt = Math.min(...runs.filter(r => r.stages.includes('match')).map(r => r.start));
+  const scored = !n || runs.some(r => r.start >= matchedAt && r.stages.includes('score'));
   if (manual.length) notes.push('ручной запуск или повтор в этот день — ' + manual.join(', '));
   if (next(d) < plan.enabled) notes.push('игра до введения правила, автоматический цикл не подтверждаем');
   else {
-    const matchedAt = Math.min(...runs.filter(r => r.stages.includes('match')).map(r => r.start));
     expect(Number.isFinite(matchedAt), scoresBy, 'нет автоматического внесения матча');
-    expect(!n || runs.some(r => r.start >= matchedAt && r.stages.includes('score')), scoresBy, 'нет автоматического расчёта очков после сбора');
+    expect(scored, scoresBy, 'нет автоматического расчёта очков после сбора');
     expect(!manual.length, scoresBy, 'проверить ручное вмешательство');
   }
   if (plan.inactive.length) errors.push('отключены задачи — ' + plan.inactive.join(', '));
-  return { d, errors, pending, notes, skaters: rows.length, full: !!full, matched, closed: n, total };
+  const report = { d, errors, pending, notes, skaters: rows.length, full: !!full, matched, closed: n, total };
+  // При отставании сервера проверяем, что main уже даёт правильные очки и текст разбора.
+  if (checkDelay && latest && errors.length && mainReady && sameGame && !manual.length && !plan.inactive.length &&
+      Number.isFinite(matchedAt) && scored && next(d) >= plan.enabled &&
+      recap.d === d && recap.full && recap.text && count(stored) === n &&
+      (f?.d === d ? f.closed === n : Object.hasOwn(seal, d))) {
+    const fresh = await calculate(html, d, picks, stored, now);
+    report.wait = fresh.recap?.d === d && fresh.recap.full && fresh.recap.text === recap.text &&
+      !fresh.errors && count(fresh.calc) === n &&
+      Object.keys(picks).every(id => Number.isFinite(stored[id]?.tot) && eq(stored[id], fresh.calc[id]));
+  }
+  return report;
+}
+
+// Сразу после автосбора зелёная проверка и серверный cron могут ещё не успеть за main.
+// Ждём только отставание по конкретному матчу и только при подтверждённом старом коммите.
+async function audit(source, run, load, calculate = offline,
+    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), clock = Date.now) {
+  const { plan, results, recap } = source, d = plan.days.at(-1);
+  let snapshot = await load();
+  const deadline = snapshot.now + 7 * 60000;
+  const behind = () => snapshot.deployed?.behind && (snapshot.status.last_game < d ||
+    !eq(snapshot.deployed.recap, recap) || !eq(snapshot.deployed.results[d], results[d]));
+  const automatic = run?.head_branch === 'main' && run.conclusion === 'success' && run.run_attempt === 1 &&
+    ['schedule', 'workflow_run', 'push'].includes(run.event);
+  async function inspectAll(checkDelay) {
+    const reports = [];
+    for (const date of plan.days) {
+      reports.push(await inspect(date, { ...source, ...snapshot }, calculate, checkDelay && !reports.some(r => r.errors.length)));
+    }
+    return reports;
+  }
+  let reports = await inspectAll(automatic && behind());
+  if (reports.at(-1)?.wait) {
+    const picks = snapshot.seal[d];
+    while (behind() && eq(snapshot.seal[d], picks)) {
+      const left = deadline - clock();
+      if (left <= 0) break;
+      await sleep(Math.min(30000, left));
+      snapshot = await load();
+    }
+    reports = await inspectAll(false);
+  }
+  return { now: snapshot.now, reports };
 }
 
 async function get(url, headers = {}) {
@@ -201,16 +255,18 @@ async function main() {
   const plan = json(process.argv[2]);
   const host = read('.github/server/host.txt').trim();
   if (!/^https:\/\/[A-Za-z0-9.-]+$/.test(host)) throw Error('host');
-  const live = await get(host + '/');
-  const seal = JSON.parse(await get(host + '/api/public/seal'));
-  const status = JSON.parse(await get(host + '/api/public/status'));
-  const now = Date.now();
-  if (!record(seal) || !Number.isFinite(status.now) || Math.abs(now - status.now * 1000) > 120000) throw Error('stale');
-  const deployed = deployedData(status.commit);
+  const run = process.env.GITHUB_EVENT_NAME === 'workflow_run' && process.env.GITHUB_RUN_ATTEMPT === '1' &&
+    json(process.env.GITHUB_EVENT_PATH).workflow_run;
   const results = json('.github/data/results.json'), recap = json('.github/data/razbor.json');
+  const { now, reports } = await audit({ html, league, results, recap, plan }, run, async () => {
+    const [live, picks, bot] = await Promise.all(['/', '/api/public/seal', '/api/public/status'].map(path => get(host + path)));
+    const status = JSON.parse(bot), seal = JSON.parse(picks), now = Date.now();
+    if (!record(seal) || !Number.isFinite(status.now) || Math.abs(now - status.now * 1000) > 120000) throw Error('stale');
+    return { live, seal, status, now, deployed: deployedData(status.commit) };
+  });
   report('## Послематчевая сверка · ' + ufa(now).replace('T', ' ') + ' по Уфе');
-  for (const d of plan.days) {
-    const a = await inspect(d, { html, league, results, recap, deployed, live, status, seal, plan, now });
+  for (const a of reports) {
+    const d = a.d;
     const state = a.errors.length ? 'Ошибка' : a.pending.length ? 'Ожидание' : 'Данные совпали';
     report('**' + d + ' · ' + state + '** · строк протокола ' + a.skaters +
       ' · полный разбор ' + (a.full ? 'есть' : 'не подтверждён') +
@@ -225,7 +281,7 @@ async function main() {
   }
 }
 
-module.exports = { dates, history, inspect };
+module.exports = { dates, history, inspect, audit };
 if (require.main === module) main().catch(e => {
   const why = { GET: 'нет свежего ответа источника после двух попыток', stale: 'устаревший или неполный ответ сервера',
     history: 'неполная история GitHub', workflow: 'не найдена задача сверки' };

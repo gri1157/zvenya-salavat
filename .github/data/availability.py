@@ -41,6 +41,8 @@ def reconcile(html, data):
     if not set(seconds) <= set(trip) or any(type(t) is not int or t < 0 for t in seconds.values()):
         raise ValueError('Проверьте выезд и время на льду')
     row, = [r for r in const(html, 'AH')[0] if r[0] == day]
+    if any(t is None for _, t, *_ in row[4]):
+        raise ValueError('Нет подтверждённого времени всех полевых для сверки состава')
     played = {raw[i][1]: t for i, t, *_ in row[4] if t > 0}
     played.update({n: t for n, t, *_ in row[3] if t > 0})
     if played != {n: t for n, t in seconds.items() if t > 0}:

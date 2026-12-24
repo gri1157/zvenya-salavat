@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -16,12 +17,15 @@ UFA = timezone(timedelta(hours=5))
 host = (sys.argv[1] if len(sys.argv) > 1 else "https://72-56-92-163.sslip.io").rstrip("/")
 fmt = lambda ts: datetime.fromtimestamp(ts, UFA).strftime("%d.%m %H:%M")
 try:
-    with urllib.request.urlopen(host + "/api/public/status", timeout=30) as r:
+    req = urllib.request.Request(host + "/api/public/status", headers={"Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=30) as r:
         st = json.loads(r.read())
 except Exception as e:
     print(f"✗ сервер не отвечает: {e}")
     sys.exit(1)
 bad = []
+if not isinstance(st.get("now"), (int, float)) or abs(time.time() - st["now"]) > 120:
+    sys.exit("Сервер не подтвердил свежесть статуса бота")
 print(f"Сервер: версия {st.get('version')}, коммит {st.get('commit')}, версия бота {st.get('bot_version')}, бот запущен {fmt(st['started'])}")
 print(f"Последний матч в приложении: {st.get('last_game')}; разбор на сервере: {st.get('razbor')}")
 if st.get("next"):
@@ -35,7 +39,7 @@ for k, v in (st.get("teams") or {}).items():  # сборная, «Торос», 
     print(f"{k}: ближайший матч — " + (f"{n['d']} с {n['o']}" + (f", начало {fmt(n['kickoff'])} по Уфе" if n.get("kickoff") else ", время не объявлено") if n else "не найден") + live)
 # версия на сервере против main (если запущено из репозитория)
 try:
-    main_v = re.search(r'APP_VERSION="([^"]+)"', open("index.html", encoding="utf8").read()).group(1)
+    main_v = re.search(r'APP_VERSION="([^"]+)"', Path("index.html").read_text(encoding="utf8")).group(1)
     age = time.time() - int(subprocess.run(["git", "log", "-1", "--format=%ct", "--", "index.html"], capture_output=True, text=True).stdout.strip() or 0)
     if st.get("version") != main_v and age > 40 * 60:
         bad.append(f"на сервере версия {st.get('version')}, в main {main_v} уже {int(age // 60)} мин")
@@ -48,11 +52,10 @@ for c in st.get("checks", []):
         bad.append(c["name"] + (f" — {c['detail']}" if c.get("detail") else ""))
 if not st.get("checks"):
     print("  (сейчас проверять нечего: матча не было)")
-print("\nПоследние рассылки в Телеграм (время по Уфе · подтверждено API/без подтверждения · начало текста):")
+print("\nПоследние рассылки в Телеграм (время по Уфе · подтверждено API/без подтверждения):")
 rows = st.get("sent", [])[-25:]
 for r in rows:
-    first = r["text"].replace("\n", " / ")[:90]
-    print(f"  {fmt(r['t'])} · {r['ok']}/{r['fail']}{' · ' + ', '.join(r['err']) if r.get('err') else ''} · {first}")
+    print(f"  {fmt(r['t'])} · {r['ok']}/{r['fail']}")
 failed = sum(r["fail"] for r in rows)
 if failed:
     print(f"::warning::В {sum(bool(r['fail']) for r in rows)} из {len(rows)} рассылок есть отправки без подтверждения Telegram. Всего таких отправок {failed}.")

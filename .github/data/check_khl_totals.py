@@ -49,7 +49,8 @@ def audit(html, club, roster):
                          sog=shots[1], fow=shots[5], toi_avg=minutes*60+secs), t)
         rows = [r for day in log for r in day[4] or [] if r[0] == i]
         check(name + ' · матчи', dict(gp=len(rows), sog=sum(r[3] for r in rows),
-              pm=sum(r[2] for r in rows), toi_avg=sum(r[1] for r in rows)//gp,
+              pm=sum(r[2] for r in rows), toi_avg=(sum(r[1] for r in rows)//gp
+                  if all(r[1] is not None for r in rows) else 'время опубликовано не полностью'),
               g=sum(1 for g in games for e in g['g'] if e[0] and i == e[2]),
               a=sum(1 for g in games for e in g['g'] if e[0] and i in e[3:5])), t)
     # В сводке КХЛ статистика после перехода суммируется по клубам.

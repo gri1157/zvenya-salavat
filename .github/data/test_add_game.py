@@ -76,13 +76,74 @@ bad += not ok2; print(('ок  ' if ok2 else 'НЕТ ') + '«-» у игравш�
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'много «-» во времени на льду — протокол не готов, ничего не пишется')
 # запасной путь: матч по MyScore (буллиты 10.11, овертайм 26.11) даёт тот же счёт, исход, состав и голы, что протокол khl.ru
 import myscore_to_khl as M
+for D, game_id in [('2026-11-10', 902245), ('2026-11-12', 902252)]:
+    # Публичные матчи с 20 полевыми. Как 23.12, у троих есть броски, но нет времени.
+    doc = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
+    _, start, end = A.const(doc, 'AH')
+    doc = doc[:start] + A.jdump([a for a in AH if a[0] < D]) + doc[end:]
+    source = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+    source['id'] = game_id
+    home = next(g['h'] for g in GAMES if g['d'] == D)
+    cut = []
+    for role in ('Защитники', 'Нападающие'):
+        board = [t['rows'] for t in source['tables'] if t['ctx'][:1] == [role]][1-home]
+        head = board[0]
+        for r in board[1:]:
+            if len(cut) < 3 and r[2] == '1' and (r[head.index('БВ')] or '0').isdigit() and int(r[head.index('БВ')] or '0') > 0:
+                r[head.index('ВП/И')] = '-'
+                cut.append(r)
+    assert len(cut) == 3
+    early = A.dt.datetime.fromisoformat(D + 'T23:00:00+05:00')
+    late = early + A.dt.timedelta(hours=13)
+    for invalid, stamp in [(source, early), (dict(source, id=game_id+1), late), (dict(source, src='myscore'), late)]:
+        try:
+            A.build(doc, invalid, D, '2026-11-13', now=stamp)
+        except A.Bad:
+            continue
+        raise AssertionError('преждевременное или неподтверждённое добавление')
+    result, _, _ = A.build(doc, source, D, '2026-11-13', now=late)
+    roster = A.const(result, 'AH')[0][-1][4]
+    flags = A.const(result, 'TOI_BAD')[0][D]
+    assert len(roster) == 20 and len(flags) == 3 and flags == sorted(r[0] for r in roster if r[1] is None)
+    assert all(A.const(result, 'RAW')[0][i][8] == A.const(doc, 'RAW')[0][i][8] for i in flags)
+    try:
+        A.build(result, source, D, '2026-11-13', now=late)
+    except A.Bad:
+        pass
+    else:
+        raise AssertionError('повтор игры')
+    print('ок  КХЛ %s — 20 игроков, три пропуска времени, повтор отклонён' % D)
 for D in ['2026-11-10', '2026-11-26']:
     m = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'myscore-%s.json' % D), encoding='utf-8'))
+    if D == '2026-11-10':
+        official = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'khl-%s.json' % D), encoding='utf-8'))
+        shorter = copy.deepcopy(m)
+        rows = next(t['rows'] for t in shorter['tables'] if t['head'][0].upper() == 'ИГРОК')
+        rows.remove(next(r for r in rows if 'САЛ' in r))
+        try:
+            M.convert(h, shorter, D, official)
+        except A.Bad as err:
+            assert 'отсутствуют игравшие' in str(err)
+        else:
+            raise AssertionError('в MyScore пропущен игрок КХЛ')
     og = [g for g in GAMES if g['d'] == D][0]
     x = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]
     _, a1, a2 = A.const(x, 'AH'); x = x[:a1] + A.jdump([a for a in AH if a[0] < D]) + x[a2:]
     CAL, c1, c2 = A.const(x, 'CAL')
     if not any(c[0] == D for c in CAL): x = x[:c1] + A.jdump(sorted(CAL + [[D, '19:00', og['o'], og['h']]])) + x[c2:]
+    if D == '2026-11-10':
+        import complete_roster as C
+        official['id'] = 902245
+        incomplete = A.build(x, M.convert(x, shorter, D), D, D)[0]
+        fixed = C.complete(incomplete, x, shorter, official, D)
+        assert len(A.const(incomplete, 'GAMES')[0][-1]['dr']) == 19
+        assert len(A.const(fixed, 'GAMES')[0][-1]['dr']) == 20
+        assert fixed == C.complete(fixed, x, shorter, official, D)
+        changed, lo, hi = A.const(incomplete, 'SE')
+        changed[next(iter(changed))][1] += 1
+        edited = incomplete[:lo] + A.jdump(changed) + incomplete[hi:]
+        assert edited == C.complete(edited, x, shorter, official, D)
+        print('ок  дополнение состава MyScore данными КХЛ, повтор и защита от перезаписи правок')
     try:
         out, summary, notes = A.build(x, M.convert(x, m, D), D, '2026-11-28')
         ng = [g for g in A.const(out, 'GAMES')[0] if g['d'] == D][0]
