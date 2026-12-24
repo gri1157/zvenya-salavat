@@ -4,7 +4,6 @@
 // Без ИИ. Каждый раз догружает только новые сыгранные матчи. Сверяет суммы с официальной таблицей LTS.
 const fs = require('fs');
 const path = require('path');
-const { getCalendar, getEvent } = require('./khl_calendar.cjs');
 
 const SEASON = 1436;
 const CACHE = path.join(__dirname, 'league-games.json');
@@ -161,50 +160,6 @@ function compact(id, raw, fin) {
   };
 }
 
-// Если в HTML нет штрафных минут, берём только явные итоги того же финала КХЛ.
-// Пустой список удалений или нули игроков сами по себе не подтверждают ноль команды.
-async function confirmMinutes(g, calendar = getCalendar, details = getEvent) {
-  if (!g.pim.includes(null)) return g.pim;
-  const sameGame = e => e?.khl_id === g.id && e.outer_stage_id === SEASON &&
-    e.game_state_key === 'finished' && e.score === g.s.join(':') &&
-    nm(e.team_a?.name) === g.h && nm(e.team_b?.name) === g.a &&
-    Number.isSafeInteger(e.start_at) && new Date(e.start_at + 5 * 3600e3).toISOString().slice(0,10) === g.d;
-  const rows = (await calendar(g.d)).filter(r => r?.event?.khl_id === g.id);
-  const card = rows[0]?.event;
-  if (rows.length !== 1 || !sameGame(card) || !Number.isSafeInteger(card.id) || card.id <= 0) return g.pim;
-  const { event } = await details(card.id);
-  if (!sameGame(event) || event.id !== card.id || event.start_at !== card.start_at ||
-      !Array.isArray(event.violations)) return g.pim;
-  const teams = [event.team_a, event.team_b];
-  const ids = [card.team_a.id, card.team_b.id];
-  if (!ids.every(id => Number.isSafeInteger(id) && id > 0) || ids[0] === ids[1]) return g.pim;
-  const sum = [0, 0];
-  for (const v of event.violations) {
-    const side = ids.indexOf(v.violator?.team_id);
-    if (side < 0 || !Number.isInteger(v.penalty_time) || v.penalty_time <= 0) return g.pim;
-    sum[side] += v.penalty_time;
-  }
-  for (const [side, team] of teams.entries()) {
-    if (team.id !== ids[side] || team.pim !== sum[side] ||
-        (g.pim[side] !== null && g.pim[side] !== team.pim)) return g.pim;
-    if (g.pim[side] !== null) continue;
-    const players = team.players;
-    if (!Array.isArray(players) || players.length < 17) return g.pim;
-    let minutes = 0;
-    const numbers = new Set();
-    for (const player of players) {
-      const number = player.shirt_number;
-      if (!Number.isInteger(number) || number <= 0 || numbers.has(number)) return g.pim;
-      numbers.add(number);
-      const stats = player.match_stats?.filter(x => x.id === 'pim');
-      if (stats?.length !== 1 || !Number.isInteger(stats[0].val) || stats[0].val < 0) return g.pim;
-      minutes += stats[0].val;
-    }
-    if (minutes !== team.pim) return g.pim;
-  }
-  return sum;
-}
-
 // Проверка одной записи
 function check(g) {
   const bad = [];
@@ -293,7 +248,6 @@ async function main() {
         await p.waitForSelector('table', { state: 'attached', timeout: 30000 });
         await p.waitForTimeout(800);
         const g = compact(id, await p.evaluate(pageTables), fin[id]);
-        g.pim = await confirmMinutes(g);
         const bad = check(g);
         if (bad.length) throw new Error(bad.join('; '));
         games[id] = g; ok = true;
@@ -314,5 +268,5 @@ async function main() {
   console.log(`LGM записана: ${Object.keys(games).length} матчей`);
 }
 
-module.exports = { confirmMinutes, pageTables, compact, check, write, crossCheck, COLS };
+module.exports = { pageTables, compact, check, write, crossCheck, COLS };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });

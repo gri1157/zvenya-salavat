@@ -43,15 +43,6 @@ def convert(h, m, D):
 
     def raw_of(name):
         s = sur(name); ids = by.get(s, [])
-        # КХЛ 902384 и MyScore пишут «Маджио», в RAW у этого нападающего «Маджо».
-        if s in ('маджо', 'маджио'):
-            ids = by.get('маджо', []) + by.get('маджио', [])
-            if len(ids) == 1:
-                n, full, role = RAW[ids[0]][:3]
-                if (norm(name).split() not in ([s, 'м.'], [s, 'мэттью']) or
-                        norm(full) not in ('мэттью маджо', 'мэттью маджио') or n != 81 or role != 'F' or
-                        sum(r[0] == n for r in RAW) != 1):
-                    raise A.Bad('MyScore: не подтверждено соответствие нападающему №81')
         if not ids and re.match(r'^[a-z]', s):
             ids = [i for i, r in enumerate(RAW) if lat(r[1].split()[-1])[:6] == lat(s)[:6]]
         if len(ids) != 1: raise A.Bad('MyScore: игрока «%s» нет в составе приложения (или он не один)' % name)
@@ -72,12 +63,9 @@ def convert(h, m, D):
         if x['sub'] == 'Меньшинство': shg[i] = shg.get(i, 0) + 1
     SKH = ['Игрок', '№', 'И', 'Ш', 'А', 'О', '+/-', 'Штр', 'ШБ', 'ШМ', 'БВ', 'Вбр', 'ВВбр', 'ВП/И', 'СПр', 'БлБ']
     d_rows, f_rows = [SKH], [SKH]
-    seen = set()
     for r in sk['rows']:
         if len(r) != len(H) or r[c['КОМАНДА']] != 'САЛ': continue
         i = raw_of(r[0]); n = RAW[i][0]
-        if i in seen: raise A.Bad('MyScore: повтор игрока в таблице полевых')
-        seen.add(i)
         if not n: raise A.Bad('MyScore: у %s нет номера в составе приложения' % RAW[i][1])
         row = [flip(i), str(n), '1', z(r[c['Г']]), z(r[c['ПЕР']]), z(r[c['О']]), z(r[c['+/-']]), z(r[c['ШТР']]), str(ppg.get(i, 0)), str(shg.get(i, 0)),
                z(r[c['БР']]), z(r[c['ВБ']]), z(r[c['ВБВ']]), r[c['ВР']] if re.match(r'^\d+:\d\d$', r[c['ВР']]) else '-', z(r[c['СИЛ']]), z(r[c['БЛ']])]
