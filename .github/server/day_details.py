@@ -40,9 +40,10 @@ def resolve(api, lg, date, home, away, now):
 def _read(lg, row, now):
     if lg != "vhl":
         return day_mobile.load(lg, row, now, ds.fetch)
-    gid = ds.board.vhl_id(row)
-    if gid:
-        return day_vhl.load(row, gid, now, ds.fetch)
+    key = ds.key(lg, row)
+    gids = [gid for gid, info in ds.board.mapping.copy().items() if info[0] == key and gid.isdigit()]
+    if len(gids) == 1:
+        return day_vhl.load(row, gids[0], now, ds.fetch)
 
 
 def _verified(game, row, date):

@@ -13,8 +13,6 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-import league_reads
-
 MSK = timezone(timedelta(hours=3))
 LEAGUES = ("khl", "vhl", "mhl")
 STAGE = {"khl": 1436, "mhl": 1440}
@@ -28,17 +26,6 @@ FRESH = 150
 LIMIT = 10_000_000
 
 
-def match_title(page, row):
-    """Заголовок текстовой трансляции ВХЛ/МХЛ, включая дни 6 и 06."""
-    title = re.search(r"<title>(.*?)</title>", page, re.S)
-    if not title:
-        return False
-    d = datetime.fromisoformat(row[0])
-    end = f" {MONTHS[d.month - 1][:3]} {d.year}: {row[2]}-{row[3]} (онлайн трансляция)"
-    return html.unescape(title[1]).strip().endswith((
-        f"Игра номер {row[5]} {d.day}" + end, f"Игра номер {row[5]} {d.day:02d}" + end))
-
-
 def key(lg, row):
     # Номер ВХЛ/МХЛ может совпадать с номером в другой лиге. При переносе не берём чужой счёт.
     return "|".join((lg, row[0], str(row[5]), row[2], row[3]))
@@ -49,24 +36,10 @@ def pair(s):
     return list(map(int, m.groups())) if m else None
 
 
-def fetch(url, *, timeout=9, limit=LIMIT, urgent=False):
-    def download():
-        return _download(url, timeout, limit)
-
-    if ("/event_v2.json?id=" in url or "/events_v2.json?" in url or url.startswith((ONLINE, "https://text.mhl.khl.ru/"))
-            and url.endswith(".html")):
-        data = league_reads.read(url, download, urgent=urgent)
-    else:
-        data = download()
-    if len(data) > limit:
-        raise ValueError("response too large")
-    return data.decode("utf-8")
-
-
-def _download(url, timeout, limit):
+def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ZvenyaCalendar/1.0)",
                                               "Cache-Control": "no-cache", "Accept-Encoding": "gzip"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=9) as r:
         if url != CAL:
             age = int(r.headers.get("Age") or 0)
             if r.headers.get("Date"):
@@ -74,34 +47,18 @@ def _download(url, timeout, limit):
             if age > FRESH:
                 raise ValueError("stale scoreboard")
         stream = gzip.GzipFile(fileobj=r) if r.headers.get("Content-Encoding") == "gzip" else r
-        data = stream.read(limit+1)
-        if len(data) > limit:
+        data = stream.read(LIMIT+1)
+        if len(data) > LIMIT:
             raise ValueError("response too large")
-        return data
+        return data.decode("utf-8")
 
 
-def mobile_url(lg, day, through=None):
+def mobile_url(lg, day):
     start = int(datetime.fromisoformat(day).replace(tzinfo=MSK).timestamp())
-    end = int(datetime.fromisoformat(through).replace(tzinfo=MSK).timestamp()) if through else start
     query = urllib.parse.urlencode({"q[start_at_gt_time_from_unixtime]": start-1,
-                                    "q[start_at_lt_time_from_unixtime]": end+86400,
+                                    "q[start_at_lt_time_from_unixtime]": start+86400,
                                     "order_direction": "asc"})
     return "https://khl.api.webcaster.pro/api/" + lg + "_mobile/events_v2.json?" + query
-
-
-def _references(lg, items):
-    # Не переносим в справочник счёт, статистику, составы и медиассылки.
-    for item in items:
-        event = item.get("event") if isinstance(item, dict) else None
-        if not isinstance(event, dict) or event.get("outer_stage_id") != STAGE[lg]:
-            continue
-        ref = {k: event.get(k) for k in ("id", "khl_id", "outer_stage_id", "start_at", "game_state_key")}
-        for side in ("team_a", "team_b"):
-            team = event.get(side)
-            if isinstance(team, dict):
-                ref[side] = {k: team.get(k) for k in ("id", "khl_id", "name")}
-        if "team_a" in ref and "team_b" in ref:
-            yield ref
 
 
 def mobile(lg, fixtures, events, now):
@@ -238,23 +195,11 @@ class Board:
             self.mapping = json.loads(SEED.with_name("vhl_scoreboard.json").read_text(encoding="utf-8"))
         except (ValueError, OSError):
             self.mapping = {}
-        self.fixtures = {}
         self.due = {}
         self.pending_scores = {}
         self.retracted_scores = {}
         self.path = None
         self.dirty = False
-
-    def recent(self, lg, day, now=None):
-        """Только привязка к протоколу. Счёт и события из неё не подтверждаем."""
-        now = time.time() if now is None else now
-        at, events = self.fixtures.get((lg, day), (0, ()))
-        return events if 0 <= now - at < FRESH else ()
-
-    def vhl_id(self, row):
-        target = key("vhl", row)
-        ids = [gid for gid, info in self.mapping.copy().items() if info[0] == target and gid.isdigit()]
-        return ids[0] if len(ids) == 1 else None
 
     def restore(self, directory):
         self.path = Path(directory) / "day_score_finals.json"
@@ -319,7 +264,6 @@ class Board:
         # Для игр на стыке суток учитываем дату начала по Москве и вчерашнюю сетку.
         today = datetime.fromtimestamp(now, MSK).date()
         days = [(today-timedelta(days=1)).isoformat(), today.isoformat()]
-        self.fixtures = {k: v for k, v in self.fixtures.items() if k[1] in days}
         if now >= self.due.get("calendar", 0):
             self.due["calendar"] = now + 300
             try:
@@ -360,9 +304,7 @@ class Board:
                 self.due[tag] = now + (25 if active else 600)
                 try:
                     if lg != "vhl":
-                        items = json.loads(get(mobile_url(lg, d)))
-                        parsed = mobile(lg, games, items, now)
-                        self.fixtures[tag] = now, tuple(_references(lg, items))
+                        parsed = mobile(lg, games, json.loads(get(mobile_url(lg, d))), now)
                     else:
                         # Главная страница лиги сохраняет итоги и после смены игрового дня.
                         if active:

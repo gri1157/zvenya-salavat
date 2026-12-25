@@ -1,48 +1,9 @@
 """Данные официальных таблиц в сокращённом виде. Без сети и вызова бота."""
-import json
-import tempfile
 import unittest
-from datetime import datetime
-from pathlib import Path
-from unittest.mock import patch
 import farm_protocols as farm
 
 
 class Protocols(unittest.TestCase):
-    def test_batch_keeps_both_protocols_and_recovers_missing_day(self):
-        # Две даты одного соперника. Общий список заменяет только поиск номеров.
-        days = ["2026-12-06", "2026-12-08"]
-        rows = [[d, "17:00", "Салават Юлаев", "Северсталь", "Уфа", 902348+i] for i,d in enumerate(days)]
-        events = []
-        for i, row in enumerate(rows):
-            player = dict(name="Вязовой Семён", match_stats=[dict(id="toi", val=60)])
-            events.append(dict(event=dict(start_at=int(datetime.fromisoformat(row[0]+"T17:00:00+03:00").timestamp())*1000,
-                id=3001551+i, khl_id=row[5], outer_stage_id=1436, game_state_key="finished",
-                team_a=dict(id=32, name=row[2], players=[player]), team_b=dict(id=42, name=row[3]))))
-        full = farm.ds.mobile_url("khl", *days)
-        def get(url):
-            calls.append(url)
-            if url == full:
-                return json.dumps(combined)
-            for day, item in zip(days, events):
-                if url == farm.ds.mobile_url("khl", day):
-                    return json.dumps([item])
-                if url.endswith("event_v2.json?id=%d" % item["event"]["id"]):
-                    return json.dumps(item)
-            self.fail(url)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(farm, "SERVER", Path(tmp)):
-            Path(tmp, "season.json").write_text(json.dumps({"khl": rows}))
-            Path(tmp, "vhl_scoreboard.json").write_text("{}")
-            for combined, count in [(events, 3), (events[:1], 4), (events*8, 5)]:
-                calls = []
-                with patch.object(farm.day_mobile, "_DAYS", farm.day_mobile.OrderedDict()):
-                    self.assertEqual(farm.collect("sal", "2026-12-09", get), {"семен вязовой": 2})
-                self.assertEqual(len(calls), count)
-                self.assertEqual(len(set(calls)), count)
-        other = [["2026-12-07"]] * 13
-        self.assertEqual(len(list(farm.batches(rows + other, rows))), 1)
-        self.assertEqual(len(list(farm.batches(rows + other + other[:1], rows))), 2)
-
     def test_vhl(self):
         row = ["2026-12-20", "", "Торос", "ЦСК ВВС", "Нефтекамск", 496]
         page = """

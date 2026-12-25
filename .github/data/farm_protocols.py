@@ -8,7 +8,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from datetime import datetime
-from http.client import HTTPException
 from pathlib import Path
 
 SERVER = Path(__file__).resolve().parents[1] / "server"
@@ -116,53 +115,27 @@ def participants(event):
     return people
 
 
-def batches(calendar, rows):
-    """В первой странице Webcaster бывает только 16 игр, включая другие клубы."""
-    counts = Counter(row[0] for row in calendar)
-    group = []
-    for row in sorted(rows):
-        if group and sum(n for d, n in counts.items() if group[0][0] <= d <= row[0]) > 15:
-            yield group
-            group = []
-        group.append(row)
-    if group:
-        yield group
-
-
 def collect(club, today, get):
     league, title = {"sal": ("khl", "Салават Юлаев"), "toros": ("vhl", "Торос"),
                      "tolpar": ("mhl", "Толпар")}[club]
     calendar = json.loads((SERVER / "season.json").read_text(encoding="utf8"))[league]
     ids = {v[0]: k for k, v in json.loads((SERVER / "vhl_scoreboard.json").read_text()).items()}
 
-    def read(row, events=None):
+    def read(row):
         opponent = row[3] if row[2] == title else row[2]
         if league == "vhl":
             gid = ids[ds.key(league, row)]
             players = vhl(get("https://www.vhlru.ru/report/1430/?idgame=" + gid), row)
         else:
-            event, _ = day_mobile._resolve(league, row, time.time(), get, events)
+            event, _ = day_mobile._resolve(league, row, time.time(), get)
             players = participants(event) if league == "khl" else mhl(event)
         return row[0], opponent, players
 
     rows = [r for r in calendar if r[0] < today and title in r[2:4]]
     if not rows or len({r[0] for r in rows}) != len(rows):
         raise ValueError("Нет календаря или повтор дня " + title)
-
-    def read_group(group):
-        events = None
-        if len(group) > 1:
-            try:
-                items = json.loads(get(ds.mobile_url(league, group[0][0], group[-1][0])))
-                if isinstance(items, list) and len(items) < 16:
-                    events = [item["event"] for item in items if isinstance(item, dict) and "event" in item]
-            except (OSError, HTTPException, ValueError):
-                pass  # Ниже остаётся прежняя сверка по каждой дате.
-        return [read(row, events) for row in group]
-
-    groups = ([r] for r in rows) if league == "vhl" else batches(calendar, rows)
     with ThreadPoolExecutor(3) as pool:
-        games = (game for group in pool.map(read_group, groups) for game in group)
+        games = pool.map(read, rows)
         if league == "khl":
             return dict(sorted(Counter(n for _, _, people in games for n in people).items()))
         return totals(games)

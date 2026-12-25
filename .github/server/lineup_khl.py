@@ -9,8 +9,6 @@ from collections import Counter, namedtuple
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 
-import day_scores as ds
-
 
 _MOBILE = "https://khl.api.webcaster.pro/api/khl_mobile/"
 _KHL = "https://www.khl.ru"
@@ -25,8 +23,6 @@ _Player = namedtuple("_Player", "id number name role")
 
 
 def _get(url):
-    if url.startswith(_MOBILE + "event_v2.json?id="):
-        return ds.fetch(url, timeout=4, limit=4 * 1024 * 1024, urgent=True)
     with urllib.request.urlopen(url, timeout=4) as response:
         return response.read(4 * 1024 * 1024).decode("utf-8")
 
@@ -60,23 +56,7 @@ def _matches(event, clubs, kickoff):
             and event.get("game_state_key") not in ("cancelled", "canceled", "postponed"))
 
 
-def recent(clubs, kickoff):
-    day = datetime.fromtimestamp(kickoff, _MSK).date().isoformat()
-    events = ds.board.recent("khl", day)
-    try:
-        matches = [e for e in events if _matches(e, clubs, kickoff)]
-        if len(matches) == 1 and all(type(matches[0][k]) is int and matches[0][k] > 0
-                                     for k in ("id", "khl_id", "outer_stage_id")):
-            return matches[0]
-    except _ERRORS:
-        pass
-    return None
-
-
 def _schedule(day, clubs, kickoff):
-    ref = recent(clubs, kickoff)
-    if ref:
-        return ref["outer_stage_id"], ref["khl_id"], ref["id"]
     start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
     query = urllib.parse.urlencode({"q[start_at_gt_time_from_unixtime]": start,
                                     "q[start_at_lt_time_from_unixtime]": start + 86400,

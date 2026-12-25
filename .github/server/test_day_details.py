@@ -1,21 +1,11 @@
 """Общедоступный протокол. Сеть, рассылки и подключение Telegram не нужны."""
-import gzip
-import json
-import os
-import tempfile
 import threading
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import day_details as dd
-import khl_live
-import khl_replay
-import league_reads
-import lineup_khl
 
 D = "2026-12-20"
 NEXT = "2026-12-21"
@@ -137,147 +127,6 @@ class Details(unittest.TestCase):
             dd._read("vhl", ROW, NOW)
             fetch.assert_called_once_with(ROW, "123456", NOW, dd.ds.fetch)
             self.assertIsNone(dd._read("vhl", ROW[:5]+[42], NOW))
-
-
-class SharedReads(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        with patch.dict(os.environ, ZV_DATA=tmp.name, BOT_TOKEN="", ZV_OWNER_ID=""):
-            import api
-        self.api = api
-        for target in (patch.object(league_reads, "_reads", league_reads.OrderedDict()),
-                       patch.object(dd.ds, "board", dd.ds.Board()),
-                       patch.object(api, "_t_page", {}), patch.object(api, "_t_try", {}),
-                       patch.object(api, "load", return_value={}), patch.object(api, "save"),
-                       patch.object(dd.ds.urllib.request, "urlopen", side_effect=AssertionError("Сеть"))):
-            target.start()
-            self.addCleanup(target.stop)
-
-    def test_sal_one_event_for_live_lite_and_replay(self):
-        from test_khl_live import DAY, GAME, event
-        row = [DAY, "17:30", "Ак Барс", "Салават Юлаев", "Казань", 902357]
-        now = GAME["kickoff"] + 600
-        doc = event(scores={"first_period": "1:0"})
-        board = dd.ds.board
-        board.due["calendar"] = now + 1
-        board.tick({"khl": [row]}, now, lambda url: json.dumps([doc]))
-        self.assertNotIn("score", board.recent("khl", DAY, now)[0])
-        data = json.dumps(doc).encode()
-        with patch.object(dd.ds.time, "time", return_value=now), patch.object(dd.ds, "_download", return_value=data) as get:
-            self.assertEqual(lineup_khl._schedule(DAY, tuple(row[2:4]), GAME["kickoff"]), (1436, 902357, 3001587))
-            self.assertEqual(khl_live.read(DAY, GAME)["h"], 1)
-            game = dd._read("khl", row, now)
-            self.assertEqual(game["goals"][0]["time"], "03:30")
-            self.assertEqual(khl_replay._get("event_v2.json?id=3001587"), doc)
-            self.assertEqual(get.call_count, 1)
-            self.assertEqual(get.call_args.args[1], 2.5)
-            # Следующий опрос проверяет правку при прежнем счёте.
-            doc["event"]["goals"][0]["author"]["name"] = "Иванов Иван"
-            get.return_value = json.dumps(doc).encode()
-            self.assertEqual(khl_live.read(DAY, GAME)["h"], 1)
-            self.assertEqual(dd._read("khl", row, now)["goals"][0]["who"], "Иван Иванов")
-            self.assertEqual(get.call_count, 2)
-        self.assertFalse(board.recent("khl", DAY, now + dd.ds.FRESH))
-
-    def test_changed_mobile_id_and_wrong_opponent(self):
-        from test_khl_live import DAY, GAME, event
-        row = [DAY, "17:30", "Ак Барс", "Салават Юлаев", "Казань", 902357]
-        now = GAME["kickoff"] + 600
-        old = event()["event"]
-        changed = event(id=3001588)
-        wrong = event(team_a=dict(id=41, name="Чужой клуб"))
-        for current in (changed, event()):
-            get = Mock(side_effect=[json.dumps(wrong), json.dumps([current]), json.dumps(current)])
-            with patch.object(dd.day_mobile, "_DAYS", dd.day_mobile.OrderedDict()):
-                result = dd.day_mobile._resolve("khl", row, now, get, [old])
-            if current == changed:
-                self.assertEqual(result[0]["id"], 3001588)
-            else:
-                self.assertIsNone(result)
-            self.assertEqual(len({call.args[0] for call in get.call_args_list}), get.call_count)
-
-    def test_farm_matching_protocol_only(self):
-        from test_day_vhl import ROW as toros, NOW as now
-        tolpar = ["2026-12-06", "", "Толпар", "МХК Динамо М", "Уфа", 437]
-        board = dd.ds.board
-        board.mapping = {"904444": [dd.ds.key("vhl", toros), []]}
-        e = dict(id=3023000, khl_id=903455, outer_stage_id=1440,
-                 start_at=int(datetime.fromisoformat("2026-12-06T17:00:00+03:00").timestamp())*1000,
-                 team_a=dict(name=tolpar[2], id=10), team_b=dict(name=tolpar[3], id=20))
-        board.fixtures["mhl", tolpar[0]] = now, (e,)
-        cases = [("toros", toros, "vhl-online-904444"), ("tolpar", tolpar, "mhl-text-903455")]
-        for club, row, stem in cases:
-            raw = gzip.decompress((Path(__file__).parent / "fixtures" / (stem + ".html.gz")).read_bytes())
-            with patch.object(self.api, "season", return_value={"vhl": [toros], "mhl": [tolpar]}), \
-                    patch.object(dd.ds, "_download", return_value=raw) as get:
-                feed = self.api.online_feed(club, row[0], now)
-                self.assertEqual(feed["teams"], row[2:4])
-                if club == "toros":
-                    actual = dd._read("vhl", row, now)
-                    self.assertEqual(actual, dd.day_vhl.load(row, "904444", now, lambda _: raw.decode()))
-                    self.assertFalse(actual["partial"])
-                else:
-                    read = dd.day_mobile._mhl_report(e, row, dd.ds.fetch)
-                    self.assertTrue(read() == raw.decode())
-                    self.assertTrue(dd.ds.match_title(read().replace("06 дек", "6 дек"), row))
-                    self.assertFalse(dd.ds.match_title(read(), row[:5] + [438]))
-                    self.assertFalse(dd.ds.match_title(read(), row[:2] + row[2:4][::-1] + row[4:]))
-                self.assertEqual(get.call_count, 1)
-                self.assertTrue(get.call_args.args[0].endswith(stem[-6:] + ".html"))
-
-    def test_late_lite_cannot_block_or_replace_live(self):
-        started, release = threading.Event(), threading.Event()
-
-        def slow():
-            started.set()
-            release.wait(3)
-            return b"old"
-
-        with ThreadPoolExecutor(2) as pool:
-            old = pool.submit(league_reads.read, "A", slow)
-            try:
-                self.assertTrue(started.wait(1))
-                live = pool.submit(league_reads.read, "A", lambda: b"new", urgent=True)
-                self.assertEqual(live.result(timeout=1), b"new")
-                self.assertEqual(league_reads.read("B", lambda: b"other"), b"other")
-            finally:
-                release.set()
-            self.assertEqual(old.result(), b"old")
-        self.assertEqual(league_reads.read("A", lambda: self.fail("Повтор")), b"new")
-
-    def test_concurrent_read_and_failure(self):
-        joined = threading.Event()
-        def reader():
-            self.assertTrue(joined.wait(2))
-            return b"same"
-        with ThreadPoolExecutor(2) as pool:
-            ready = threading.Event()
-            def start():
-                ready.set()
-                return reader()
-            primary = pool.submit(league_reads.read, "A", start, urgent=True)
-            self.assertTrue(ready.wait(1))
-            future = league_reads._reads["A"][1]
-            result = future.result
-            def wait(timeout):
-                joined.set()
-                return result(timeout)
-            with patch.object(future, "result", side_effect=wait):
-                self.assertEqual(league_reads.read("A", lambda: self.fail("Второй запрос")), primary.result())
-        with self.assertRaises(OSError):
-            league_reads.read("A", Mock(side_effect=OSError()), urgent=True)
-        self.assertEqual(league_reads.read("A", lambda: b"ok"), b"ok")
-
-    def test_window_is_not_extended_and_storage_is_bounded(self):
-        with patch.object(league_reads.time, "monotonic", return_value=1) as clock:
-            for i in range(20):
-                league_reads.read(str(i), lambda: b"last", urgent=True)
-            self.assertLessEqual(len(league_reads._reads), 8)
-            clock.return_value = 1 + league_reads.WINDOW - 0.001
-            self.assertEqual(league_reads.read("19", lambda: None), b"last")
-            clock.return_value += 0.001
-            self.assertEqual(league_reads.read("19", lambda: b"fresh"), b"fresh")
 
 
 if __name__ == "__main__":

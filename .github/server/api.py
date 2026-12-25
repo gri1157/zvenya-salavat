@@ -45,7 +45,6 @@ import lineup_card
 import farm_card
 import matchdays
 import day_details
-import day_mobile
 import day_scores
 import owner_center
 
@@ -1807,8 +1806,6 @@ SURNAME = NAMEW + r"(?: " + NAMEW + r")?"
 
 
 def fetch(url):
-    if re.fullmatch(r"https://(?:online\.vhlru\.ru/online/|text\.mhl\.khl\.ru/)\d{5,9}\.html", url):
-        return day_scores.fetch(url, timeout=20, urgent=True)
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=20) as r:
         return r.read().decode("utf8", "replace")
@@ -4054,37 +4051,9 @@ def online_parse(page):
             "comp": comp, "shirts": shirts, "units": units, "roles": roles, "caps": caps, "reserve": reserve}
 
 
-def _online_candidates(team, day, now, base):
-    league = team["cal"]
-    rows = [r for r in season().get(league, []) if r[0] == day and team["name"] in r[2:4]]
-    hint = None
-    if len(rows) == 1:
-        row = rows[0]
-        if league == "vhl":
-            hint = day_scores.board.vhl_id(row)
-        else:
-            ids = day_mobile.lookup(league, row, day_scores.board.recent(league, day, now))
-            if ids:
-                hint = str(ids[1])
-        if hint:
-            yield hint, row
-
-    # Нет привязки в календаре или протокол её не подтвердил.
-    lst = fetch(base)
-    cands, prev = [], 0
-    for m in re.finditer(r'href="(?:[^"]*/)?(\d{5,})\.html"', lst):
-        near = text_lines(lst[prev:m.start()])
-        cands.append((not any(team["name"] in s or s == team.get("abbr") for s in near), m.group(1)))
-        prev = m.end()
-    seen = {hint}
-    for _, gid in sorted(cands):
-        if gid not in seen:
-            seen.add(gid)
-            yield gid, rows[0] if len(rows) == 1 else None
-
-
 def online_id(key, d, now):
-    """Номер из календаря либо списка лиги. До записи сверяем саму страницу матча."""
+    """Номер матча команды в онлайн-трансляции лиги: ищем в списке матчей дня (сначала те, где рядом наше название
+    или сокращение), сверяем дату и команду в заголовке страницы матча. Нашли — запоминаем в tids. Ищем не чаще раза в 5 минут."""
     base = ONLINE.get(key)
     if not base:
         return None
@@ -4096,14 +4065,15 @@ def online_id(key, d, now):
     _t_try[k] = now
     T = TEAMS[key]
     try:
-        for gid, row in _online_candidates(T, d, now, base):
-            try:
-                pg = fetch(base + gid + ".html")
-            except (OSError, ValueError):
-                continue
+        lst = fetch(base)
+        cands, prev = [], 0
+        for m in re.finditer(r'href="(?:[^"]*/)?(\d{5,})\.html"', lst):
+            near = text_lines(lst[prev:m.start()])
+            cands.append((not any(T["name"] in s or s == T.get("abbr") for s in near), m.group(1)))
+            prev = m.end()
+        for _, gid in sorted(dict.fromkeys(cands)):
+            pg = fetch(base + gid + ".html")
             day, teams = online_day(pg)
-            if row and not day_scores.match_title(pg, row):
-                continue
             if day == d and re.search(r"(?:^|-)" + re.escape(T["name"]) + r"(?:-|$)", teams):
                 with LOCK:
                     ids[k] = gid

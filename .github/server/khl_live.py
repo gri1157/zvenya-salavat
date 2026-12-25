@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from http.client import HTTPException
 
-import day_scores as ds
 import khl_penalties
 import lineup_khl
 
@@ -21,8 +20,6 @@ _BAD_DATA = (ValueError, TypeError, KeyError, AttributeError, IndexError, Overfl
 
 
 def _get(path):
-    if path.startswith("event_v2.json?id="):
-        return json.loads(ds.fetch(lineup_khl._MOBILE + path, timeout=2.5, limit=4 * 1024 * 1024, urgent=True))
     request = urllib.request.Request(lineup_khl._MOBILE + path, headers={"Cache-Control": "no-cache"})
     with urllib.request.urlopen(request, timeout=2.5) as response:
         return json.loads(response.read(4 * 1024 * 1024))
@@ -60,9 +57,7 @@ def _schedule(day, clubs, kickoff):
 def read(day, game):
     """Одна свежая карточка на опрос. Сбой КХЛ не останавливает резервные источники."""
     try:
-        clubs = _clubs(day, game)
-        ref = lineup_khl.recent(clubs, game["kickoff"])
-        ids = _ids(ref) if ref else _schedule(day, clubs, game["kickoff"])
+        ids = _schedule(day, _clubs(day, game), game["kickoff"])
         doc = _get("event_v2.json?id=%d" % ids[0])
         if _ids(doc["event"]) != ids:
             return None

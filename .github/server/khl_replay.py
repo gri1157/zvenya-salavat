@@ -12,8 +12,6 @@ from functools import lru_cache
 from http.client import HTTPException
 from pathlib import Path
 
-import day_scores as ds
-
 SAL = "Салават Юлаев"
 MOBILE = "https://khl.api.webcaster.pro/api/khl_mobile/"
 ALIASES = {"Торпедо": "Торпедо НН", "Драконы": "Шанхай Дрэгонс", "ХК Сочи": "Сочи"}
@@ -35,8 +33,6 @@ def _author(official, local):
 
 
 def _get(path):
-    if path.startswith("event_v2.json?id="):
-        return json.loads(ds.fetch(MOBILE + path, timeout=6, limit=2 * 1024 * 1024))
     with urllib.request.urlopen(MOBILE + path, timeout=6) as response:
         return json.loads(response.read(2 * 1024 * 1024))
 
@@ -115,17 +111,10 @@ def _fetch(day, source):
     query = urllib.parse.urlencode({"q[start_at_gt_time_from_unixtime]": start,
                                     "q[start_at_lt_time_from_unixtime]": start + 86400,
                                     "order_direction": "asc"})
-    matches = []
-    if game_id:
-        try:
-            matches = [e for e in ds.board.recent("khl", day) if _matches(e, start, game_id, clubs)]
-        except _ERRORS:
-            pass
-    if len(matches) != 1 or type(matches[0].get("id")) is not int:
-        schedule = _get("events_v2.json?" + query)
-        if not schedule:
-            raise OSError("Пустой календарь КХЛ")
-        matches = [row["event"] for row in schedule if _matches(row["event"], start, game_id, clubs)]
+    schedule = _get("events_v2.json?" + query)
+    if not schedule:
+        raise OSError("Пустой календарь КХЛ")
+    matches = [row["event"] for row in schedule if _matches(row["event"], start, game_id, clubs)]
     if len(matches) != 1 or type(matches[0]["id"]) is not int:
         return []
     ref = matches[0]
