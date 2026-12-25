@@ -36,7 +36,37 @@ def _identity(e, lg, day):
     return (a["name"].strip(), b["name"].strip()), ids
 
 
-def _resolve(lg, row, now, get):
+def _index(lg, day, events):
+    mapping = {}
+    for event in events:
+        try:
+            clubs, ids = _identity(event, lg, day)
+        except _BAD:
+            continue
+        mapping.setdefault(clubs, set()).add(ids)
+    return mapping
+
+
+def lookup(lg, row, events):
+    day, _, home, away, _, gid = row[:6]
+    ids = _index(lg, day, events).get((home, away), ())
+    choices = [ref for ref in ids if lg == "mhl" or gid == ref[1]]
+    return choices[0] if len(choices) == 1 else None
+
+
+def _resolve(lg, row, now, get, events=None):
+    refs = ds.board.recent(lg, row[0], now) if events is None else events
+    ids = lookup(lg, row, refs) if refs else None
+    if ids:
+        # Сводный календарь — подсказка. При переносе заново читаем исходный день.
+        try:
+            result = _event(lg, row, ids, get)
+            if result:
+                return result
+        except _BAD:
+            pass
+        with _LOCK:
+            _DAYS.pop((lg, row[0]), None)
     day, _, home, away, _, gid = row[:6]
     key = (lg, day)
     with _LOCK:
@@ -44,28 +74,27 @@ def _resolve(lg, row, now, get):
     # В МХЛ номер в расписании — порядковый, в мобильном API используется khl_id.
     # На обеих страницах должны совпасть лига, дата, стороны и все четыре ID.
     if not mapping or not 0 <= now - at < 1800:
-        mapping = {}
-        for item in json.loads(get(ds.mobile_url(lg, day))):
-            try:
-                clubs, ids = _identity(item["event"], lg, day)
-            except _BAD:
-                continue
-            mapping.setdefault(clubs, set()).add(ids)
+        items = json.loads(get(ds.mobile_url(lg, day)))
+        mapping = _index(lg, day, (item.get("event") for item in items if isinstance(item, dict)))
         if mapping:
             with _LOCK:
                 _DAYS[key] = now, mapping
                 _DAYS.move_to_end(key)
                 if len(_DAYS) > 32:
                     _DAYS.popitem(last=False)
-    choices = [ids for ids in mapping.get((home, away), ()) if lg == "mhl" or gid == ids[1]]
-    if len(choices) != 1:
+    choices = [ref for ref in mapping.get((home, away), ()) if lg == "mhl" or gid == ref[1]]
+    if len(choices) != 1 or choices[0] == ids:
         return None
-    ids = choices[0]
+    return _event(lg, row, choices[0], get)
+
+
+def _event(lg, row, ids, get):
+    day, _, home, away = row[:4]
     source = "https://khl.api.webcaster.pro/api/%s_mobile/event_v2.json?id=%d" % (lg, ids[0])
     e = json.loads(get(source))["event"]
     if _identity(e, lg, day) != ((home, away), ids):
         with _LOCK:
-            _DAYS.pop(key, None)
+            _DAYS.pop((lg, day), None)
         return None
     return e, source
 
@@ -212,11 +241,7 @@ def _mhl_report(e, row, get):
             page = ""
             try:
                 body = get("https://text.mhl.khl.ru/%d.html" % e["khl_id"])
-                date = datetime.fromisoformat(row[0])
-                game = (f'Игра номер {row[5]} {date.day} {ds.MONTHS[date.month-1][:3]} {date.year}: '
-                        f'{row[2]}-{row[3]} (онлайн трансляция)')
-                title = re.search(r"<title>(.*?)</title>", body, re.S)
-                if title and html.unescape(title[1]).strip().endswith(game):
+                if ds.match_title(body, row):
                     page = body
             except _BAD:
                 pass
