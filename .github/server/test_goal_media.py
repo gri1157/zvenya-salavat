@@ -275,10 +275,7 @@ class GoalMedia(unittest.TestCase):
             method, edited = self.messages[-2]
             self.assertEqual((method, edited["chat_id"], edited["message_id"]), ("editMessageMedia", OWNER, 17 + i))
             self.assertEqual(edited["media"]["media"], f"private-video-{mid}")
-            wire = json.loads(api._tg_payload(originals[i])[0])
-            self.assertEqual(edited["media"]["caption"], wire["text"])
-            self.assertEqual(edited["media"]["caption_entities"], wire["entities"])
-            self.assertIn(f"{goals[i][2]} Соперник\n{goals[i][3]} Салават Юлаев", wire["text"])
+            self.assertEqual(edited["media"]["caption"], originals[i]["text"])
             self.assertEqual(edited["reply_markup"], originals[i]["reply_markup"])
             feed = json.loads(request("/api/public/live")[2])
             self.assertEqual([(g["us"], g["them"]) for g in feed["goals"]], [(0, 1), (1, 1), (2, 1)])

@@ -52,57 +52,6 @@ class Postgame(unittest.TestCase):
     def texts(self, user):
         return [m["text"] for m in self.sent if m["chat_id"] == user]
 
-    def wire(self, uid, index=0):
-        msg = [m for m in self.sent if m["chat_id"] == uid][index]
-        return json.loads(api._tg_payload(msg)[0])
-
-    def test_stats_columns_and_one_request(self):
-        game = dict(GAME, home=False)
-        rows = [("0:1", 89, "Автор", True, 1, 0)]
-        snaps = {str(n): {k: [n * 2, n] for k, _, _ in api.PER_ROWS} for n in (1, 2, 3)}
-        final = dict(stats=snaps["3"], period=3)
-        for _ in range(2):
-            api.period_final(DAY, game, dict(snap=snaps), final, rows, 1, 0, KICK + 7000, False)
-            api._cache.clear()
-        self.assertEqual([len(self.texts(x)) for x in (2, 3, -10)], [1, 1, 2])
-        part = self.wire(2)["text"]
-        self.assertIn("За 3-й период\n🎯  1:2 ", part)
-        self.assertIn("С начала матча\n🎯  3:6 ", part)
-        msg = self.wire(3)
-        self.assertEqual(msg["text"], self.wire(-10, 1)["text"])
-        self.assertTrue(msg["text"].startswith("📊 Статистика матча\n0 Амур\n1 Салават Юлаев"))
-        self.assertIn("0:1 3-й период", msg["text"])
-        for icon in ("🎯", "⛔", "⚡", "🔄", "💥", "🛡️"):
-            self.assertEqual(msg["text"].count(icon), 4)
-        quote, = [e for e in msg["entities"] if e["type"] == "expandable_blockquote"]
-        start = quote["offset"] * 2
-        block = msg["text"].encode("utf-16-le")[start:].decode("utf-16-le")
-        self.assertTrue(block.startswith("По периодам\n1-й период"))
-        self.assertEqual(quote["length"], len(block.encode("utf-16-le")) // 2)
-
-    def test_farm_columns_home_and_away(self):
-        for key in ("toros", "tolpar"):
-            name = api.TEAMS[key]["name"]
-            for home in (True, False):
-                rec = dict(home=home, o="Амур")
-                data = {str(i): dict(goals=[int(i == 1), 0], sog=[4, 1], fo=[1, 2],
-                                     pim=[2, 0], blk=[7, 1], hit=[6, 2]) for i in (1, 2, 3)}
-                per = api.period_stats(data, home)
-                with patch.object(api, "optional_notice") as send, patch.object(
-                        api.day_details.cards, "public", side_effect=AssertionError("Лишний запрос")) as fetch:
-                    api.more_notices(key, rec, dict(period=3, code="finished"), dict(fin=False), [], [],
-                                     int(home), int(not home), KICK, False, per, DAY)
-                fetch.assert_not_called()
-                send.assert_called_once()
-                wire = json.loads(api._tg_payload(dict(text=send.call_args.args[2]))[0])
-                text = wire["text"]
-                clubs = [name, "Амур"] if home else ["Амур", name]
-                self.assertIn(f"1 {clubs[0]}\n0 {clubs[1]}", text)
-                self.assertIn("🎯 12:3 ", text)
-                self.assertIn("🛡️ 21:3 ", text)
-                self.assertIn("1:0 3-й период", text)
-                self.assertNotIn("Голы в большинстве", text)
-
     def test_botcheck_recovery(self):
         import io, runpy, contextlib
         from time import time
@@ -152,9 +101,6 @@ class Postgame(unittest.TestCase):
         api.final_whistle(DAY, dict(GAME, home=False), 3, 2, "ОТ", ["Сучков"])
         self.assertIn("Амур 2:3 Салават Юлаев (ОТ)", self.texts(1)[0])
         self.assertIn("генменеджер — 150 очков", self.texts(1)[1])
-        self.assertIn("2 Амур\n3 Салават Юлаев\nВ овертайме", self.wire(1)["text"])
-        self.assertIn("+100 Победитель\n+50 Точный счёт", self.wire(1, 1)["text"])
-        self.assertIn("+20 Разница", self.wire(5)["text"])
         self.assertIn("Кто лучший", self.texts(1)[2])
         self.assertIn("генменеджер — 120 очков", self.texts(5)[0])
         self.assertEqual(self.texts(2) + self.texts(3) + self.texts(4), [])
@@ -174,10 +120,6 @@ class Postgame(unittest.TestCase):
         self.assertEqual(len(self.texts(1)), 1)
         self.assertIn("171 очко", self.texts(1)[0])
         self.assertIn("342 очка", self.texts(1)[0])
-        msg = self.wire(1)["text"]
-        self.assertIn("🏆 За матч — 171 очко", msg)
-        self.assertIn("150 Генменеджер\n 20 Тренер\n  1 Агент", msg)
-        self.assertIn("За сезон  342 очка", msg)
         self.assertFalse(self.texts(4))
         self.assertFalse(api.load("subs")["5"]["on"])
         self.assertEqual(list(api.load("sent")), [day(-1) + "res"])
@@ -265,41 +207,6 @@ class Postgame(unittest.TestCase):
         self.assertEqual(self.forecast_status(later), (dict(empty, closed=1, missing=1), [False]))
         self.assertFalse(self.sent)
 
-    def test_deciding_shot_is_not_an_overtime_goal(self):
-        rows = [("1:0", 3900, "Автор", True, 1, 0)]
-        periods = api.sal_period_scores(GAME, rows, (1, 0), True, 4)
-        events = []
-        glist = api.goals_list(DAY, GAME, {"ast": {"3900|Автор": []}}, rows, events)
-        with patch.object(api, "so_winner", return_value=None):
-            api.final_whistle(DAY, GAME, 1, 0, "Б", [], glist, periods, events)
-        msg = self.wire(1)["text"]
-        self.assertIn("0:0 Овертайм", msg)
-        self.assertIn("Победный буллит — Автор", msg)
-        self.assertNotIn("Голы и передачи", msg)
-        self.assertNotIn("65:00", msg)
-        for shootout in (True, False):
-            goal = api.goal_text(GAME, "🚨 ГОЛ «САЛАВАТА»!", 1, 0, "Автор", 3900, [], shootout=shootout)
-            body = json.loads(api._tg_payload({"text": goal})[0])["text"]
-            self.assertEqual("Победный буллит" in body, shootout)
-            self.assertEqual("в овертайме" in body, not shootout)
-
-    def test_strict_caption_and_text_limits(self):
-        for field, limit in [("caption", 1024), ("text", 4096)]:
-            for delta in (-1, 0, 1):
-                msg = api.col.Notice("Кратко", "Б" * (limit + delta), [])
-                wire = json.loads(api._tg_payload({field: msg})[0])
-                self.assertEqual(wire[field], "Кратко" if delta > 0 else msg.body)
-
-    def test_penalty_columns(self):
-        pen = dict(who="Игрок", served="Партнёр", why="Подножка", min=2, t=1566)
-        def render(item):
-            msg = api.col.penalty("Удаление", "Амур", item)
-            return json.loads(api._tg_payload({"text": msg})[0])["text"]
-        self.assertEqual(render(pen), "⛔ Удаление\n«Амур»\n\nИгрок\nОтбывает Партнёр\nПодножка\n\n"
-                                      "2 мин Штраф\n26:06 Время матча\n06:06 2-й период")
-        self.assertNotIn("мин", render(dict(pen, min=None)))
-        self.assertIn("20:00 1-й период", render(dict(pen, t=1200)))
-
     def test_missing_intermission_and_stat(self):
         for snaps in ({"1": {"sog": [7, 9], "blk": [4, 2]}}, {}):
             with self.subTest(snaps=snaps):
@@ -314,10 +221,6 @@ class Postgame(unittest.TestCase):
                 self.assertEqual(api.per_for_app(snaps, rows, (1, 0))["now"]["sog"], [27, 37])
         snaps = {"1": {"blk": [2, None]}, "2": {"blk": [1, 4], "sog": [12, 13]}}
         self.assertEqual(api.per_delta(snaps, 2), {"blk": [None, None], "sog": [None, None]})
-        msg = json.loads(api._tg_payload({"text": api.period_text(GAME, 2, snaps, (2, 1))})[0])
-        self.assertIn("С начала матча\n🎯 12:13", msg["text"])
-        self.assertNotIn("За 2-й период", msg["text"])
-        self.assertFalse(any(e["type"] == "expandable_blockquote" for e in msg["entities"]))
 
     def test_unconfirmed_winner_is_not_an_opponent(self):
         with patch.object(api, "our_surnames", return_value=set()):

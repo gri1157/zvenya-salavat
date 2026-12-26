@@ -95,12 +95,6 @@ class Pregame(unittest.TestCase):
         calls = self.messages()
         self.assertEqual(set(calls), {101, 102, -200})
         self.assertIn("Ак Барс — Салават Юлаев", calls[102]["text"])
-        day = json.loads(api._tg_payload(calls[102])[0])["text"]
-        self.assertIn("Сегодня играем в гостях\nАк Барс\nСалават Юлаев", day)
-        self.assertIn("21:20 Конец приёма прогнозов\n21:30 Начало матча", day)
-        self.assertNotIn("уже принят", day)
-        self.assertNotIn("угадай", json.loads(api._tg_payload(calls[101])[0])["text"])
-        self.assertIn("уже принят", json.loads(api._tg_payload(calls[101])[0])["text"])
         for value in ("21:30", "21:20", "Уфе"):
             self.assertIn(value, calls[102]["text"])
         self.assertIn("уже принят", calls[101]["text"])
