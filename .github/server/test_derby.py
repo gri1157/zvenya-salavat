@@ -109,9 +109,12 @@ def replay(official=True, restart=True, duplicate=False, *, outage=False, synthe
         elif method == "editMessageMedia" and synthetic_media:
             mid = params["message_id"]
             message = messages[mid - 1]
-            clip = params["media"]
+            # Сравниваем отправляемый JSON и подпись после восстановления квитанции.
+            clip = json.loads(api._tg_payload(params)[0])["media"]
+            original = json.loads(api._tg_payload({"text": message["text"]})[0])
             if (message["channel"] != channel or message["kind"] != "goal" or
-                    clip["caption"] != message["text"] or clip["media"] != "fake:" + message["score"]):
+                    clip["caption"] != original["text"] or clip["media"] != "fake:" + message["score"]
+                    or clip.get("caption_entities") != original["entities"]):
                 raise AssertionError("Неверная привязка повтора или подпись")
             media.append((channel, message["score"]))
         else:

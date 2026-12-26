@@ -205,6 +205,62 @@ class Resilience(unittest.TestCase):
         return api.bot_update({"callback_query": {"from": {"id": uid}, "data": data,
                                "message": {"message_id": 24, "chat": {"type": "private", "id": target or uid}}}})
 
+    def test_goal_columns_survive_restart_and_video(self):
+        day, scorer = "2026-12-13", "Артём 🏒 Орлов"
+        api.set_sub("8", True)
+        for team, home, mine in (("sal", True, True), ("toros", False, True), ("tolpar", False, False)):
+            with self.subTest(team=team), patch.object(api, "sal_priority", return_value=False), \
+                    patch.object(api, "bot_name", return_value="dummy_bot"), \
+                    patch.object(api, "_goal_file", return_value="clip" if team == "toros" else "") as video, \
+                    patch.object(api.time, "sleep") as delay:
+                self.send.reset_mock()
+                game = dict(o="Соперник", home=home)
+                us, them = (2, 1) if home else (1, 2)
+                target = (team, day, us, them)
+                markup = api.sal_goal_mk(day, us, them) if team == "sal" else api.chat_farm_mk(team, day)
+
+                def goal(assists):
+                    if team == "sal":
+                        return api.goal_text(game, "🚨 ГОЛ «САЛАВАТА»!", us, them, scorer, 1638, assists)
+                    return api.farm_goal_text(team, game, dict(home=home == mine, h=2, a=1, t=1638,
+                                                              who=scorer, ast=assists))
+
+                original = goal(["Соколов"])
+                for _ in range(2):
+                    api.push(original, team=team, silent=not mine, groups=team == "sal", kind="goal",
+                             goal=target[1:], **markup)
+                    api._cache.clear()  # После смены процесса остаются только JSON и квитанции.
+                api._score_details(*target, original)
+                video.return_value = "clip"
+                api.replay_attached(*target)
+                api.replay_attached(*target)
+                for _ in range(2):
+                    api._score_details(*target, goal(["Соколов", "Ветров"]))
+                calls = self.send.call_args_list
+                self.assertLessEqual(sum(c.args[0] for c in delay.call_args_list), 0.05)
+                methods = ["sendVideo"] if team == "toros" else ["sendMessage", "editMessageMedia"]
+                self.assertEqual([call.args[0] for call in calls], methods + ["editMessageCaption"])
+                club = "Салават Юлаев" if team == "sal" else api.TEAMS[team]["name"]
+                sides = [club, game["o"]] if home else [game["o"], club]
+                for i, call in enumerate(calls):
+                    payload = json.loads(api._tg_payload(call.kwargs)[0])
+                    self.assertEqual(payload["reply_markup"], markup["reply_markup"])
+                    if i:
+                        self.assertEqual(payload["message_id"], 41)
+                    else:
+                        self.assertEqual(payload["disable_notification"], not mine)
+                    content = payload.get("media", payload)
+                    text = content.get("text") or content["caption"]
+                    self.assertEqual([line.split() for line in text.splitlines()[1:3]],
+                                     [["2", *sides[0].split()], ["1", *sides[1].split()]])
+                    self.assertIn("Передачи\nСоколов", text)
+                    self.assertEqual("\nВетров" in text, i == len(calls) - 1)
+                    raw = text.encode("utf-16-le")
+                    spans = content.get("entities") or content["caption_entities"]
+                    bold = [raw[e["offset"]*2:(e["offset"]+e["length"])*2].decode("utf-16-le")
+                            for e in spans if e["type"] == "bold"]
+                    self.assertTrue({scorer, "27:18", "07:18"} <= set(bold), bold)
+
     def test_final_excludes_provisional_goal(self):
         d, ko = "2026-12-13", 1797148800
         rec = {"home": False, "o": "МХК Молот", "kickoff": ko}
