@@ -288,6 +288,31 @@ class DayMobile(unittest.TestCase):
         self.assertFalse(r["live"])
         self.assertEqual((r["stage"], r["extra"], r["goals"][-1]["time"]), ("", "ОТ", "61:55"))
 
+    def test_in_game_penalty_shot(self):
+        # КХЛ 3001699, МХЛ 3023183. В обоих протоколах статус есть, сокращение пустое.
+        for lg, row, second in (("khl", ROW, 3387), ("mhl", MHL, 3040)):
+            with self.subTest(league=lg):
+                self.card = game(lg, row)
+                self.schedule = [dict(event=self.card)]
+                shot = dict(goal(second, "0:1", False, 3), status="Штрафной бросок",
+                            status_abbr=None, assistants=[])
+                self.card.update(score="0:1", goals=[shot], game_state_key="in_progress", period=3,
+                                 scores=dict(first_period="0:0", second_period="0:0", third_period="0:1"),
+                                 violations=[dict(time=second, period=3, penalty_time=0, penalty_reason="Бросок клюшки")])
+                for t in ("team_a", "team_b"):
+                    self.card[t]["pim"] = 0
+                self.get.reset_mock()
+                r = self.read(lg, row)
+                self.assertEqual(self.get.call_count, 2)  # календарь и одна карточка
+                self.assertTrue(r["goals"][0]["penaltyShot"])
+                self.assertEqual((r["goals"][0]["strength"], r["stats"]["goals"], r["pens"]), ("", [0, 1], []))
+                self.assertNotIn("pp", r["periodStats"][2])
+                shot.update(status_abbr="шб")
+                self.card.update(game_state_key="finished", period=-1)
+                self.assertTrue(self.read(lg, row)["goals"][0]["penaltyShot"])
+                shot.update(status="В равенстве", status_abbr=None)
+                self.assertNotIn("penaltyShot", self.read(lg, row)["goals"][0])
+
     def test_shootout_score_is_separate(self):
         self.card.update(game_state_key="in_progress", period=5, score="1:1",
                          scores=dict(first_period="1:1", second_period="0:0", third_period="0:0", overtime="0:0"),
@@ -300,6 +325,10 @@ class DayMobile(unittest.TestCase):
         self.assertEqual((r["extra"], r["shootout"], r["score"]), ("Б", [1, 3], [1, 2]))
         self.assertEqual(r["stats"]["goals"], [1, 1])
         self.assertEqual((len(r["goals"]), len(r["periods"])), (2, 4))
+        self.card["goals"][0].update(status="Буллит", status_abbr="ШБ")
+        self.assertEqual(self.read()["goals"], r["goals"])
+        self.card["goals"][0].update(period=5, status="Штрафной бросок")
+        self.assertEqual(self.read()["goals"], r["goals"])
 
     def test_mhl_final_shot_correction(self):
         # В итоговой разбивке 23.12 у гостей добавлен один бросок в створ.

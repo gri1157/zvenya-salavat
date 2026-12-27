@@ -54,6 +54,8 @@ def check(h, ms, days=7, today=None):
         sk = next((t for t in m.get('tables', []) if t['head'] and t['head'][0].upper() == 'ИГРОК'), None)
         if sk:
             H = [x.upper() for x in sk['head']]; c = {k: H.index(k) for k in H}
+            if '+/-' not in c:
+                warn.append('На MyScore нет колонки +/-, показатель не сверялся')
             ours = [r for r in sk['rows'] if len(r) == len(H) and r[c['КОМАНДА']] == 'САЛ']
             ah = ahby.get(d); ahp = {r[0]: r for r in (ah[4] if ah and ah[4] else [])}
             bad = BAD.get(d); seen = set()
@@ -76,7 +78,7 @@ def check(h, ms, days=7, today=None):
                     warn.append('%s: время на льду %s, на MyScore %s' % (RAW[i][1], A.mmss(a[1]), r[c['ВР']]))
                 if num(r[c['БР']]) != a[3]:
                     warn.append('%s: броски %d, на MyScore %d' % (RAW[i][1], a[3], num(r[c['БР']])))
-                if num(r[c['+/-']]) != a[2]:
+                if '+/-' in c and num(r[c['+/-']]) != a[2]:
                     warn.append('%s: плюс-минус %+d, на MyScore %+d' % (RAW[i][1], a[2], num(r[c['+/-']])))
             miss = [RAW[i][1] for i in g['dr'] if i not in seen]
             if ours and miss:

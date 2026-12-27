@@ -230,6 +230,15 @@ class OwnerCenter(unittest.TestCase):
         self.sent.assert_called_once()
         self.assertEqual(self.sent.call_args.kwargs["chat_id"], OWNER)
 
+    def test_only_new_issues_until_recovery(self):
+        t = time.time()
+        with patch.object(api, "live_warnings", side_effect=[["А"], ["А"], ["А", "Б"], [], ["А"]]):
+            for delta in (0, 1900, 2000, 2010, 3900):
+                api.monitor_tick(t + delta)
+                api._cache.pop("monitor", None)
+        self.assertEqual([call.kwargs["text"].splitlines()[1:] for call in self.sent.call_args_list],
+                         [["А"], ["Б"], ["А"]])
+
     def test_personal_delivery(self):
         api.set_sub(str(USER), True)
         self.act("test")
