@@ -76,6 +76,28 @@ bad += not ok2; print(('ок  ' if ok2 else 'НЕТ ') + '«-» у игравш�
 bad += not ok; print(('ок  ' if ok else 'НЕТ ') + 'много «-» во времени на льду — протокол не готов, ничего не пишется')
 # запасной путь: матч по MyScore (буллиты 10.11, овертайм 26.11) даёт тот же счёт, исход, состав и голы, что протокол khl.ru
 import myscore_to_khl as M
+import myscore_check
+
+# 26.12 MyScore опубликовал таблицу полевых без колонки +/-. Сверяем остальные данные.
+D = '2026-11-26'
+m = json.load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'myscore-%s.json' % D), encoding='utf-8'))
+sk = next(t for t in m['tables'] if t['head'][0] == 'ИГРОК')
+row = next(r for r in sk['rows'] if 'САЛ' in r)
+pm = sk['head'].index('+/-')
+row[pm] = '+9'
+assert any('плюс-минус' in w for w in myscore_check.check(h, {D: m}, days=0)[D]['warn'])
+sk['head'].pop(pm)
+for r in sk['rows']:
+    r.pop(pm)
+row[sk['head'].index('БР')] = '99'
+m['sc'][0] += 1
+report = myscore_check.check(h, {D: m}, days=0)[D]
+assert any(w.startswith('счёт:') for w in report['crit'])
+assert any('броски' in w for w in report['warn'])
+assert sum('нет колонки +/-' in w for w in report['warn']) == 1
+assert not any('плюс-минус' in w for w in report['warn'])
+print('ок  MyScore без +/-: счёт и броски сверены, пропуск не заменяется нулём')
+
 for D, game_id in [('2026-11-10', 902245), ('2026-11-12', 902252)]:
     # Публичные матчи с 20 полевыми. Как 23.12, у троих есть броски, но нет времени.
     doc = h[:gs] + A.jdump([g for g in GAMES if g['d'] < D]) + h[ge:]

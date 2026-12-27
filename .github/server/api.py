@@ -1240,10 +1240,11 @@ def gh_json(path):
         return json.loads(r.read().decode("utf8"))
 
 
+@RELEASE.work
 def ci_tick(now, get=None):
     """Раз в 10 минут с 8:00 до 23:00 по Уфе смотрит запуски GitHub Actions в main (репозиторий открытый, пароль не нужен).
-    Если последний запуск какой-то задачи упал — одно сообщение владельцу: что упало, на каком шаге, ссылка.
-    Когда та же задача потом проходит — короткое «снова работает». Проверки PR не считаются."""
+    Одно оповещение на непрерывный сбой шага. Новое падение после успеха важно,
+    даже когда оба запуска прошли между опросами. Пропуски и отмены не закрывают сбой."""
     if not TOKEN:
         return False
     t = datetime.fromtimestamp(now, UFA)
@@ -1256,11 +1257,14 @@ def ci_tick(now, get=None):
     except Exception as e:
         print("GitHub:", e, file=sys.stderr)
         return False
-    last = {}
+    last, successes = {}, {}
     for r in runs:  # GitHub отдаёт новые первыми
-        if r.get("status") != "completed" or r.get("event") == "pull_request" or not r.get("name"):
+        if (r.get("status") != "completed" or r.get("event") in ("pull_request", "pull_request_target")
+                or not r.get("name") or not r.get("id") or r.get("conclusion") not in ("failure", "success")):
             continue
         last.setdefault(r["name"], r)
+        if r["conclusion"] == "success":
+            successes.setdefault(r["name"], r.get("created_at") or "")
     owner = owner_id()
     if not owner:
         return False
@@ -1271,8 +1275,10 @@ def ci_tick(now, get=None):
             age = now - datetime.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
         except (KeyError, ValueError):
             continue
-        key, fk = "ci:" + str(r.get("id")), "cifail:" + name
-        if r.get("conclusion") == "failure" and age < 36 * 3600 and not sent.get(key):
+        key, fk, state = "ci:" + str(r["id"]), "cifail:" + name, "ciwatch:" + name
+        previous = sent.get(state, {})
+        if (r["conclusion"] == "failure" and 0 <= age < 36 * 3600
+                and not sent.get(key) and previous.get("id") != r["id"]):
             step = ""
             try:
                 for j in get(f"/actions/runs/{r['id']}/jobs").get("jobs", []):
@@ -1282,20 +1288,37 @@ def ci_tick(now, get=None):
                         break
             except Exception:
                 pass
-            when = datetime.fromtimestamp(now - age, UFA).strftime("%d.%m %H:%M")
-            out.append(f"⚠️ Не прошёл запуск «{name}» ({when} по Уфе)" + (f", шаг «{step}»" if step else "") +
-                       ". Данные не изменены.\n" + r.get("html_url", ""))
+            # Прежние версии сохраняли только время начала тревоги. Сохраняем их защиту.
+            opened = sent.get(fk, 0)
+            since = datetime.fromtimestamp(opened, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            repeat = (opened and successes.get(name, "") <= since and
+                      (not step or not previous.get("step") or previous["step"] == step))
             with LOCK:
-                sent[key] = int(now)
-                sent[fk] = int(now)
+                sent[state] = {"id": r["id"], "step": step or previous.get("step", "")}
+                if not repeat:
+                    sent[key] = sent[fk] = int(now)
                 save("sent")
+            if repeat:
+                continue
+            when = datetime.fromtimestamp(now - age, UFA).strftime("%d.%m %H:%M")
+            trigger = {"schedule": "по расписанию", "workflow_run": "после другой проверки",
+                       "push": "после обновления", "workflow_dispatch": "ручной запуск"}.get(r.get("event"), "GitHub")
+            out.append(f"⚠️ Не прошёл запуск «{name}» ({when} по Уфе, {trigger})" +
+                       (f", шаг «{step}»" if step else "") + "\n" + r.get("html_url", ""))
         elif r.get("conclusion") == "success" and sent.get(fk):
             out.append(f"✅ «{name}» снова прошёл.")
             with LOCK:
                 sent.pop(fk, None)
+                sent.pop(state, None)
                 save("sent")
-    for m in out:
-        tg("sendMessage", chat_id=int(owner), text=m, disable_web_page_preview=True)
+    message = ""
+    for line in out:
+        if message and len(message) + len(line) > 3800:
+            tg("sendMessage", chat_id=int(owner), text=message, disable_web_page_preview=True)
+            message = ""
+        message = (message + "\n\n" + line).strip()
+    if message:
+        tg("sendMessage", chat_id=int(owner), text=message, disable_web_page_preview=True)
     return bool(out)
 
 
@@ -2417,14 +2440,18 @@ def monitor_tick(now):
         counts[day] = sum(bool(sb.get("on")) for sb in load("subs").values())
         for old in sorted(counts)[:-32]:
             del counts[old]
+        # Один сигнал до исчезновения проблемы. Отложенные и отключённые не помечаем.
+        announced = [s for s in monitor.get("announced", []) if s in issues]
+        fresh = [s for s in issues if s not in announced]
         monitor["issues"] = issues
         owner = configured_owner()
-        alert = owner and issues and load("control").get("alerts", True) and now - monitor.get("last_alert", 0) >= 1800
+        alert = owner and fresh and load("control").get("alerts", True) and now - monitor.get("last_alert", 0) >= 1800
+        monitor["announced"] = issues if alert else announced
         if alert:
             monitor["last_alert"] = int(now)
         save("monitor")
     if alert:
-        tg("sendMessage", chat_id=int(owner), text="⚠️ Проверка бота\n" + "\n".join(issues))
+        tg("sendMessage", chat_id=int(owner), text="⚠️ Проверка бота\n" + "\n".join(fresh))
 
 
 def group_access_loop():

@@ -130,8 +130,19 @@ async function run(browser,width,theme){
     assert.equal(await rows.count(),1);
     assert((await rows.first().innerText()).includes('Игрок '+home));
     assert(!(await rows.first().innerText()).includes('Ассистент'));
+    // Лига уточняет тип уже показанного гола. Та же карточка, счёт и один запрос.
+    const penaltyShot={...games[i].goals[0],strength:lg==='vhl'?'ШБ':'',penaltyShot:lg!=='vhl'};
+    await update(1,{goals:[penaltyShot]});
+    await rows.locator('.dc-situation').filter({hasText:'Штрафной бросок'}).waitFor({timeout:4000});
+    assert.equal(await rows.count(),1);
+    assert.equal(await score(),'1:0');
+    assert.match(await card.locator('.dc-goalpoint').innerText(),/Штрафной бросок/);
+    assert.match(await card.locator('.dc-chart input').getAttribute('aria-valuetext'),/Штрафной бросок/);
+    assert.doesNotMatch(await rows.innerText(),/Без передач|Буллиты/);
+    await snap(lg+'-penalty-shot');
     await update(2);
     await rows.filter({hasText:'Ассистент '+home}).waitFor();
+    assert.doesNotMatch(await card.innerText(),/Штрафной бросок/);
     assert.equal(await rows.count(),1,'Позднее уточнение передачи удвоило гол');
     await tab(2);
     assert.equal(await rows.count(),0);

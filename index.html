@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.231";
+const APP_VERSION="1.115.232";
 const UPDATED={n:13,date:"27 декабря 2026",table:"27 декабря",after:"матча с Автомобилист (26 декабря, 3:2 Б)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7420,6 +7420,7 @@ const matchDays=(()=>{
       return `<div class="dc-compare"><div class="dc-legend"><span>${who(g.home)}</span><span>${who(g.away)}</span></div>${rows}${missing?`<div class="dc-notes">${t("Показатели с прочерком подтверждены только за весь матч.","Values marked with a dash are available for the full game only.")}</div>`:""}</div>`
     }
     const penalties={"Толчок клюшкой":"Cross-checking","Атака в область головы и шеи":"Checking to the head or neck","Неспортивное поведение":"Unsportsmanlike conduct","Драка":"Fighting","Игра высоко поднятой клюшкой":"High-sticking","Задержка соперника":"Holding","Задержка игры":"Delay of game","Сдвиг ворот":"Displacing the goal","Задержка соперника клюшкой":"Hooking","Подножка":"Tripping","Грубость":"Roughing","Нарушение численного состава":"Too many players on the ice","Удар клюшкой":"Slashing","Блокировка":"Interference","Выброс шайбы":"Puck over glass","Атака игрока, не владеющего шайбой":"Interference","Задержка клюшки соперника":"Holding the stick","Толчок на борт":"Boarding","Атака сзади":"Checking from behind","Удар локтем":"Elbowing","Атака коленом":"Kneeing","Неправильная атака":"Charging","Дисциплинарный штраф":"Misconduct"};
+    const penaltyShot=e=>e.penaltyShot===true||e.strength==="ШБ"?t("Штрафной бросок","Penalty shot"):"";
     function events(rows,goals,pending){
       if(!rows.length){
         if(pending)return empty(goals?t("Ожидаем данные о голах","Waiting for scoring details"):t("Ожидаем данные об удалениях","Waiting for penalty details"));
@@ -7431,10 +7432,11 @@ const matchDays=(()=>{
         prev=e.period;
         const a=e.assists||[],strength=e.strength||"";
         const sl=strength.includes("БОЛ")?t("В большинстве","Power play"):strength.includes("МЕН")?t("В меньшинстве","Short-handed"):"";
-        const note=[sl,e.empty||strength.includes("ПВ")?t("В пустые ворота","Empty net"):""].filter(Boolean).join(" · ");
+        const shot=goals&&penaltyShot(e);
+        const note=shot||[sl,e.empty||strength.includes("ПВ")?t("В пустые ворота","Empty net"):""].filter(Boolean).join(" · ");
         const reason=LANG==="en"&&Object.hasOwn(penalties,e.reason)?penalties[e.reason]:esc(e.reason||"");
         const detail=goals?(a.length?`<p>${a.length>1?t("Передачи","Assists"):t("Передача","Assist")}<br>${a.map((n,j)=>person(n,e.assistNums?.[j])).join(", ")}</p>`:
-          g.live||pending||!Array.isArray(e.assists)?"":`<p>${t("Без передач","Unassisted")}</p>`):
+          shot||g.live||pending||!Array.isArray(e.assists)?"":`<p>${t("Без передач","Unassisted")}</p>`):
           `<p>${reason}</p>${e.servedBy?`<p>${t("Отбывал","Served by")} ${person(e.servedBy,e.servedNum)}</p>`:""}`;
         const key=goals?eventKey(e):"",value=goals?compact(e.score):e.min?esc(e.min)+t(" мин"," min"):"";
         return h+`<div class="dc-entry${key&&key===marked?" dc-selected":""}" ${key?'data-de="'+key+'"':""}><time>${esc(e.time||"")}</time>${logo(e.side)}<div>
@@ -7469,8 +7471,9 @@ const matchDays=(()=>{
       const e=g.goals[point],slider=el.querySelector("input");
       const cx=6+288*e.seconds/endTime(),cy=84-74*e.score[e.side]/Math.max(...g.score,1);
       el.querySelector(".dc-target").innerHTML=`<circle cx="${cx}" cy="${cy}" r="6" fill="var(--solid)" stroke="${e.side?"var(--dc-b)":"var(--dc-a)"}" stroke-width="3"/>`;
-      slider.setAttribute("aria-valuetext",e.time+" "+e.who+" "+compact(e.score));
-      el.querySelector(".dc-goalpoint").innerHTML=logo(e.side)+`<span>${who(e.who)}<small>${esc(e.time)} · ${stage(e.period)}</small></span><b>${compact(e.score)}</b>`;
+      const shot=penaltyShot(e);
+      slider.setAttribute("aria-valuetext",[e.time,e.who,compact(e.score),shot].filter(Boolean).join(" "));
+      el.querySelector(".dc-goalpoint").innerHTML=logo(e.side)+`<span>${who(e.who)}<small>${esc(e.time)} · ${stage(e.period)}</small>${shot?`<small>${shot}</small>`:""}</span><b>${compact(e.score)}</b>`;
       slider.oninput=()=>{
         const val=+slider.value;
         point=g.goals.reduce((best,r,j)=>Math.abs(r.seconds-val)<Math.abs(g.goals[best].seconds-val)?j:best,0);
