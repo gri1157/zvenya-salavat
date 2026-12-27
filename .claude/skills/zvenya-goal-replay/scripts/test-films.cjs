@@ -206,8 +206,71 @@ async function run(browser,d,film,attachment=false){
       checkFilm(g||d===before&&nh,film);
       await run(browser,d,film);
     }
+    await automatic(browser);
     await run(browser,day,minsk,'both');
     await run(browser,day,minsk,'vertical');
     await run(browser,day,minsk,'other');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Публичный протокол с ОТ без ручных меток. Проверяем монтаж, обе стороны,
+// игровое время и управление настоящим интерфейсом на независимых часах iframe.
+async function automatic(browser){
+  const d='2026-11-26',raw=require('../../../../.github/data/fixtures/khl-2026-11-26.json');
+  const {compact}=require('../../../../.github/data/league_games.js');
+  const g=compact(902308,{...raw,tables:raw.tables.map(t=>({...t,cap:t.ctx[0]}))});
+  const items=g.ice.map((r,i)=>({...r,clip:{quote:i+1,start:1010,end:62000,at:9+i,basis:'clock'}}));
+  const rows=items.map(({score,mine,clock,author,number,clip},i)=>{
+    const [us,them]=score.split(':').map(Number);
+    return {us,them,mine,number,who:author,t:clock,quote:clip.quote,edit:[i===1?1020:1010,62000],
+      src:khl+'/iframe/feed/start/free_test/q'+clip.quote+'/abc/123?lang=ru'};
+  });
+  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+  try{
+    const p=await c.newPage(),errors=[];
+    p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(6000);
+    await mockTelegram(c,'');
+    await c.route('**/*',r=>{
+      const u=new URL(r.request().url()),k=u.pathname;
+      if(u.origin===khl)return r.fulfill({contentType:'text/html',body:player});
+      if(u.origin!==origin)return r.abort();
+      if(k==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
+      const json=k==='/api/me'?{id:'12345',pro:'yes',features:{board:true},fav:[]}:
+        k==='/api/public/khl-replays/'+d?{items:rows}:k==='/api/goal/recent'?{items:[]}:
+        k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
+      return r.fulfill({json});
+    });
+    await p.goto(origin+'/#match-post');
+    await p.waitForFunction(()=>typeof replayAllowed==='function'&&replayAllowed());
+    await p.evaluate(({d,items,g,rows})=>{
+      LGM.replays={[d]:{h:g.h,a:g.a,id:g.id,items}};
+      if(filmedIndex(d,rows[0])!==1||filmedIndex(d,{...rows[0],t:1}))throw Error('неверный вход в разбор');
+      openGameReview(d,null,1)
+    },{d,items,g,rows});
+    const el=id=>p.locator('#zvDerby #'+id);
+    for(const [i,row] of rows.entries()){
+      if(i)await el('chips button[data-id="'+(i+1)+'"]').click();
+      const media=el('frame iframe[src*="/q'+row.quote+'/"]');
+      await media.waitFor();await el('sync.ok').waitFor();
+      const f=await (await media.elementHandle()).contentFrame();
+      assert.match(await el('modelHint').innerText(),i===1?/не подтверждён/:/по табло КХЛ/);
+      assert(await el('alignRow').isHidden());
+      await el('phases button').last().click();
+      if(i!==1)await f.waitForFunction(t=>state.paused&&Math.abs(state.currentTime-t)<.02,items[i].clip.at);
+      for(const [j,on] of items[i].onIce.entries()){
+        const color=j?'#142b3e':'#00843d';
+        const seen=await el('skaters g[data-track]:has([fill="'+color+'"]) text').allTextContents();
+        assert.deepEqual(seen.map(Number).sort((a,b)=>a-b),Object.keys(on).map(Number),row.t+' · номера');
+      }
+      if(i!==0)continue;
+      await el('phases button').first().click();
+      await el('play').click();
+      await f.waitForFunction(()=>!state.paused);
+      await f.evaluate(()=>{state.currentTime=4.5});
+      await p.waitForFunction(()=>+document.querySelector('#zvDerby').shadowRoot.querySelector('#scrub').value===4.5);
+      await f.evaluate(()=>{state.currentTime=10.5});
+      await f.waitForFunction(()=>!state.paused&&state.currentTime===3,null,{polling:50});
+    }
+    assert.deepEqual(errors,[]);
+  }finally{await c.close()}
+}

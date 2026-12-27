@@ -1,11 +1,12 @@
 // Протоколы ВСЕХ матчей регулярки КХЛ с khl.ru → кэш .github/data/league-games.json и константа LGM в index.html.
 // Нужна для «Мы — они» с переключателем «Сезон / 10 / 5» и для «кто забил первым» у любого клуба.
 // Запуск (на GitHub, где khl.ru открывается в браузере): node .github/data/league_games.js index.html [--max N] [--dry]
-// Без ИИ. Каждый раз догружает только новые сыгранные матчи. Сверяет суммы с официальной таблицей LTS.
+// Без ИИ. Догружает новые матчи и уточняет недавние протоколы Уфы. Сверяет суммы с официальной таблицей LTS.
 const fs = require('fs');
 const path = require('path');
 const { getCalendar, getEvent } = require('./khl_calendar.cjs');
 
+const replay = require('./replay_sync.cjs');
 const SEASON = 1436;
 const CACHE = path.join(__dirname, 'league-games.json');
 const CACHE_V = 5; // меняется, когда меняется разбор: старый кэш тогда выбрасывается и всё собирается заново
@@ -153,6 +154,7 @@ function compact(id, raw, fin) {
   }
   return {
     id: +id, d, h, a, ...(gl ? { gl } : {}),
+    ...(gl?.length ? { ice: replay.readIce(T,goals,gl,h==='Салават Юлаев') } : {}),
     s: s2, x: so ? 'Б' : ot ? 'ОТ' : '', fg, per,
     sh: [shots[0] ? shots[0]['БВ'] : null, shots[1] ? shots[1]['БВ'] : null],
     pp: [nh ? [n(nh['Бол']), n(nh['ШБ'])] : null, na ? [n(na['Бол']), n(na['ШБ'])] : null],
@@ -233,7 +235,8 @@ function write(html, games, date) {
   const list = Object.values(games).sort((x, y) => x.d.localeCompare(y.d) || x.id - y.id);
   // sg — шайбы матчей «Салавата» по дате: [секунда, 0 хозяева / 1 гости, автор, [передачи], состав (РАВ/БОЛ/МЕН/ПВ…)]
   const sg = Object.fromEntries(list.filter(g => g.gl).map(g => [g.d, g.gl]));
-  const line = 'const LGM=' + JSON.stringify({ d: date, src: 'khl.ru', c: COLS, g: list.map(row), sg }) + ';';
+  const replays = Object.fromEntries(list.filter(g => g.ice).map(g => [g.d, {id:g.id,h:g.h,a:g.a,items:g.ice}]));
+  const line = 'const LGM=' + JSON.stringify({ d: date, src: 'khl.ru', c: COLS, g: list.map(row), sg, replays }) + ';';
   if (/^const LGM=.*;$/m.test(html)) return html.replace(/^const LGM=.*;$/m, () => line);
   const m = html.match(/^const LTS=.*;$/m) || html.match(/^const TEAMS=.*;$/m);
   return html.replace(m[0], () => m[0] + '\n' + line);
@@ -284,7 +287,22 @@ async function main() {
   const fin = {};
   for (const c of cards) { const id = (c.href.match(/\/game\/\d+\/(\d+)/) || [])[1], sc = c.t.match(/(\d+) — (\d+)/); if (id && sc) fin[id] = [+sc[1], +sc[2]] }
   const played = Object.keys(fin);
+  const recent = replay.ufa(Date.now()-7*86400000);
   const todo = played.filter(id => !games[id]).slice(0, MAX);
+  // Протокол могут исправить без изменения счёта. Сохраняем прошлую запись при отказе источника.
+  if(!dry)for(const id of played){
+    const g=games[id];
+    if(g?.gl && g.d>=recent && todo.length<MAX &&
+       (g.d>=replay.ufa(Date.now()-2*86400000)||!g.ice||g.ice.some(r=>!r)))todo.push(id);
+  }
+  const memo = fn => {
+    const cache = new Map();
+    return key => {
+      if(!cache.has(key))cache.set(key,fn(key).catch(e=>{cache.delete(key);throw e}));
+      return cache.get(key);
+    };
+  };
+  const calendar=memo(getCalendar), details=memo(getEvent);
   console.log(`сыграно ${played.length}, в кэше ${Object.keys(games).length}, догружаю ${todo.length}`);
   const fails = [];
   for (const id of todo) {
@@ -295,15 +313,26 @@ async function main() {
         await p.waitForSelector('table', { state: 'attached', timeout: 30000 });
         await p.waitForTimeout(800);
         const g = compact(id, await p.evaluate(pageTables), fin[id]);
-        g.pim = await confirmMinutes(g);
+        g.pim = await confirmMinutes(g, calendar, details);
         const bad = check(g);
         if (bad.length) throw new Error(bad.join('; '));
+        const prior=games[id];
+        if(prior?.gl){
+          if(prior.d!==g.d||prior.h!==g.h||prior.a!==g.a||!g.gl)throw Error('другой матч');
+          for(const [i,row] of (g.ice||[]).entries()){
+            const old=prior.ice?.[i];
+            if(!old||JSON.stringify(g.gl[i])!==JSON.stringify(prior.gl[i]))continue;
+            if(!row)g.ice[i]=old;
+            else if(old.clip&&old.score===row.score&&old.number===row.number)row.clip=old.clip;
+          }
+        }
         games[id] = g; ok = true;
       } catch (e) { err = e; await p.waitForTimeout(2000) }
     }
     if (!ok) { fails.push(`${id}: ${String(err).slice(0, 160)}`); }
   }
   await b.close();
+  if(!dry)await replay.collect(Object.values(games),{chromium,season:SEASON,nm,calendar,details});
   if (fails.length) console.log('не взял (попробую в следующий раз):\n ' + fails.join('\n '));
   fs.writeFileSync(CACHE, JSON.stringify({ v: CACHE_V, g: games })); // кэш сохраняем всегда — следующий запуск догрузит остальное
   const html = fs.readFileSync(file, 'utf8');

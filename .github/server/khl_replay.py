@@ -154,7 +154,15 @@ def _fetch(day, source):
         q = g.get("quote")
         src = _embed(q, ref["khl_id"])
         if src:
-            result.append(dict(us=us, them=them, t=t, mine=mine, who=who, quote=q["id"], src=src))
+            item = dict(us=us, them=them, t=t, mine=mine, who=who, quote=q["id"], src=src)
+            # Номер повтора может сохраниться при перемонтаже. Не отдаём адреса потоков.
+            begin, end = q.get("start_ts"), q.get("finish_ts")
+            if type(begin) is int and type(end) is int and 0 < begin < end:
+                item["edit"] = [begin, end]
+            number = author.get("shirt_number")
+            if type(number) is int and 0 < number <= 99:
+                item["number"] = number
+            result.append(item)
     return result
 
 
