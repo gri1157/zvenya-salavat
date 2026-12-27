@@ -1,6 +1,5 @@
 // Данные только для доски. Ошибка плеера не прерывает сбор результатов.
 'use strict';
-const motion=require('./replay_motion.cjs');
 const club='Салават Юлаев';
 const shirt=n=>Number.isInteger(n)&&n>0&&n<=99;
 const canon=s=>String(s||'').trim().split(/\s/)[0].toLowerCase().replace(/ё/g,'е').replace(/^маджио$/,'маджо');
@@ -58,56 +57,30 @@ function clipFor(row,event){
   return {src,quote,start,end};
 }
 
-// Время каждого представленного кадра берём с декодера. У часов табло
-// отдельный, более редкий замер. Временные пиксели живут только в памяти.
-async function sample(video,{seconds,vision}){
+// Видеоряд остаётся в плеере. Из видимых кадров получаем только величины
+// изменения секунд на табло, яркости льда и смены плана в первой атаке.
+async function sample(video,seconds){
   if(!Number.isFinite(video.duration)||Math.abs(video.duration-seconds)>1.2||video.currentTime>3)return;
   const canvas=document.createElement('canvas');
   canvas.width=832;canvas.height=468;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  const data=[],frames=[],until=performance.now()+26000;
-  let prev,old,buffer,size=0,last=-1;
+  const data=[],until=performance.now()+23000;
+  let prev,old,buffer;
   const diff=(a,b)=>a.reduce((v,p,i)=>v+Math.abs(p-b[i]),0)/a.length;
-  const capture=t=>{
-    if(!video.videoWidth||video.paused||t<=last||t>18)return;
+  while(!video.ended&&video.currentTime<18&&performance.now()<until){
+    await new Promise(r=>setTimeout(r,170));
+    const t=video.currentTime;
+    if(!video.videoWidth||video.paused||t-(data.at(-1)?.t||0)<.12)continue;
+    if(Math.abs(video.duration-seconds)>1.2)return;
     if(!buffer&&video.buffered.length&&video.buffered.end(0)>7)buffer=video.buffered.end(0);
-    // При смене сегмента декодер может повторно представить тот же кадр.
-    const ms=Math.round(t*1000);
-    if(frames.length&&ms<=frames.at(-1)[0])return;
-    const store=vision&&t>=.5&&size<60e6&&frames.length<1080;
-    if(!store&&t-last<.14)return;
     ctx.drawImage(video,0,0,832,468);
-    if(store){
-      const jpg=canvas.toDataURL('image/jpeg',.94).split(',')[1];
-      frames.push([ms,jpg]);size+=jpg.length;
-    }
-    if(t-last<.14)return;
-    last=t;
     const pix=ctx.getImageData(0,0,832,468).data,clock=[],ice=[];
     for(let y=437;y<457;y++)for(let x=396;x<407;x++)clock.push(pix[(y*832+x)*4+1]);
     for(let y=60;y<380;y+=6)for(let x=50;x<800;x+=6)ice.push(pix[(y*832+x)*4+1]);
     if(prev)data.push({t,tick:diff(clock,prev),change:diff(ice,old),light:ice.reduce((a,b)=>a+b)/ice.length});
     prev=clock;old=ice;
-  };
-  if(!video.requestVideoFrameCallback)vision=false;
-  if(vision)video.playbackRate=.85;
-  await new Promise((resolve,reject)=>{
-    let id;
-    const finish=()=>{
-      clearTimeout(timer);
-      if(vision)video.cancelVideoFrameCallback(id);else clearTimeout(id);
-      resolve();
-    };
-    const timer=setTimeout(finish,until-performance.now());
-    const next=()=>vision?video.requestVideoFrameCallback((_,m)=>step(m.mediaTime)):setTimeout(()=>step(video.currentTime),170);
-    function step(t){
-      if(video.ended||t>=18||Math.abs(video.duration-seconds)>1.2){finish();return}
-      try{capture(t);id=next()}catch(e){reject(e);finish()}
-    }
-    id=next();
-  });
-  video.pause();
-  if(Math.abs(video.duration-seconds)<=1.2)return {data,buffer,frames};
+  }
+  return {data,buffer};
 }
 
 // Последние смены цифр с периодом в секунду рядом с первым переходом со льда
@@ -147,9 +120,9 @@ function estimate({data=[],buffer}={}){
   return {at:+at.toFixed(3),basis:stop?'clock':'cut',...(shift>.09&&shift<3.95?{shift:+shift.toFixed(3)}:{})};
 }
 
-async function observe(browser,clip,config,row,home){
+async function observe(browser,clip){
   const ctx=await browser.newContext({viewport:{width:832,height:540},serviceWorkers:'block',acceptDownloads:false});
-  const timer=setTimeout(()=>ctx.close().catch(()=>{}),110000);
+  const timer=setTimeout(()=>ctx.close().catch(()=>{}),50000);
   try{
     const p=await ctx.newPage();
     p.setDefaultTimeout(18000);
@@ -166,26 +139,11 @@ async function observe(browser,clip,config,row,home){
     await f.locator('button.vjs-big-play-button:visible,[aria-label="Воспроизвести видео"]:visible').first().click();
     await p.mouse.move(819,534);
     await f.waitForFunction(()=>document.querySelector('video')?.currentTime>0);
-    const h=await f.locator('video').first().evaluateHandle(sample,{seconds:(clip.end-clip.start)/1000,vision:!!config});
-    const info=await h.evaluate(x=>x&&({data:x.data,buffer:x.buffer,n:x.frames.length}));
-    const cue=estimate(info);
-    if(!cue||!info.n)return cue;
-    const at=cue.at*1000;
-    async function* frames(){
-      for(let i=0;i<info.n;i+=12){
-        const batch=await h.evaluate((x,[i,t])=>x.frames.slice(i,i+12).filter(([ms])=>ms>=t-6000&&ms<=t+1300),[i,at]);
-        if(batch.length)yield batch;
-      }
-    }
-    try{
-      const track=await motion.analyse(config,frames(),row,home,cue);
-      if(track)Object.assign(cue,track);
-    }catch{} // Недостаток наблюдений не отменяет оценку по часам.
-    return cue;
+    return estimate(await f.locator('video').first().evaluate(sample,(clip.end-clip.start)/1000));
   }finally{clearTimeout(timer);await ctx.close()}
 }
 
-async function sync(g,{season,nm,calendar,details,measure,vision=false}){
+async function sync(g,{season,nm,calendar,details,measure}){
   const same=e=>e?.khl_id===g.id&&e.outer_stage_id===season&&e.game_state_key==='finished'&&
     e.score===g.s.join(':')&&nm(e.team_a?.name)===g.h&&nm(e.team_b?.name)===g.a&&
     Number.isSafeInteger(e.start_at)&&ufa(e.start_at)===g.d;
@@ -199,15 +157,12 @@ async function sync(g,{season,nm,calendar,details,measure,vision=false}){
     const clip=clipFor(row,event);
     if(!clip){delete row.clip;continue}
     const {quote,start,end}=clip,prev=row.clip;
-    const cached=prev?.at&&prev.quote===quote&&prev.start===start&&prev.end===end;
-    if(cached&&(!vision||prev.motion?.v===1))continue;
-    if(!cached)row.clip={quote,start,end};
+    if(prev?.at&&prev.quote===quote&&prev.start===start&&prev.end===end)continue;
+    row.clip={quote,start,end};
     const read=async(second=false)=>{
       try{
-        const cue=await measure(clip,row,g.h===club);
-        if(cue&&cue.at*1000<end-start){
-          if(!cached||cue.motion)row.clip={quote,start,end,...cue};
-        }
+        const cue=await measure(clip);
+        if(cue&&cue.at*1000<end-start)Object.assign(row.clip,cue);
         else if(!second)retry.push(()=>read(true));
       }catch{} // Повторим при очередном штатном сборе. URL плеера в журнал не попадает.
     };
@@ -223,21 +178,18 @@ async function sync(g,{season,nm,calendar,details,measure,vision=false}){
 async function collect(games,options){
   const now=Date.now(),since=ufa(now-7*86400000);
   let browser;
-  const pipeline=motion.pipeline();
-  async function measure(clip,row,home){
-    if(Date.now()-now>300000)return;
-    const config=await pipeline.get();
+  async function measure(clip){
+    if(Date.now()-now>150000)return;
     if(!browser)browser=options.chromium.launch({channel:'chrome',headless:false,args:['--headless=new','--mute-audio']});
-    return observe(await browser,clip,config,row,home);
+    return observe(await browser,clip);
   }
   try{
     for(const g of games.filter(g=>g.ice?.length&&g.d>=since).sort((a,b)=>b.d.localeCompare(a.d))){
-      try{await sync(g,{...options,measure,vision:true})}catch{}
+      try{await sync(g,{...options,measure})}catch{}
       const n=g.ice.filter(r=>r?.clip?.at).length;
-      const tracked=g.ice.filter(r=>r?.clip?.motion).length;
-      console.log((tracked===g.ice.length?'':'::warning::')+g.d+' · время по видео КХЛ '+n+'/'+g.ice.length+
-        ', по кадрам '+tracked+'/'+g.ice.length+', составы '+g.ice.filter(Boolean).length+'/'+g.ice.length);
+      console.log((n===g.ice.length?'':'::warning::')+g.d+' · время по видео КХЛ '+n+'/'+g.ice.length+
+        ', составы '+g.ice.filter(Boolean).length+'/'+g.ice.length);
     }
-  }finally{pipeline.close();if(browser)await browser.then(b=>b.close()).catch(()=>{})}
+  }finally{if(browser)await browser.then(b=>b.close()).catch(()=>{})}
 }
-module.exports={readIce,clipFor,sample,estimate,observe,sync,collect,ufa};
+module.exports={readIce,clipFor,estimate,observe,sync,collect,ufa};

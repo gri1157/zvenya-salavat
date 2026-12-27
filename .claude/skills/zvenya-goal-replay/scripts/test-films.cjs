@@ -220,16 +220,9 @@ async function automatic(browser){
   const {compact}=require('../../../../.github/data/league_games.js');
   const g=compact(902308,{...raw,tables:raw.tables.map(t=>({...t,cap:t.ctx[0]}))});
   const items=g.ice.map((r,i)=>({...r,clip:{quote:i+1,start:1010,end:62000,at:9+i,basis:'clock'}}));
-  const {pack}=require('../../../../.github/data/replay_motion.cjs');
-  const r=items[2],numbers=r.onIce.map(s=>Number(Object.keys(s)[0]));
-  const motion=pack({people:[[0,numbers[0]],[1,numbers[1]],[1,0]],frames:Array.from({length:25},(_,i)=>[
-    10300+40*i,[[1,100+i,142],[2,500-i,211],[3,681,155],...(i===1?[]:[[0,215+i,260]])]])},r);
-  assert.equal(motion.dots,24);
-  for(const n of [1,2,3])items[n].clip.frames=motion.count;
   const rows=items.map(({score,mine,clock,author,number,clip},i)=>{
     const [us,them]=score.split(':').map(Number);
-    const measurements=i===3?{motion:{...motion,data:'AA'},at:clip.at}:{motion,at:clip.at};
-    return {...measurements,us,them,mine,number,who:author,t:clock,quote:clip.quote,edit:[i===1?1020:1010,62000],
+    return {us,them,mine,number,who:author,t:clock,quote:clip.quote,edit:[i===1?1020:1010,62000],
       src:khl+'/iframe/feed/start/free_test/q'+clip.quote+'/abc/123?lang=ru'};
   });
   const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
@@ -260,32 +253,6 @@ async function automatic(browser){
       const media=el('frame iframe[src*="/q'+row.quote+'/"]');
       await media.waitFor();await el('sync.ok').waitFor();
       const f=await (await media.elementHandle()).contentFrame();
-      if(i===2){
-        assert.match(await el('modelHint').innerText(),/ракурс камеры/);
-        await el('phases button').first().click();
-        await f.waitForFunction(()=>state.paused&&state.currentTime===10.3);
-        assert.equal(await el('tagsFrame [data-video-track]').count(),3);
-        assert.equal(await el('skaters [data-track]').count(),3);
-        for(const [j,n] of numbers.entries()){
-          assert.equal(await el('skaters [data-track=m'+(j+1)+'] text').textContent(),n+'*');
-          assert.equal(await el('tagsFrame [data-video-track=m'+(j+1)+'] text').textContent(),n+'*');
-        }
-        assert.equal(await el('tagsFrame [data-video-track=m3] text').textContent(),'Т3');
-        assert.equal(await el('puck g').count(),1);
-        await el('nextPhase').click();
-        await f.waitForFunction(()=>state.paused&&state.currentTime===10.34);
-        assert.equal(await el('puck g').count(),0);
-        await el('prevPhase').click();
-        await f.waitForFunction(()=>state.paused&&state.currentTime===10.3);
-        assert.equal(await el('puck g').count(),1);
-        await el('play').click();
-        await f.waitForFunction(()=>!state.paused);
-        await f.evaluate(()=>{state.currentTime=10.7});
-        await p.waitForFunction(()=>document.querySelector('#zvDerby').shadowRoot.querySelector('#mark').textContent==='Кадр 11 / 25');
-        await f.evaluate(()=>{state.currentTime=11.32});
-        await f.waitForFunction(()=>!state.paused&&state.currentTime===10.3,null,{polling:50});
-        continue
-      }
       assert.match(await el('modelHint').innerText(),i===1?/не подтверждён/:/по табло КХЛ/);
       assert(await el('alignRow').isHidden());
       await el('phases button').last().click();

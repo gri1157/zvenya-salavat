@@ -114,19 +114,7 @@ missingMinutes().catch(e=>{console.error(e);process.exitCode=1});
 
 // Один и тот же штатный разбор до и после публикации повтора. Эти часы искусственные.
 async function autoReplays(){
-  const {sync,estimate,sample}=require('./replay_sync.cjs'),{checkAuto}=require('../qa/replay-audit.cjs');
-  const present=require('node:vm').runInNewContext('('+sample+')',{
-    setTimeout,clearTimeout,performance,document:{createElement:()=>({
-      getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8Array(832*468*4)})}),
-      toDataURL:()=>'data:image/jpeg;base64,AA=='
-    })}
-  });
-  const times=[3.341,3.403,3.4031,3.400,3.443,18];
-  const captured=await present({
-    duration:20,currentTime:0,videoWidth:832,buffered:{length:0},pause(){},cancelVideoFrameCallback(){},
-    requestVideoFrameCallback(cb){queueMicrotask(()=>cb(0,{mediaTime:times.shift()}))}
-  },{seconds:20,vision:true});
-  assert.deepEqual(Array.from(captured.frames,([ms])=>ms),[3341,3403,3443]);
+  const {sync,estimate}=require('./replay_sync.cjs'),{checkAuto}=require('../qa/replay-audit.cjs');
   const from=(d,id)=>{
     const f=require('./fixtures/khl-2026-11-'+d+'.json');
     const tables=f.tables.map(t=>({...t,cap:t.ctx[0]}));
@@ -171,39 +159,6 @@ async function autoReplays(){
   assert(!JSON.stringify(game.ice).includes('iframe'));
   const data=JSON.parse(write('const LGM={};',{g:game},game.d).slice(10,-1)).replays[game.d];
   assert.equal(checkAuto(game,data).measured,7);
-  const {pack,align}=require('./replay_motion.cjs');
-  const test=structuredClone(game);
-  const row=test.ice[0],people=[[0,35],[1,31],[1,0]];
-  const frames=Array.from({length:20},(_,i)=>[9900+i*40,[[1,304-i,178],[2,604+i,295],[0,470,200+i]]]);
-  assert(!pack({people,frames:frames.map(([t,pts])=>[t,[...pts,pts[0]]])},row));
-  assert(!pack({people:[[0,0],[1,31],[1,31]],frames:frames.map(([t,pts])=>[t,[...pts,[3,611,244]]])},row));
-  const motion=pack({people,frames},row);
-  assert(motion&&motion.dots===20);
-  const wide={people,frames:frames.concat([[12700,[]],[13300,[]]])};
-  assert(!align(wide,row,{at:12.6,basis:'clock'}));
-  const trimmed=align(wide,row,{at:12.6,basis:'cut'});
-  assert.equal(trimmed.at,10.06);
-  assert.deepEqual(trimmed.motion,motion);
-  wide.frames.push([13400,[[1,200,200]]]);
-  assert(!align(wide,row,{at:12.6,basis:'cut'}));
-  let observed=0;
-  const update={...opts,vision:true,measure:async(c,r)=>{
-    observed++;
-    if(r===row)return {at:10.5,basis:'clock',motion};
-    throw Error('player offline')
-  }};
-  await sync(test,update);
-  assert.equal(observed,7);
-  assert.equal(test.ice[1].clip.at,10.5);
-  const page=write('const LGM={};',{g:test},test.d);
-  assert(!page.includes(motion.data));
-  assert.equal(checkAuto(test,JSON.parse(page.slice(10,-1)).replays[test.d]).measured,7);
-  await sync(test,update);
-  assert.equal(observed,13,'готовая запись не обрабатывается повторно');
-  goals.at(-1).quote.finish_ts++;
-  await sync(test,{...update,measure:async()=>{throw Error('new cut')}});
-  assert(!row.clip.motion&&!row.clip.at);
-  goals.at(-1).quote.finish_ts--;
   goals[0].quote.start_ts++;
   goals[1].quote.free=false;
   goals[2].time++;

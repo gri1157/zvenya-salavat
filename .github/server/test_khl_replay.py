@@ -85,23 +85,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(rows, self.get())
         self.assertEqual(len(self.calls), 2)
 
-    def test_motion_scoped_to_exact_edit_and_pro_request(self):
-        self.goals[0]["quote"].update(start_ts=10000, finish_ts=75000)
-        self.goals[0]["author"]["shirt_number"] = 77
-        clip = dict(quote=2924800, start=10000, end=75000, at=11.1,
-                    motion=dict(v=1, people=[[1, 77]], count=22, dots=6, data="AAAA"))
-        self.archive["ice"] = [None, dict(score="1:1", clock=2410, mine=False, number=77, clip=clip)]
-        self.store()
-        self.assertNotIn("motion", self.get()[1])
-        pro = self.get(DAY+"?motion=1")
-        self.assertNotIn("motion", pro[0])
-        self.assertEqual(pro[1]["motion"], clip["motion"])
-        self.assertNotIn("motion", self.get()[1])
-        self.assertEqual(len(self.calls), 2)
-        clip["end"] -= 1
-        self.store()
-        self.assertNotIn("motion", self.get(DAY+"?motion=1")[1])
-
     def test_away_uses_club_first(self):
         self.archive.update(h="Северсталь", a=khl.SAL, gl=[[89, 0, "Подшивалов"]])
         self.store()

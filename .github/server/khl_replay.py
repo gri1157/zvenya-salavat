@@ -235,29 +235,3 @@ def items(api, day):
                 _loading.pop(day).set()
     except _ERRORS:
         return []
-
-
-def with_motion(api, day, rows):
-    """Only augment matching edits, without changing the shared Lite cache."""
-    if not rows:
-        return rows
-    try:
-        path = Path(api.PAGE).parent / ".github" / "data" / "league-games.json"
-        game = _league(path.read_bytes())[day]
-        result = []
-        for row in rows:
-            score = (row["us"], row["them"])
-            if game["a"] == SAL:
-                score = score[::-1]
-            found = [item["clip"] for item in game.get("ice", []) if item and item.get("clip")
-                     and item["clock"] == row["t"] and item["score"] == "%d:%d" % score
-                     and item["mine"] == row["mine"] and item["number"] == row.get("number")]
-            if len(found) == 1:
-                clip = found[0]
-                if (clip["quote"] == row["quote"] and [clip["start"], clip["end"]] == row.get("edit")
-                        and clip.get("motion") and clip.get("at")):
-                    row = dict(row, motion=clip["motion"], at=clip["at"])
-            result.append(row)
-        return result
-    except _ERRORS:
-        return rows

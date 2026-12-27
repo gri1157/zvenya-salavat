@@ -7700,10 +7700,7 @@ class H(BaseHTTPRequestHandler):
         if len(p) == 4 and p[:3] == ["api", "public", "goal-replays"]:
             return self.send(200, {"items": public_sal_replays(p[3])})
         if len(p) == 4 and p[:3] == ["api", "public", "khl-replays"]:
-            rows = khl_replay.items(_THIS, p[3])
-            if self.path.partition("?")[2] == "motion=1":
-                rows = khl_replay.with_motion(_THIS, p[3], rows)
-            return self.send(200, {"items": rows})
+            return self.send(200, {"items": khl_replay.items(_THIS, p[3])})
         if p[:3] == ["api", "public", "goal"]:
             if len(p) != 4 or not re.fullmatch(r"[a-f0-9]{32}\.mp4", p[3]):
                 return self.send(404, {})

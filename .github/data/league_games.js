@@ -1,7 +1,7 @@
 // Протоколы ВСЕХ матчей регулярки КХЛ с khl.ru → кэш .github/data/league-games.json и константа LGM в index.html.
 // Нужна для «Мы — они» с переключателем «Сезон / 10 / 5» и для «кто забил первым» у любого клуба.
 // Запуск (на GitHub, где khl.ru открывается в браузере): node .github/data/league_games.js index.html [--max N] [--dry]
-// Догружает новые матчи и уточняет недавние протоколы Уфы. Сверяет суммы с официальной таблицей LTS.
+// Без ИИ. Догружает новые матчи и уточняет недавние протоколы Уфы. Сверяет суммы с официальной таблицей LTS.
 const fs = require('fs');
 const path = require('path');
 const { getCalendar, getEvent } = require('./khl_calendar.cjs');
@@ -235,11 +235,7 @@ function write(html, games, date) {
   const list = Object.values(games).sort((x, y) => x.d.localeCompare(y.d) || x.id - y.id);
   // sg — шайбы матчей «Салавата» по дате: [секунда, 0 хозяева / 1 гости, автор, [передачи], состав (РАВ/БОЛ/МЕН/ПВ…)]
   const sg = Object.fromEntries(list.filter(g => g.gl).map(g => [g.d, g.gl]));
-  const replays = Object.fromEntries(list.filter(g => g.ice).map(g => [g.d, {id:g.id,h:g.h,a:g.a,items:g.ice.map(r=>{
-    if(!r?.clip?.motion)return r;
-    const {motion,...clip}=r.clip;
-    return {...r,clip:{...clip,frames:motion.count}};
-  })}]));
+  const replays = Object.fromEntries(list.filter(g => g.ice).map(g => [g.d, {id:g.id,h:g.h,a:g.a,items:g.ice}]));
   const line = 'const LGM=' + JSON.stringify({ d: date, src: 'khl.ru', c: COLS, g: list.map(row), sg, replays }) + ';';
   if (/^const LGM=.*;$/m.test(html)) return html.replace(/^const LGM=.*;$/m, () => line);
   const m = html.match(/^const LTS=.*;$/m) || html.match(/^const TEAMS=.*;$/m);
@@ -327,8 +323,7 @@ async function main() {
             const old=prior.ice?.[i];
             if(!old||JSON.stringify(g.gl[i])!==JSON.stringify(prior.gl[i]))continue;
             if(!row)g.ice[i]=old;
-            else if(old.clip&&old.score===row.score&&old.number===row.number&&old.mine===row.mine&&old.clock===row.clock&&
-              JSON.stringify([old.onIce,old.goalies])===JSON.stringify([row.onIce,row.goalies]))row.clip=old.clip;
+            else if(old.clip&&old.score===row.score&&old.number===row.number)row.clip=old.clip;
           }
         }
         games[id] = g; ok = true;
