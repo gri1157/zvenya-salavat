@@ -123,7 +123,17 @@ function checkFilm(game,film,rows){
 function checkAuto(game,data,rows){
   const home=game.h===club,gl=game.gl.filter(r=>r[0]<3900);
   assert(data&&game.id===data.id&&game.h===data.h&&game.a===data.a,'архив другого матча');
-  assert.deepEqual(data.items,game.ice,'составы страницы и архива');
+  const inline=structuredClone(game.ice);
+  for(const row of inline){
+    const m=row?.clip?.motion;
+    if(!m)continue;
+    assert(m.v===1&&m.count>=15&&m.count<=640&&m.dots>=0&&m.dots<=m.count&&
+      m.people.length<=80&&m.people.every(([s,n])=>(s===0||s===1)&&(!n||Object.hasOwn(row.onIce[s],n)))&&
+      /^[A-Za-z0-9+/]+=*$/.test(m.data)&&m.data.length<=42668,'пакет наблюдений');
+    row.clip.frames=m.count;
+    delete row.clip.motion;
+  }
+  assert.deepEqual(data.items,inline,'составы страницы и архива');
   assert.equal(data.items.length,gl.length,'число голов в автопривязке');
   const goals=rows&&gameRows(rows),quotes=new Set(),score=[0,0];
   let measured=0;
