@@ -29,8 +29,7 @@ function recap(game,rows){
     const [sec,away]=game.gl[i], [m,s]=r[2].split(':').map(Number);
     if(away)a++;else h++;
     if(m*60+s!==sec||r[3]!==h+':'+a)throw Error('time');
-    const numbers=[...r.slice(5,-2).map(c=>Array.from(c.matchAll(/№\s*(\d+)/g),m=>+m[1])),
-      ...r.slice(-2).map(c=>(c.match(/\d+/g)||[]).map(Number))].map(v=>v.join(',')).filter(Boolean);
+    const numbers=r.slice(5).map(c=>(c.match(/\d+/g)||[]).map(Number).join(',')).filter(Boolean);
     return game.d+' · '+r[3]+' · '+r[2]+' · номера по протоколу '+numbers.join(' / ');
   });
 }
@@ -118,32 +117,6 @@ function checkFilm(game,film,rows){
   }
   return quotes.size;
 }
-// Автоматический режим проверяется отдельно. Наличие оценки времени
-// не является доказательством покадровой разметки или воспроизведения.
-function checkAuto(game,data,rows){
-  const home=game.h===club,gl=game.gl.filter(r=>r[0]<3900);
-  assert(data&&game.id===data.id&&game.h===data.h&&game.a===data.a,'архив другого матча');
-  assert.deepEqual(data.items,game.ice,'составы страницы и архива');
-  assert.equal(data.items.length,gl.length,'число голов в автопривязке');
-  const goals=rows&&gameRows(rows),quotes=new Set(),score=[0,0];
-  let measured=0;
-  for(const [i,[clock,side,name,passes]] of gl.entries()){
-    score[side]++;
-    const r=data.items[i];
-    assert(r&&r.score===score.join(':')&&r.clock===clock&&r.author===name&&r.mine===(home===!side),'счёт, время или автор');
-    assert.deepEqual(r.passes,passes,'ассистенты');
-    assert(r.onIce.length===2&&r.onIce.every(team=>Object.keys(team).length>0),'нет номеров обеих команд');
-    if(goals)checkNumbers(home,r,goals[i]);
-    const c=r.clip;
-    if(!c)continue;
-    assert(Number.isSafeInteger(c.quote)&&c.quote>0&&!quotes.has(c.quote)&&c.end>c.start,'повтор или границы монтажа');
-    quotes.add(c.quote);
-    if(c.at===undefined)continue;
-    assert(c.at>=4&&c.at<=16&&c.at*1000<c.end-c.start&&['clock','cut'].includes(c.basis),'время повтора');
-    measured++;
-  }
-  return {measured,clips:quotes.size,total:gl.length};
-}
 async function main(){
   const html=readFileSync('index.html','utf8'), league=JSON.parse(readFileSync('.github/data/league-games.json'));
   const days=targets(html,league,Date.now()), films=constOf(html,'reviewedGames');
@@ -187,21 +160,15 @@ async function main(){
         report('::warning::'+day+' · сверка номеров на льду с таблицей КХЛ не подтверждена ('+cause+').');
       }
       try{
-        if(!film&&game.ice){
-          const {measured,clips,total}=checkAuto(game,constOf(html,'LGM').replays?.[day],rows);
-          report((measured===total?'':'::warning::')+day+' · номера для '+total+' голов '+(rows?'сверены с КХЛ':'только по архиву')+
-            ', повторы '+clips+', оценка по видео '+measured+'. Остальные ждут очередного сбора.');
-          continue;
-        }
         const n=checkFilm(game,film,rows);
         report(day+' · проверено разметок '+n+' из '+n+(rows?' · номера по протоколу совпали.':' · только по архиву.'));
       }catch(e){
         const delayed=!film&&Date.now()<Date.parse(day+'T15:40:00+05:00')+86400000;
-        report((delayed?'::warning::':'::error::')+day+' · '+(film||game.ice?String(e.message).split('\n')[0]:'нет подготовленной привязки к видео'));
+        report((delayed?'::warning::':'::error::')+day+' · '+(film?String(e.message).split('\n')[0]:'нет подготовленной привязки к видео'));
         if(!delayed)process.exitCode=1;
       }
     }
   }finally{await b.close()}
 }
-module.exports={targets,checkFilm,checkTrack,pending,checkAuto};
+module.exports={targets,checkFilm,checkTrack,pending};
 if(require.main===module)main().catch(()=>{console.error('::error::Проверка повторов не завершена');process.exitCode=1});

@@ -68,13 +68,7 @@ class Replay(unittest.TestCase):
         return json.loads(body)["items"]
 
     def test_home_own_and_equalizer(self):
-        self.goals[0]["quote"].update(start_ts=10000, finish_ts=75000)
-        self.goals[0]["author"]["shirt_number"] = 77
         rows = self.get()
-        self.assertEqual(rows[1]["edit"], [10000, 75000])
-        self.assertEqual(rows[1]["number"], 77)
-        self.assertNotIn("edit", rows[0])
-        self.assertNotIn("number", rows[0])
         self.assertEqual([r["mine"] for r in rows], [True, False])
         opponent = rows[1]
         self.assertEqual((opponent["quote"], opponent["us"], opponent["them"], opponent["t"]),

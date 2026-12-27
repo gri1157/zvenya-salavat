@@ -1919,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.234";
+const APP_VERSION="1.115.235";
 const UPDATED={n:13,date:"27 декабря 2026",table:"27 декабря",after:"матча с Автомобилист (26 декабря, 3:2 Б)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -5162,40 +5162,14 @@ function goalReviewGame(day){
 
 // Последовательность по протоколу. На этой схеме нет измеренных траекторий.
 // Автор и передачи принадлежат конкретному голу, точки карты — конкретному броску.
-function replayLine(game,q,score,i){
- const data=LGM.replays?.[game.d],r=data?.items?.[i];
- if(!r||data.h!==(game.home?'Салават Юлаев':game.o)||data.a!==(game.home?game.o:'Салават Юлаев')||
-    data.items.length!==game.goals.length||r.score!==score||r.clock!==q.t||r.mine!==q.mine||
-    !sameGoalName(q.who,r.author)||r.passes.length!==q.a.length||!q.a.every((name,j)=>sameGoalName(name,r.passes[j])))return;
- return r
-}
-// Номера в протоколе не определяют координаты. Остальные игроки стоят двумя
-// рядами у бортов, не закрывая движение участников гола и не имитируя трекинг.
-function addNumbers(line,people,players,roles,phases){
- const attack=line.mine?0:1;
- for(const [side,list] of line.onIce.entries()){
-  const team=side?'k':'s',extras=[];
-  for(const [label,who] of Object.entries(list)){
-   const n=+label;
-   if(side===attack&&people.some(p=>p.n===n))continue;
-   const key=team+n;
-   players[key]=[team,line.goalies[side].includes(n)?'В':label];
-   roles[key]={n,who:who||'По протоколу КХЛ'};
-   extras.push(key)
-  }
-  for(const phase of phases)extras.forEach((key,i)=>{phase.pos[key]=[side?26.1:1.9,4+(i+.5)*22/extras.length]})
- }
- people.forEach(({n},j)=>{if(j&&!Object.hasOwn(line.onIce[attack],n))delete phases.at(-1).pos['p'+j]})
-}
 function goalSequence(game){
  const strength={'БОЛ':'Большинство','МЕН':'Меньшинство','РАВ':'Равные составы','ПВ':'Пустые ворота','ПБ':'Буллит'};
  const num=n=>Number.isInteger(n)&&n>0&&n<=99?n:null;
  return game.goals.map((q,i)=>{
   const mine=q.mine,team=mine?'s':'k';
   const score=game.home?q.us+':'+q.them:q.them+':'+q.us;
-  const line=replayLine(game,q,score,i);
-  const scorer={who:q.who,n:num(line?.number)||num(q.number)};
-  const assists=q.a.map((who,j)=>({who,n:num(line?.assists[j])||num(q.assistNumbers?.[j])}));
+  const scorer={who:q.who,n:num(q.number)};
+  const assists=q.a.map((who,j)=>({who,n:num(q.assistNumbers?.[j])}));
   const people=[scorer,...assists],players={},roles={};
   people.forEach((p,j)=>{
    const key='p'+j;
@@ -5219,7 +5193,6 @@ function goalSequence(game){
    if(assists.length===2)pos.p2=support;
    return {label,text,t:j,pos};
   });
-  if(line)addNumbers(line,people,players,roles,phases);
   // Виртуальные роли защиты появляются только в альтернативных вариантах.
   const path=[carrier,assists.length===2?mid(support,lead,.5):assists.length?lead:phases[1].pos.p0,
    assists.length?lead:phases[2].pos.p0,finish,[14,26.4]];
@@ -5235,7 +5208,7 @@ function goalSequence(game){
   const previousNote=previous?' За '+(q.t-previous.t)+' с до гола в створ бросал '+previous.who+' ('+(previous.mine?'Салават':game.o)+').':'';
   return {score,us:q.us,them:q.them,t:q.t,clock:lvClock(q.t),period:Math.ceil(q.t/1200),mine,who:q.who,n:scorer.n,
    strength:strength[q.type]||q.type||'',assists,shot:point,sal:mine?people:[],ak:mine?[]:people,
-   a:{id:i+1,players,roles,onIce:line?.onIce,clip:line?.clip,defense:!mine?[14-dir*3,20]:null,phases,track,choice:2,inferred:[],A,B,
+   a:{id:i+1,players,roles,defense:!mine?[14-dir*3,20]:null,phases,track,choice:2,inferred:[],A,B,
     title:point?zones:'Гол · '+score,
     read:(assists.length?'Передачи · '+assists.map(p=>p.who).join(', ')+'.':'В протоколе нет передач.')+previousNote,
     focus:mine?'Сравните выход на бросок и второй вариант продолжения атаки.':'Сравните два варианта обороны. Фишка «З» обозначает условного защитника.',
@@ -5364,31 +5337,11 @@ function planFromAnalysis(data){
   evidence:'При потере видимости трек прерывается. Положение шайбы показано только на отмеченных кадрах.'}
 }
 
-// Обе команды используют шкалу конкретного плеера. До обработки новой
-// записи даём широкий интервал с ориентиром по проверенным повторам архива.
-function automaticPlan(goal,row){
- const a=goal.a,c=a.clip;
- const measured=c?.quote===row.quote&&c.at>=4&&c.at<=16&&row.edit?.[0]===c.start&&row.edit?.[1]===c.end&&
-   (!row.number||row.number===goal.n);
- const known=Object.values(filmArchive).flatMap(f=>f.goals.map(g=>g.phases.at(-1).t)).sort((x,y)=>x-y);
- const duration=row.edit?(row.edit[1]-row.edit[0])/1000:Infinity;
- const at=measured?c.at:Math.min(known[Math.floor(known.length/2)],duration-.35);
- if(!Number.isFinite(at)||at<4)return a;
- const span=Math.min(at,measured?6:8),stamp=t=>+(at-span*(1-t/4)).toFixed(3);
- const basis=measured?(c.basis==='clock'?'по табло КХЛ':'по смене плана'):'по другим повторам · момент не подтверждён';
- const roles={...a.roles};
- if(!goal.n&&Number.isInteger(row.number)&&row.number>0&&row.number<=99)roles.p0={who:goal.who,n:row.number};
- return {...a,roles,auto:true,basis,tail:Math.max(0,Math.min(measured?1.25:4,duration-at-.2)),
-  fullSegmentShift:measured?c.shift:0,phases:a.phases.map(p=>({...p,t:stamp(p.t)})),
-  track:a.track.map(([t,...xy])=>[stamp(t),...xy]),
-  evidence:'Ориентир '+basis+'. '+(a.onIce?'Номера по протоколу, вратари в квадратах. ':'Полные номера на льду ещё не подтверждены. ')+
-    'Позиции и движение на схеме условны. '+a.evidence}
-}
 function filmedIndex(day,row){
- if(!row||!filmArchive[day]&&!LGM.replays?.[day]&&!row.edit)return 0;
+ if(!row||!filmArchive[day]?.goals.some(p=>p.quote===row.quote))return 0;
  const game=goalReviewGame(day);
  const n=game?.goals.findIndex(g=>khlGoal(game,g,[row]));
- return n>=0?n+1:0
+ return n>=0&&recordedGoal(game,goalSequence(game)[n],row.quote)?n+1:0
 }
 function openGameReview(day,button,number=1,allowKhl=false){
  const game=goalReviewGame(day);
@@ -5414,7 +5367,7 @@ function syncPostReview(){
   return
  }
  const prepared=isTrackedDerby(game),count=game.goals.length;
- const filmed=prepared||goalSequence(game).every(g=>recordedGoal(game,g)||g.a.clip?.at);
+ const filmed=prepared||goalSequence(game).every(g=>recordedGoal(game,g));
  const title=prepared?(en?'Goal breakdowns':'Видеоразбор голов'):(en?'Dynamic goal breakdown':'Динамический разбор голов');
  const label=day.slice(5).split('-').reverse().join('.')+' · '+esc(reviewTeams(game));
  const hint=label+' · '+(en?count+' goals':count+' '+pl(count,['гол','гола','голов']))+' · '+(filmed?(en?'Video + board':'Видео и доска'):(en?'Game sheet':'По протоколу'));
@@ -6227,7 +6180,6 @@ function planHint(){
  if(!model)return;
  $('modelHint').textContent=a.frames?'По кадрам · номера со звёздочкой определены косвенно':
   a.camera?'Салават — зелёные номера · '+opp+' — тёмные'+(a.inferred.length?' · * по составу':''):
-  a.auto?'Авто ≈ '+a.basis+' · позиции условны':
   a.tracked?'По видеоповтору · между отметками позиции приблизительны':
   'Схема по протоколу · позиции и движение условны'
 }
@@ -6568,10 +6520,10 @@ async function loadClip(fresh=false,reconnecting=false,skipClip=false){
    return;
   }
   if(model){
-   mediaKey='zv-bind:'+day+':'+goal.t+':khl:'+row.quote+(row.edit?':'+row.edit.join('-'):'');
-   const plan=recordedGoal(game,goal,row.quote)||automaticPlan(goal,row);
+   mediaKey='zv-bind:'+day+':'+goal.t+':khl:'+row.quote;
+   const plan=recordedGoal(game,goal,row.quote)||goal.a;
    if(a!==plan){installPlan(plan);render(first)}
-   if(a.tracked||a.auto)verifiedMoment=last
+   if(a.tracked)verifiedMoment=last
   }
   frame=document.createElement('iframe');
   frame.setAttribute('title','Повтор КХЛ · '+goal.score+' · '+goal.who);
@@ -6595,7 +6547,7 @@ function syncStatus(){
  if(previewing()){state(loading?'Открываем MP4…':'MP4 · без привязки');help('Нажмите ▶ для просмотра MP4. Привязать доску можно во время просмотра.');return}
  if(!linked()||manual){state(view==='ice'?'Режим доски':nativeVideo?'MP4 · без привязки':model&&frame?'КХЛ · отдельно':'Только схема');help('Доска работает независимо от видео.');return}
  state(seenPlay?(nativeVideo?'Синхронно с MP4':'Синхронно с КХЛ'):'Плеер готов',true);
- help(seenPlay?'Выберите фазу или вариант решения.':frame&&(a.camera||a.auto)?playInKhl:'Нажмите ▶ под доской для запуска повтора.');
+ help(seenPlay?'Выберите фазу или вариант решения.':frame&&a.camera?playInKhl:'Нажмите ▶ под доской для запуска повтора.');
 }
 function playerMessage(e){
  if(!frame||e.origin!==frameOrigin||e.source!==frame.contentWindow)return;
@@ -6608,7 +6560,7 @@ function playerMessage(e){
    if(cue){
     timeOffset=cue-last;available=true;$('rebind').hidden=!!a.tracked;
     $('loop').hidden=false;
-    if(a.tracked||a.auto&&!timeOffset){setLoop(true);planHint();render(t)}
+    if(a.tracked){setLoop(true);planHint();render(t)}
     else $('modelHint').textContent='Схема по протоколу · привязана к моменту гола. Позиции условны.';
     if(manual||view==='ice'){send('pause');syncStatus();return}
     syncStatus();jump(t,queued);queued=false;return
@@ -6635,7 +6587,7 @@ function playerMessage(e){
    const shift=sec=>+(sec+a.fullSegmentShift).toFixed(3);
    const move=p=>({...p,t:shift(p.t)}),next=shift(t),run=playing||!!seekTarget?.run,key=followed;
    // Пересчитываем одну локальную копию, чтобы часы фаз и ползунок оставались на шкале видео.
-   installPlan({...a,fullSegmentShift:0,phases:P.map(move),camera:a.camera?.map(move),
+   installPlan({...a,fullSegmentShift:0,phases:P.map(move),camera:a.camera.map(move),
     track:a.track.map(([sec,...xy])=>[shift(sec),...xy])});
    followed=key;$('follow').value=key;
    verifiedMoment=last;render(next);jump(next,run)
@@ -6653,9 +6605,9 @@ function readTime(d){
  const now=performance.now();
  if(d.cmd==='paused'){
   // При воспроизведении КХЛ иногда не передаёт value вместо false.
-  missingPause=!!frame&&!!(a.camera||a.auto)&&d.value===undefined;
+  missingPause=!!frame&&!!a.camera&&d.value===undefined;
   if(typeof d.value!=='boolean')return;
-  if(frame&&(a.camera||a.auto)&&d.value&&watchFrom&&now-watchFrom>1600){
+  if(frame&&a.camera&&d.value&&watchFrom&&now-watchFrom>1600){
    // Telegram может ждать нажатия внутри iframe. Ответивший плеер не перезагружаем.
    watchFrom=playingSince=0;seekTarget=null;switchPlay(false);
    state('Плеер готов',true);help(playInKhl);return
@@ -6682,9 +6634,7 @@ function readTime(d){
   seekTarget=null;
  }
  if(mode!=='fact')return;
- // Доска держит последнюю фазу ещё немного, чтобы не обрезать сам гол при неточной оценке.
- if(playing&&a.auto&&!timeOffset&&sec>=last-.005&&sec<last+a.tail){render(last);return}
- if(playing&&sec>=last-.005&&(nativeVideo||a.tracked||a.auto||repeat)){
+ if(playing&&sec>=last-.005&&(nativeVideo||a.tracked||repeat)){
   if(repeat&&nativeVideo&&!a.size){restartPair();return}
   stop();jump(last);render(last);syncStatus();
   // У КХЛ и размеченного вложения последняя отметка — гол. Покажем его перед повтором.
@@ -6914,7 +6864,7 @@ function puckAt(sec){
  const point=right&&(!left||right[0]-sec<=sec-left[0])?right:left;
  if(!point||point[1]===null)return null;
  if(Math.abs(point[0]-sec)<=.045)return {xy:point.slice(1),kind:'seen',time:point[0]};
- if(!left||!right||left[1]===null||right[1]===null||right[0]-left[0]>(a.tracked||a.auto?1.12:.6))return null;
+ if(!left||!right||left[1]===null||right[1]===null||right[0]-left[0]>(a.tracked?1.12:.6))return null;
  const u=(sec-left[0])/(right[0]-left[0]);
  return {xy:[1,2].map(j=>left[j]+(right[j]-left[j])*u),kind:'between',time:sec}
 }
@@ -7128,7 +7078,7 @@ function installPlan(plan){
  $('insight').innerHTML='<div><span>'+(model&&!a.tracked?'ПРОТОКОЛ':'КАК ЗАБИЛИ')+'</span><h3>'+esc(a.title)+'</h3><p>'+esc(a.read)+'</p></div><div><span>'+(goal.mine?'АТАКА УФЫ':'ОБОРОНА УФЫ')+'</span><h3>На что смотреть</h3><p>'+a.focus+'</p></div>';
  const roster=(title,players,gk,mine)=>'<div><strong><i class="'+(mine?'':'ak')+'"></i>'+esc(title)+'</strong>'+[...players,gk].filter(Boolean).map(p=>'<p><b>'+(p.n||'?')+'</b> '+esc(p.who)+(p===gk?' · В':'')+'</p>').join('')+'</div>';
  const sideList=side=>Object.entries(a.onIce[side]).map(([n,name])=>({n,who:name}));
- $('lineup').innerHTML=a.onIce?roster(ours,sideList(0),null,true)+roster(opp,sideList(1)):
+ $('lineup').innerHTML=a.onIce?roster(ours,sideList(0))+roster(opp,sideList(1)):
    roster(ours,goal.sal,goal.goalieSal,true)+roster(opp,goal.ak,goal.goalieAk,false);
  $('lineup').previousElementSibling.textContent=a.onIce?'На льду по протоколу':model?'Участники гола':'Кто был на льду';
 
