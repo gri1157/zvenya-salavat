@@ -13,7 +13,7 @@ const make=(us,them,t,who,mine,quote)=>({us,them,t,who,mine,quote,
 const first=make(0,1,210,'Галимов',false,120),second=make(1,1,379,'Алалыкин',true,122);
 const last=make(5,6,3457,'Маджо',true,123);
 const source=[first,second,last,{...last,quote:456,src:'https://example.org/'},make(1,2,442,'Другой',false,124)];
-const attached=[{d:day,...first,replay:{id:clip}},{d:day,...second,mine:false,replay:{id:clip}},
+const attached=valid=>[{d:day,...first,replay:{id:clip}},{d:day,...second,mine:valid,replay:{id:'b'.repeat(32)}},
  {d:day,...last,t:3456,replay:{id:clip}}];
 if(out)fs.mkdirSync(out,{recursive:true});
 async function check(browser,width,lang){
@@ -38,7 +38,7 @@ async function check(browser,width,lang){
   if(k==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
   if(k.startsWith('/api/goal/'))errors.push('Запрос разбора в Lite');
   if(k==='/api/public/goal-replays/'+day)
-   return noFiles?route.abort():route.fulfill({json:{items:noGoals?[]:attached}});
+   return noFiles?route.abort():route.fulfill({json:{items:noGoals?[]:attached(lang==='en')}});
   if(k==='/api/public/khl-replays/'+day){
    await slowKhl;
    return noPlayer?route.abort():route.fulfill({json:{items:noGoals?[]:source}});
@@ -60,17 +60,18 @@ async function check(browser,width,lang){
   await p.locator('#v-games #razSel').selectOption(day);
   await p.locator('#v-games #liteReplays[data-day="'+day+'"]').waitFor();
   await head.click();
-  await box.locator('[data-clip]').waitFor(); // MP4 доступен до ответа КХЛ.
+  assert.equal(await box.locator('[data-clip]').count(),0);
   release();await settle();
   assert.equal(await buttons.count(),3);
-  assert.equal(await box.locator('[data-clip]').count(),1);
-  assert.equal(await box.locator('[data-khl="120"]').count(),0,'У одного гола два повтора');
+  assert.equal(await box.locator('[data-clip]').count(),0);
+  assert.equal(await box.locator('[data-khl="120"]').count(),1,'У одного гола два повтора');
+  assert.equal(await box.locator('[data-khl="122"]').count(),1,'Гол Салавата открывается в КХЛ');
   assert.match(await buttons.first().textContent(),/1:0/);
   assert.match(await buttons.last().textContent(),/6:5/);
   assert(await box.evaluate(b=>b.scrollWidth<=b.clientWidth+1));
   if(out)await p.screenshot({path:path.join(out,'lite-post-'+lang+'-'+width+'.png')});
   await buttons.first().click();
-  assert.equal(await p.locator('#zvPlayer video').getAttribute('src'),'/api/public/goal/'+clip+'.mp4');
+  assert.equal(await p.locator('#zvPlayer iframe').getAttribute('src'),first.src);
   await assertLite();await back();
   await box.locator('[data-khl="123"]').click();
   const iframe=p.locator('#zvPlayer iframe');
@@ -84,7 +85,11 @@ async function check(browser,width,lang){
   await head.click();noFiles=false;noGoals=true;await toggle();
   await box.locator('.note').waitFor();
   await head.click();noGoals=false;noPlayer=true;await toggle();
-  await box.locator('[data-clip]').waitFor();assert.equal(await buttons.count(),1);
+  await box.locator('[data-clip]').first().waitFor();
+  assert.equal(await buttons.count(),lang==='en'?2:1,'Только совпадающие вложения');
+  await buttons.first().click();
+  assert.equal(await p.locator('#zvPlayer video').getAttribute('src'),'/api/public/goal/'+clip+'.mp4');
+  await assertLite();await back();
   await p.locator('#v-games #razSel').selectOption('2026-12-01');
   await p.locator('#liteReplays[data-day="2026-12-01"]').waitFor();
   assert.equal(await buttons.count(),0);

@@ -18,7 +18,8 @@ async function protocol(page,game){
   return table.rows;
 }
 function gameRows(rows){
-  return rows.filter(r=>/^[1-4]$/.test(r[1])&&/^\d{1,2}:[0-5]\d$/.test(r[2])&&/^\d+:\d+$/.test(r[3]));
+  // КХЛ может отнести победный буллит на 65:00 к четвёртому периоду.
+  return rows.filter(r=>/^[1-4]$/.test(r[1])&&/^\d{1,2}:[0-5]\d$/.test(r[2])&&parseInt(r[2],10)<65&&/^\d+:\d+$/.test(r[3]));
 }
 function recap(game,rows){
   const goals=gameRows(rows);
