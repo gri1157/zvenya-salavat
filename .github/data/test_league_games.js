@@ -111,3 +111,67 @@ async function missingMinutes(){
   console.log('✓ Явный ноль КХЛ, чужая игра и неполные данные');
 }
 missingMinutes().catch(e=>{console.error(e);process.exitCode=1});
+
+// Один и тот же штатный разбор до и после публикации повтора. Эти часы искусственные.
+async function autoReplays(){
+  const {sync,estimate}=require('./replay_sync.cjs'),{checkAuto}=require('../qa/replay-audit.cjs');
+  const from=(d,id)=>{
+    const f=require('./fixtures/khl-2026-11-'+d+'.json');
+    const tables=f.tables.map(t=>({...t,cap:t.ctx[0]}));
+    const g=compact(id,{title:f.title,tables});
+    const goals=tables.find(t=>t.cap==='Заброшенные шайбы').rows;
+    const data=JSON.parse(write('const LGM={};',{[id]:g},g.d).slice(10,-1)).replays[g.d];
+    assert.deepEqual(checkAuto(g,data,goals),{measured:0,clips:0,total:g.gl.length});
+    return g;
+  };
+  const away=from(10,1),game=from(26,902308);
+  assert.equal(away.ice[0].mine,false);
+  assert.equal(away.ice[0].onIce[1][61],'Хоружев');
+  assert.equal(game.ice.length,7);
+  assert.deepEqual(game.ice[0].goalies,[[35],[31]]);
+  assert.equal(game.ice[0].onIce[1][97],'Галиев');
+  assert.equal(game.ice.at(-1).clock,3704);
+  const card={id:1,khl_id:game.id,game_state_key:'finished',score:game.s.join(':'),outer_stage_id:1436,
+    team_a:{id:1,name:game.h},team_b:{id:2,name:game.a},start_at:Date.parse(game.d+'T19:00:00+05:00')};
+  const goals=game.ice.map(r=>({author:{team_id:r.mine?1:2,name:r.author,shirt_number:r.number},time:r.clock,
+    period:Math.ceil(r.clock/1200),score:r.score}));
+  const event={...card,goals};
+  let calls=0;
+  const opts={season:1436,calendar:async()=>[{event:card}],details:async()=>({event}),nm:s=>s,
+    measure:async()=>{calls++;return {at:10.5,basis:'clock'}}};
+  await sync(game,opts);
+  assert.equal(calls,0);
+  for(const [i,g] of goals.entries()){
+    const path='//api-video.khl.ru/iframe/feed/start/free_test/q'+(i+1)+'/abc/123';
+    g.quote={id:i+1,match_id:game.id,free:true,start_ts:1010,finish_ts:72000,
+      iframe_url:path,iframe_code:'<iframe src="'+path+'?lang=ru"></iframe>'};
+  }
+  goals.reverse();
+  await sync(game,opts);await sync(game,opts);
+  assert.equal(calls,7);
+  const delayed=structuredClone(game);
+  delete delayed.ice[0].clip.at;
+  let retries=0;
+  await sync(delayed,{...opts,measure:async()=>++retries===1?undefined:{at:9.5,basis:'cut'}});
+  assert.equal(retries,2);
+  assert.equal(delayed.ice[0].clip.at,9.5);
+  assert.equal(delayed.ice[1].clip.at,10.5);
+  assert(!JSON.stringify(game.ice).includes('iframe'));
+  const data=JSON.parse(write('const LGM={};',{g:game},game.d).slice(10,-1)).replays[game.d];
+  assert.equal(checkAuto(game,data).measured,7);
+  goals[0].quote.start_ts++;
+  goals[1].quote.free=false;
+  goals[2].time++;
+  goals[3].author.shirt_number++;
+  goals[4].quote.match_id++;
+  goals[5].quote.iframe_url='https://invalid.example/';
+  await sync(game,opts);
+  assert.equal(calls,8);
+  assert.deepEqual(game.ice.map(r=>!!r.clip),[true,false,false,false,false,false,true]);
+  const frame=t=>({t,tick:t<=11&&Number.isInteger(t)?22:0,change:t===13?83:15,light:t>=13?100:186});
+  const dataPoints=Array.from({length:75},(_,i)=>frame(i/5));
+  assert.equal(estimate({data:dataPoints}).basis,'clock');
+  assert.equal(estimate({data:dataPoints.map(p=>({...p,tick:0}))}).basis,'cut');
+  assert.equal(estimate({data:[]}),undefined);
+}
+autoReplays().catch(e=>{console.error(e);process.exitCode=1});
