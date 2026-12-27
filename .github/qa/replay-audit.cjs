@@ -29,7 +29,8 @@ function recap(game,rows){
     const [sec,away]=game.gl[i], [m,s]=r[2].split(':').map(Number);
     if(away)a++;else h++;
     if(m*60+s!==sec||r[3]!==h+':'+a)throw Error('time');
-    const numbers=r.slice(5).map(c=>(c.match(/\d+/g)||[]).map(Number).join(',')).filter(Boolean);
+    const numbers=[...r.slice(5,-2).map(c=>Array.from(c.matchAll(/№\s*(\d+)/g),m=>+m[1])),
+      ...r.slice(-2).map(c=>(c.match(/\d+/g)||[]).map(Number))].map(v=>v.join(',')).filter(Boolean);
     return game.d+' · '+r[3]+' · '+r[2]+' · номера по протоколу '+numbers.join(' / ');
   });
 }

@@ -173,5 +173,11 @@ async function autoReplays(){
   assert.equal(estimate({data:dataPoints}).basis,'clock');
   assert.equal(estimate({data:dataPoints.map(p=>({...p,tick:0}))}).basis,'cut');
   assert.equal(estimate({data:[]}),undefined);
+  // Минск, 26.11, 2:2. Циферблат замер, затем сменилась графика без резкой склейки.
+  const pause=Array.from({length:85},(_,i)=>{
+    const t=i/5;
+    return {t,tick:t===14.4?61:t===15.8?86:t<=10&&Number.isInteger(t)?30:0,light:165,change:20};
+  });
+  assert.deepEqual(estimate({data:pause}),{at:10,basis:'clock'});
 }
 autoReplays().catch(e=>{console.error(e);process.exitCode=1});

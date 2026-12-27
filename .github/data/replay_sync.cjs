@@ -101,9 +101,15 @@ function estimate({data=[],buffer}={}){
   }
   // Учитываем разную частоту вывода кадров. Нужны три изменения табло
   // в ритме секундомера и пауза после последнего.
-  const stop=ticks.findLast(t=>t>=4&&limit-t>=.78&&data.at(-1).t>=t+.78&&
-    (!(cut||banner)||limit-t<4.6)&&!ticks.some(u=>u>t)&&
-    [1,2].every(n=>ticks.some(p=>Math.abs(t-p-n)<.46)));
+  const cadence=(t,n)=>ticks.some(p=>Math.abs(t-p-n)<.46);
+  const stop=ticks.findLast(t=>{
+    if(t<4||limit-t<.78||data.at(-1).t<t+.78||!cadence(t,1)||!cadence(t,2))return false;
+    if((!(cut||banner)||limit-t<4.6)&&t===ticks.at(-1))return true;
+    // За остановкой часов может идти анимация табло, а камера остаётся на льду.
+    // Один поздний всплеск не отменяет длинный отсчёт и две секунды покоя.
+    return t>=6&&limit-t>=2&&data.at(-1).t>=t+2&&cadence(t,3)&&cadence(t,4)&&
+      !ticks.some(u=>u>t&&u<t+2);
+  });
   if(!cut&&!stop)return;
   let at=stop||cut-1.7;
   if(stop&&cut&&cut-stop<=2.8)at=(stop+cut-1.7)/2;
