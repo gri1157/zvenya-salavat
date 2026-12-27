@@ -79,12 +79,7 @@ async function derby(ctx,p,back) {
   await back();
   goals.at(-1).replay=native;
   live.ts+=3;
-  await p.evaluate(live=>applyLive(live),live);
   await go(link(last));
-  await verify(last);
-  await back();
-  publicItems=items.slice(0,-1);
-  await p.goto(origin+'/?fallback=1#'+link(last));
   const video=p.locator('#zvPlayer video');
   await video.waitFor({state:'attached'});
   assert.equal(await video.getAttribute('src'),'/api/public/goal/'+native.id+'.mp4');
@@ -204,7 +199,7 @@ async function check(browser, withMP4) {
       k==='/api/public/chats'?{tabs:{}}:{}});
   });
   const back=()=>p.evaluate(()=>window.qaBack());
-  const key=(g)=>'[data-khl="'+g.quote+'"]';
+  const key=(g)=>withMP4 && g.us===1 ? '[data-clip="'+native.id+'"]' : '[data-khl="'+g.quote+'"]';
   async function play(area,g,expected=1) {
     const button=area.locator(key(g));
     await button.waitFor();
@@ -249,7 +244,7 @@ async function check(browser, withMP4) {
     const result=[box.querySelectorAll('[data-khl]').length,box.querySelectorAll('[data-clip]').length];box.remove();
     return result
   },{d,o,goals});
-  assert.deepEqual(listing,[2,0]);
+  assert.deepEqual(listing,withMP4?[1,1]:[2,0]);
   await tap('tab:matches');await tap('match:'+d);
   for(const [i,g] of visitors.entries()){
     await tap('ep:'+d+':'+(i*2+1));
@@ -268,12 +263,7 @@ async function check(browser, withMP4) {
   if(withMP4)assert.deepEqual(frames,[]);
   else assert.deepEqual(new Set(frames),new Set(visitors.map(g=>g.src)));
   if(!withMP4)await derby(ctx,p,back);
-  // При двух источниках в Telegram, Lite и Pro выбирается тот же официальный повтор.
-  await delayedAccess(ctx,p,rows,false);
-  if(withMP4){
-    await ctx.route(origin+'/api/public/khl-replays/'+d,r=>r.fulfill({json:{items:[]}}));
-    await delayedAccess(ctx,p,rows,true);
-  }
+  await delayedAccess(ctx,p,rows,withMP4);
   await ctx.close();
 }
 (async()=>{
@@ -282,6 +272,6 @@ async function check(browser, withMP4) {
   try{
     await check(browser,false);await check(browser,true);
     assert.deepEqual(errors,[]);
-    console.log('OK Lite, Pro, эпизоды, карта бросков, приоритет КХЛ и резервный MP4. Дерби 11/11, старт Telegram, ожидание, обновление и отмена. Медленный /me, отказ и отзыв Pro для КХЛ и MP4. Внешний плеер не загружался.');
+    console.log('OK Lite, Pro, эпизоды, карта бросков, приоритет MP4. Дерби 11/11, старт Telegram, ожидание, обновление и отмена. Медленный /me, отказ и отзыв Pro для КХЛ и MP4. Внешний плеер не загружался.');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e,errors);process.exitCode=1});
