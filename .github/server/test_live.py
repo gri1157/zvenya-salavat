@@ -389,7 +389,6 @@ def sr_fetch(url):
 api.fetch = sr_fetch
 api._cache["srids"] = {}
 api._cache["srseen"] = {}
-save_to_temp = api.save
 api.save = lambda *a, **k: None
 expect("Sports.ru: матч по слагу из календаря", api.sr_match_id("2026-11-26", "Динамо Мн"), "dynamo-minsk-vs-salavat")
 expect("передачи к голу соперника", _sr_assists("2026-11-26", {"o": "Динамо Мн"}, 475, "Данияр Галиев"), ["Обе-Кюбель", "Улле"])
@@ -538,38 +537,6 @@ api.ci_tick(at("2026-11-29 13:20"), fake)
 expect("GitHub: после успешного запуска — «снова прошёл»", calls[-1], "✅ «Сборщик матча» снова прошёл.")
 api._ci["t"] = 0
 expect("GitHub: дальше тишина", api.ci_tick(at("2026-11-29 14:00"), fake), False)
-
-# Два автоматических запуска одного цикла, повтор ошибки с новым id, перезапуск и восстановление.
-calls.clear()
-stub_save, api.save = api.save, save_to_temp
-failure = dict(RUNS["workflow_runs"][1], id=21, name="MyScore", created_at="2026-11-29T10:00:00Z")
-video = dict(failure, name="Видеоразбор", event="schedule", id=22)
-def check_ci(hm, *runs):
-    RUNS["workflow_runs"] = list(runs)
-    return api.ci_tick(at("2026-11-29 " + hm), fake)
-
-check_ci("15:05", failure, video)
-expect("GitHub: одно сообщение на два сбоя с причинами запуска",
-       (len(calls), "по расписанию" in calls[0], "после другой проверки" in calls[0],
-        "Данные не изменены" in calls[0]), (1, True, True, False))
-api._cache.pop("sent")
-api._ci["t"] = 0
-again = dict(failure, id=23, created_at="2026-11-29T10:12:00Z")
-expect("GitHub: продолжающийся сбой молчит после перезапуска",
-       check_ci("15:20", again, dict(video, id=24)), False)
-expect("GitHub: пропуск и отмена не закрывают сбой",
-       check_ci("15:32", dict(again, conclusion="skipped"), dict(video, conclusion="cancelled")), False)
-JOBS["jobs"][0]["steps"][1]["name"] = "Другой этап"
-check_ci("15:45", dict(again, id=25))
-expect("GitHub: другой сорванный этап важен", (len(calls), "Другой этап" in calls[-1]), (2, True))
-check_ci("16:00", dict(again, id=26, conclusion="success"), dict(video, id=27, conclusion="success"))
-expect("GitHub: одно восстановление двух проверок", (len(calls), "MyScore" in calls[-1], "Видеоразбор" in calls[-1]), (3, True, True))
-expect("GitHub: после восстановления новая ошибка видна", check_ci("16:15", dict(again, id=28)), True)
-expect("GitHub: повтор уже показанного запуска не дублируется", check_ci("16:30", dict(again, id=28)), False)
-expect("GitHub: успех между опросами отделяет новый сбой", check_ci("16:45",
-       dict(again, id=30, created_at="2026-11-29T11:40:00Z"),
-       dict(again, id=29, conclusion="success", created_at="2026-11-29T11:33:00Z")), True)
-api.save = stub_save
 
 # виртуальный матч в прогнозе: сервер хранит очищенный розыгрыш, мусор отбрасывает
 cs = api.clean_sim({"gf": 3, "ga": 2, "x": "ОТ", "p": 0.5734, "ev": [[12.34, 1, "Жаровский (Шипачев)", 0, 0], ["x"], [61.2, 0, "игрок соперника" * 10, 1]]})

@@ -127,13 +127,10 @@ def _stamp(g):
 
 
 def _goals(e, sides, target, periods, limit):
-    # В серии победный бросок тоже бывает «шб», но без игрового периода.
+    # Разница в одну шайбу в итогах буллитов — не гол на льду.
+    shots = [g for g in e.get("goals") or [] if g.get("period") != 5 and g.get("status_abbr") != "шб"]
     result, points = [], [0, 0]
-    for g in sorted(e.get("goals") or [], key=lambda v: v.get("time") or 0):
-        status = _text(g.get("status")).lower().rstrip(".")
-        strength = _text(g.get("status_abbr"), 8).upper()
-        if g.get("period") == 5 or status == "буллит" or (strength == "ШБ" and g.get("period") not in (1, 2, 3, 4)):
-            continue
+    for g in sorted(shots, key=lambda v: v["time"]):
         stamp = _stamp(g)
         if g["period"] > limit or (result and stamp == result[-1]["time"]):
             return []
@@ -156,10 +153,8 @@ def _goals(e, sides, target, periods, limit):
             assists = []
         result.append(dict(time=stamp, period=g["period"], side=side, who=_person(who), num=_number(who),
                            assists=[_person(a) for a in assists], assistNums=[_number(a) for a in assists],
-                           strength=strength, score=step, empty="пустые ворота" in status))
-        # Способ взятия ворот не заполняет неизвестный численный состав для _statistics.
-        if status == "штрафной бросок" or strength == "ШБ":
-            result[-1]["penaltyShot"] = True
+                           strength=_text(g.get("status_abbr"), 8).upper(), score=step,
+                           empty="пустые ворота" in _text(g.get("status")).lower()))
     if points != target:
         return []
     for p, pair in enumerate(periods, 1):

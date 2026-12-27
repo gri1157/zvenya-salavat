@@ -44,17 +44,6 @@ def read(text, row=ROW, now=NOW):
 
 
 class VhlDetails(unittest.TestCase):
-    def test_in_game_penalty_shot(self):
-        # ВХЛ 904512, 20:22. Описание назначения буллита не даёт ни гола, ни штрафных минут.
-        penalty = '<div class="game-event-item game-event-item--pn">20:22 Буллит (Звезда). Наказан.</div>'
-        for label in ("ШБ", ""):
-            shot = goal("20:22", strength=label).split(", ассистенты:")[0] + "</p><p>Штрафной бросок.</p></div>"
-            g = read(page(items=shot+penalty))
-            self.assertEqual([(r["time"], r["strength"], r["assists"]) for r in g["goals"]], [("20:22", label, [])])
-            self.assertTrue(g["goals"][0]["penaltyShot"])
-            self.assertEqual(g["pens"], [])
-        self.assertFalse(read(page(score="0:0", headers="0:0 0:0", items=penalty))["goals"])
-
     def test_archive_both_sides_and_stats(self):
         get = Mock(return_value=ARCHIVE)
         game = vhl.load(ROW, GID, NOW, get)

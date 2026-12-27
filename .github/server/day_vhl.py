@@ -117,15 +117,10 @@ def _events(page, teams):
                 continue
             names += _players(after)
             sc = re.search(r"(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*(\w*)\s*Изменение счета:", line)
-            if not sc or sc[3].upper() == "БУЛ":
-                continue
-            strength = sc[3].upper()
-            if strength == "ШБ" or (not strength and re.search(r"\bШтрафной бросок\b", line, re.I)):
-                ev["penaltyShot"] = True
-            elif sec == 3900:
+            if not sc or sc[3] == "БУЛ" or sec == 3900:
                 continue
             ev.update(num=names[0][0], who=names[0][1], assists=[x[1] for x in names[1:3]],
-                      assistNums=[x[0] for x in names[1:3]], strength=strength)
+                      assistNums=[x[0] for x in names[1:3]], strength=sc[3])
             goals[int(sc[1]), int(sc[2])] = ev
         elif kind == "pn":
             penalty = re.search(r"(\d{1,2})\s*мин\.?\s*([^.]*)", line)
