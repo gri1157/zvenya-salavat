@@ -137,17 +137,76 @@ function calSync(cal, khl, today) {
   return { cal: out, changed, diff };
 }
 
+// Запасной источник только при недоступности сайта. Ошибки разбора и проверки
+// карточек нельзя скрывать за успешным ответом другого источника.
+class CalendarUnavailable extends Error {}
+
+async function mobilePage(url, signal) {
+  const response = await fetch(url, { signal, redirect: 'error', headers: { 'Cache-Control': 'no-cache' } });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response.json();
+}
+
+// API отдаёт по 16 встреч. Переносы времени принимаем только при однозначной
+// сверке ВСЕХ оставшихся игр. У МХЛ khl_id не равен номеру в календаре сайта.
+async function mobileCalendar(lg, old, today, read = mobilePage) {
+  const stage = { khl: 1436, mhl: 1440 }[lg];
+  const end = `${Y0 + 1}-04-01`;
+  const upcoming = old.filter(r => r[0] >= today);
+  if (!stage || !upcoming.length || upcoming.some(r => r[0] >= end)) throw new Error('Нет опорного календаря');
+  const key = (id, d, h, a) => lg === 'khl' ? id : JSON.stringify([d, h, a]);
+  const pending = new Map(upcoming.map(r => [key(r[5], r[0], r[2], r[3]), r]));
+  if (pending.size !== upcoming.length) throw new Error('Неоднозначный календарь');
+  const ids = new Set(), rows = old.filter(r => r[0] < today);
+  const midnight = d => Date.parse(d + 'T00:00:00+03:00') / 1000;
+  const query = new URLSearchParams({
+    'q[start_at_gt_time_from_unixtime]': midnight(today) - 1,
+    'q[start_at_lt_time_from_unixtime]': midnight(end), order_direction: 'asc'
+  });
+  const budget = AbortSignal.timeout(120000);
+  for (let page = 1; ; page++) {
+    query.set('page', page);
+    const items = await read(`https://khl.api.webcaster.pro/api/${lg}_mobile/events_v2.json?${query}`,
+      AbortSignal.any([budget, AbortSignal.timeout(15000)]));
+    if (!Array.isArray(items) || items.length > 16) throw new Error('Неизвестная страница календаря');
+    for (const { event: e } of items) {
+      if (e?.outer_stage_id !== stage || e.not_regular !== false || !Number.isSafeInteger(e.start_at) ||
+          !Number.isSafeInteger(e.khl_id) || e.khl_id <= 0 || ids.has(e.khl_id) ||
+          !['not_yet_started', 'in_progress', 'finished'].includes(e.game_state_key))
+        throw new Error('Неверная стадия, статус или повтор матча');
+      ids.add(e.khl_id);
+      const when = new Date(e.start_at + 3 * 3600e3).toISOString();
+      const d = when.slice(0, 10), t = when.slice(11, 16), h = sp(e.team_a?.name), a = sp(e.team_b?.name);
+      const k = key(e.khl_id, d, h, a), r = pending.get(k);
+      if (!r || d < today || d >= end || r[2] !== h || r[3] !== a || (!sp(e.location) && d !== r[0]))
+        throw new Error('Не совпали дата, номер или стороны встречи');
+      pending.delete(k);
+      rows.push([d, t, h, a, sp(e.location) || r[4], r[5]]);
+    }
+    if (items.length < 16) break;
+  }
+  if (pending.size) throw new Error('В API нет матчей: ' + pending.size);
+  return rows;
+}
+
 // ---------- сбор в браузере ----------
 async function open(p, url, sel) {
   let err;
   for (let t = 0; t < 3; t++) {
     try {
-      const r = await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
-      if (r && r.status() >= 400) throw new Error(`HTTP ${r.status()}`);
+      const r = await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 })
+        .catch(e => { throw new CalendarUnavailable(String(e).slice(0, 200)) });
+      if (r && r.status() >= 400) throw new CalendarUnavailable(`HTTP ${r.status()}`);
       await p.waitForSelector(sel, { state: 'attached', timeout: 45000 });
       await p.waitForTimeout(1500);
       return;
-    } catch (e) { err = e; await p.waitForTimeout(3000) }
+    } catch (e) {
+      // У КХЛ и МХЛ остаётся штатный повтор через 20 с. Не тратим на тайм-ауты
+      // шесть попыток подряд до обращения к независимому источнику.
+      if (e instanceof CalendarUnavailable && url !== SRC.vhl) throw e;
+      err = e;
+      if (t < 2) await p.waitForTimeout(3000);
+    }
   }
   throw new Error(`${url}: ${String(err).slice(0, 200)}`);
 }
@@ -227,18 +286,25 @@ async function getMhl(p, log, old=[]) {
 
 // Страница может открыться успешно, пока лига ещё перестраивает календарь.
 // Повторяем только её сбор, один раз, с той же проверкой полноты.
-async function collectLeague(lg, load, old, today, log=console.log, wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
-  async function attempt() {
-    const f = fillCity(uniq(await load()));
+async function collectLeague(lg, load, old, today, log=console.log, wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)), read=mobilePage) {
+  function validate(rows) {
+    const f = fillCity(uniq(rows));
     const bad = check(lg, f.rows, old, today);
     if (bad.length) throw new Error(bad.join('\n'));
     return f;
   }
-  try { return await attempt() }
+  try { return validate(await load()) }
   catch (e) {
     log(LEAGUE[lg] + ': повтор через 20 с — ' + String(e).slice(0,300));
     await wait(20000);
-    return attempt();
+    try { return validate(await load()) }
+    catch (again) {
+      if (!(e instanceof CalendarUnavailable && again instanceof CalendarUnavailable) || lg === 'vhl') throw again;
+      log(LEAGUE[lg] + ': сайт повторно недоступен, сверяем по официальному API');
+      const f = validate(await mobileCalendar(lg, old, today, read));
+      log(LEAGUE[lg] + ': API подтвердил матчей с ' + today + ': ' + f.rows.filter(r => r[0] >= today).length);
+      return f;
+    }
   }
 }
 
@@ -295,5 +361,5 @@ async function main() {
   if (errs.length) { console.log('НЕ СОШЛОСЬ:\n ' + errs.join('\n ')); process.exit(1) }
 }
 
-module.exports = { collectLeague, mhlMonth, khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
+module.exports = { collectLeague, mobileCalendar, getKhl, getMhl, mhlMonth, khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });

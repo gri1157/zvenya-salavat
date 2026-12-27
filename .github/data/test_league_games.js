@@ -47,6 +47,22 @@ assert.deepEqual(minutes([total('0'), total('0')]), [0, 0]);
 assert.deepEqual(minutes([incident('home', []), incident('visitor', [])]), [0, 0]);
 assert.deepEqual(minutes([]), [null, null]);
 
+// 18 и 23 декабря КХЛ включила по одному нулевому эпизоду в число нарушений.
+const kazan = incident('home', [['19:40',63,2],['33:48',33,0],['34:59',58,5],['37:46',92,2],['48:47',63,2]]);
+kazan.rows[2][3] = 'Задержка соперника клюшкой';
+const guests = incident('visitor', [['17:36',88,2],['19:23',29,2],['26:37',0,2],['30:03',55,5],['48:47',10,2],['57:08',24,2]]);
+guests.rows[3][1] = 'Командный штраф';
+assert.deepEqual(minutes([kazan,guests]), [11,15]);
+const tractor = incident('visitor', [['24:51',13,2],['48:46',2,2],['56:27',20,0],['57:51',97,2]]);
+tractor.rows[3][3] = 'Бросок клюшки';
+assert.deepEqual(minutes([tractor]), [null,6]);
+for (const missing of [1,2,3]) {
+  const incomplete = structuredClone(tractor);
+  incomplete.rows[3][missing] = '';
+  assert.deepEqual(minutes([incomplete]), [null,null]);
+}
+assert.deepEqual(minutes([{...tractor,rows:tractor.rows.slice(0,-1)}]), [null,null]);
+
 // В сохранённом протоколе 26.11 есть штраф вратаря и два командных.
 for (const [day, expected] of [[10, [10, 14]], [12, [4, 6]], [26, [8, 8]]]) {
   const raw = require('./fixtures/khl-2026-11-' + day + '.json');

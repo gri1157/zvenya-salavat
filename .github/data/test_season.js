@@ -115,7 +115,53 @@ async function retries() {
   await assert.rejects(collect(()=>rows.slice(1)), /матчей было 800, стало 799/);
   console.log('✓ Повтор только сбойной лиги, постоянную ошибку не скрываем');
 }
-retries().then(()=>{
+async function reserve() {
+  const today = '2026-12-27';
+  const old = JSON.parse(fs.readFileSync(F, 'utf8'));
+  const fake = (lg, [d,t,h,a,city,id]) => ({event:{
+    outer_stage_id: lg === 'khl' ? 1436 : 1440, not_regular: false,
+    khl_id: lg === 'khl' ? id : 903018 + id, game_state_key:'not_yet_started',
+    team_a: {name:h}, team_b: {name:a}, location:city,
+    start_at:Date.parse(d + 'T' + (t || '15:00') + ':00+03:00')
+  }});
+  for (const lg of ['khl','mhl']) {
+    let attempts = 0, pages = 0;
+    const p = {goto: async () => { attempts++; throw Error('net::ERR_CONNECTION_TIMED_OUT') }};
+    const load = () => (lg === 'khl' ? S.getKhl(p) : S.getMhl(p,()=>{}));
+    const future = old[lg].filter(r => r[0] >= today), items = future.map(r => fake(lg, r));
+    const read = async url => {
+      const {pathname,searchParams:q} = new URL(url);
+      assert.equal(pathname, '/api/' + lg + '_mobile/events_v2.json');
+      assert.equal(+q.get('q[start_at_gt_time_from_unixtime]'), 1798318799);
+      assert.equal(+q.get('page'), ++pages);
+      return items.slice((pages-1)*16, pages*16);
+    };
+    const first = items[0].event;
+    first.start_at = Date.parse(today + 'T19:30:00+05:00');
+    first.location = null;
+    const result = await S.collectLeague(lg,load,old[lg],today,()=>{},async ms=>assert.equal(ms,20000),read);
+    assert.equal(attempts,2);
+    assert.equal(pages,Math.floor(future.length/16)+1);
+    assert.deepEqual(result.rows.filter(r=>r[0]<today),old[lg].filter(r=>r[0]<today));
+    assert.deepEqual(result.rows.find(r=>r[5]===future[0][5]),[today,'17:30',...future[0].slice(2)]);
+    await assert.rejects(S.collectLeague(lg,load,old[lg],today,()=>{},async()=>{},async()=>[]),/нет матчей/);
+    let reads = 0;
+    const fallback = () => { reads++; return [] };
+    await S.collectLeague(lg,()=>old[lg],old[lg],today,()=>{},async()=>{},fallback);
+    await assert.rejects(S.collectLeague(lg,()=>old[lg].slice(1),old[lg],today,()=>{},async()=>{},fallback),/матчей было/);
+    assert.equal(reads,0);
+  }
+  const home = ['2026-12-27','09:00','Кузнецкие Медведи','Реактор','Новокузнецк',533];
+  const e = fake('mhl',home).event;
+  const one = data => S.mobileCalendar('mhl',[home],today,async()=>data);
+  for (const patch of [{not_regular:true},{outer_stage_id:1436},{team_a:e.team_b,team_b:e.team_a},
+    {start_at:e.start_at+86400000},{game_state_key:'cancelled'},{start_at:null}])
+    await assert.rejects(one([{event:{...e,...patch}}]));
+  await assert.rejects(one([{event:e},{event:e}]),/повтор/);
+  assert.deepEqual(await one([{event:e}]),[home]);
+  console.log('✓ КХЛ и МХЛ: резерв при недоступности сайта, страницы, время и отказ при неполных данных');
+}
+retries().then(reserve).then(()=>{
   console.log(ok ? 'ВСЁ В ПОРЯДКЕ' : 'ЕСТЬ ОШИБКИ');
   process.exitCode = ok ? 0 : 1;
 }).catch(e=>{ console.error(e); process.exitCode = 1 });
