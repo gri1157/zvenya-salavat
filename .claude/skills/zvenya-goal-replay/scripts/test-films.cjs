@@ -35,6 +35,18 @@ assert.equal(nhFilm.goals[2].onIce[1][52],undefined);
 for(const change of [p=>p.onIce[1][52]='Митякин',p=>p.offIceAssists[52]='Петунин',p=>p.camera[0].pos.k52=[1,1,1,1]]){
   const bad=structuredClone(nhFilm);change(bad.goals[2]);assert.throws(()=>checkFilm(nh,bad,nhRows));
 }
+// КХЛ, 26.12.2026. Видеозаголовок 1:2 остался старым, автор исправлен в протоколе.
+const auto=films['2026-12-26'];
+const autoRows=[
+  ['','1','12:46','0:1','','№92','№78 №21','35 43 61 72 73 87','1 9 21 78 79 92'],
+  ['','2','36:55','1:1','','№11','№71 №65','35 8 11 13 65 71','1 10 11 15 86 89'],
+  ['','3','45:09','1:2','','№17','№76 №88','35 4 18 21 56 57','1 7 17 24 76 88'],
+  ['','3','53:15','2:2','','№72','№73 №87','35 43 61 72 73 87','1 10 25 77 89 99'],
+  ['','4','65:00','3:2','','№72','','','1']
+];
+assert.equal(checkFilm(league.g[902397],auto,autoRows),4);
+assert.deepEqual(auto.goals.map(p=>p.quote),[2992015,2992475,2992603,2992667]);
+assert.throws(()=>checkFilm(league.g[902397],auto,autoRows.slice(0,3)));
 const rosters=[
   ['60 24 61 72 80 96','35 21 43 56 57 73'],['60 14 22 33 40 62','35 11 32 61 72 87'],
   ['60 7 12 14 24 71','35 11 37 52 72'],['60 27 72 80 93 96','60 21 32 52 56 57'],
@@ -102,8 +114,8 @@ async function run(browser,d,film,attachment=false){
       if(k==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:source});
       const json=k==='/api/me'?{id:'12345',pro:'yes',features:{board:true},fav:[]}:
         k==='/api/public/live'?live:
-        k==='/api/public/khl-replays/'+d?{items:[...rows].reverse()}:
-        k==='/api/goal/recent'?{items:[{d,...rows.at(d===before?1:-1),replay:{id}}]}:
+        k==='/api/public/khl-replays/'+d?{items:attachment==='vertical'?[]:[...rows].reverse()}:
+        k==='/api/goal/recent'?{items:rows.filter(r=>r.mine).map(r=>({d,...r,replay:{id}}))}:
         k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
       return r.fulfill({json});
     });
@@ -170,7 +182,12 @@ async function run(browser,d,film,attachment=false){
         puck||=visible;
       }
       assert(both&&puck,note);
-      if(g.fullSegmentShift){
+      if(g.fullSegmentShift&&d==='2026-12-26'){
+        // После подтверждения укороченного начала запоздалый ответ не должен сдвинуть уже идущий повтор.
+        for(const end of [14.827,16.03])await f.evaluate(value=>send({event:'cmd_cb',cmd:'bufferedEnd',value}),end);
+        await el('phases button').first().click();
+        await f.waitForFunction(t=>Math.abs(state.currentTime-t)<.02,plan.phases[0].t);
+      }else if(g.fullSegmentShift){
         for(const end of [12.03,16.03])await f.evaluate(value=>send({event:'cmd_cb',cmd:'bufferedEnd',value}),end);
         await f.waitForFunction(t=>Math.abs(state.currentTime-t)<.02,plan.phases.at(-1).t+g.fullSegmentShift);
         assert(Math.abs(Number(await el('scrub').inputValue())-await f.evaluate(()=>state.currentTime))<.02);
@@ -189,6 +206,7 @@ async function run(browser,d,film,attachment=false){
       checkFilm(g||d===before&&nh,film);
       await run(browser,d,film);
     }
+    await run(browser,day,minsk,'both');
     await run(browser,day,minsk,'vertical');
     await run(browser,day,minsk,'other');
   }finally{await browser.close()}
