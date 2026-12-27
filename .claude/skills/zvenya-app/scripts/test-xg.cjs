@@ -83,7 +83,16 @@ async function run(browser,width,lang,theme){
  }
  await snap('team','#teamXq .xq');
  const full=await l('#teamXq [data-xq-value=xg]').innerText();
- await move('#teamRange',5);assert(await l('#teamXq details').evaluate(e=>e.open));
+ // Если у последних пяти игр нет карт, модель проверяем на ближайшей
+ // выборке с картой. Для пустой выборки обязателен явный отказ от оценки.
+ const covered=Math.max(5,days.length-days.findLastIndex(d=>maps[d]));
+ await move('#teamRange',covered);
+ assert(await l('#teamXq details').evaluate(e=>e.open));
+ if(covered>5){
+  await move('#teamRange',5);
+  assert.equal(await l('#teamXq [data-xq-value],#teamXq details').count(),0);
+  assert.match(await l('#teamXq .xq').innerText(),lang==='en'?/Estimate unavailable/:/оценка недоступна/);
+ }
  await move('#teamRange',1);
  if(!maps[days.at(-1)])assert.equal(await l('#teamXq [data-xq-value=xg]').count(),0);
  await go('gk','#gkSelect');await p.selectOption('#gkSelect','goalie-35');

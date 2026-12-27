@@ -46,7 +46,9 @@ function penaltyMinutes(tables) {
     const individual = new Map();
     for (const r of events) {
       const value = minutes(r[2]);
-      if (!value) return null;
+      // В протоколах 902367 и 902385 КХЛ явно указала 0 минут. Эпизод
+      // входит в «Итого», но не увеличивает сумму. Пропуск не равен нулю.
+      if (value === null || (value === 0 && (!count || !r[1] || !r[3]))) return null;
       sum += value;
       // Отбывающему командный штраф он в личную статистику не записывается.
       if (/^Командный штраф/i.test(r[1])) bench += value;
