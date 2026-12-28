@@ -1,6 +1,5 @@
 """Личная рассылка заявки «Салавата». Квитанции Telegram не попадают в публичный состав."""
 import lineup_card
-import telegram_columns as col
 
 import hashlib
 import json
@@ -19,23 +18,6 @@ _LOCK = threading.Lock()
 _STORE = "lineup_notices"
 _UNKNOWN = "Нет подтверждения Telegram"
 _MATCHES = 8
-_ALOHA = ("Перед матчем заходите в кофейню „Алоха“ на Ленина, 66. "
-          "Там работают два Эрика, которые классно делают кофе.\n\n"
-          "Берите кофе, который вам по душе. Мне по душе раф Сникерс.")
-
-
-def _invite(original, limit):
-    """Не сокращаем состав или его правки ради приглашения."""
-    body = original + "\n\n" + _ALOHA
-    if col._units(body) > limit:
-        return original
-    start = col._units(original) + 2
-    entities = [dict(type="bold", offset=0, length=col._units(original.split("\n", 1)[0])),
-                dict(type="blockquote", offset=start, length=col._units(_ALOHA))]
-    for phrase in ("„Алоха“", "раф Сникерс."):
-        offset = start + col._units(_ALOHA[:_ALOHA.index(phrase)])
-        entities.append(dict(type="bold", offset=offset, length=col._units(phrase)))
-    return col.Notice(original, body, entities)
 
 
 def _message(rec, short=False):
@@ -135,7 +117,7 @@ def _deliver(api, uid, owner, mid, full, brief, button, card, caption):
             if photo:
                 media = dict(type="photo", media=photo if isinstance(photo, str) else "attach://photo", caption=caption)
                 upload = {"photo": photo} if isinstance(photo, bytes) else {}
-                r = api.tg("editMessageMedia", message_id=mid, media=col.payload(media), **upload, **params) or {}
+                r = api.tg("editMessageMedia", message_id=mid, media=media, **upload, **params) or {}
             else:
                 r = api.tg("editMessageText", message_id=mid, text=full, **params) or {}
             if r.get("error_code") == 403:
@@ -207,19 +189,13 @@ def send(api, rec, now=None):
         full, brief = text(rec), _message(rec, short=True)
         button = api.kb("Открыть состав", "#lineup-" + day)
         deadline = rec["kickoff"] - api.GDEAD
-        now = time.time() if now is None else now
-        can_predict = now < deadline
+        can_predict = (now if now is not None else time.time()) < deadline
         if can_predict:
             button["inline_keyboard"][0].append(api.kb("Мой прогноз", "#game")["inline_keyboard"][0][0])
         receipts, sent = state["receipts"], state["sent"]
         pending = [u for u in state["targets"] if u not in receipts]
-        aloha = rec.get("home") is True and rec.get("club", "sal") == "sal" and now < rec["kickoff"]
-        card = {"photo": lineup_card.build(rec, api.PAGE, aloha=aloha) if pending else None}
+        card = {"photo": lineup_card.build(rec, api.PAGE) if pending else None}
         caption = _caption(rec, deadline, can_predict) if card["photo"] else ""
-        if aloha:
-            full = _invite(full, 4096)
-            if caption:
-                caption = _invite(caption, 1024)
         with ThreadPoolExecutor(max_workers=4) as pool:
             for i in range(0, len(pending), 4):
                 with api.LOCK:
