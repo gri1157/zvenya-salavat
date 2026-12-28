@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+from contextlib import redirect_stdout
 from email import policy
 from email.parser import BytesParser
 import os
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 import lineup_match as lm
 import lineup_notice
+import lineup_card
 
 with tempfile.TemporaryDirectory() as _tmp, patch.dict(os.environ, ZV_DATA=_tmp, BOT_TOKEN="test"):
     import api
@@ -27,6 +29,9 @@ PHOTO = dict(src="hcsu61", g=["Семен Вязовой", "Иван Бочар�
              d=[["Александр Алексеев", "Никита Зоркин"], ["Ярослав Цулыгин", "Евгений Кулик"],
                 ["Дин Стюарт", "Сергей Варлов"], ["Руслан Педан", "Александр Комаров"]], cap={"Вадим Шипачев": "К"})
 ROSTER = lm.players(PHOTO)
+INVITE = ("Перед матчем заходите в кофейню „Алоха“ на Ленина, 66. "
+          "Там работают два Эрика, которые классно делают кофе.\n\n"
+          "Берите кофе, который вам по душе. Мне по душе раф Сникерс.")
 
 
 def listing(src, names=ROSTER):
@@ -124,6 +129,10 @@ class MatchLineup(unittest.TestCase):
         self.assertFalse(api.load("lineups")[day]["home"])
         self.assertEqual(self.current()["cap"], rec["cap"])
         self.assertEqual([method for method, _ in self.calls], ["sendPhoto", "sendPhoto"])
+        from PIL import Image
+        for _, params in self.calls:
+            self.assertEqual(Image.open(io.BytesIO(params["photo"])).size, (1080, 1596))
+            self.assertNotIn("Алоха", api.col.payload(params)["caption"])
         api._cache.clear()
         lm._pictures.clear()
         self.rows["khl"] = listing("khl", list(reversed(lm.players(rec))))
@@ -166,6 +175,7 @@ class MatchLineup(unittest.TestCase):
         from PIL import Image
         self.posts[api.TG_CHANNEL] = [post()]
         self.assertTrue(self.tick())
+        self.assertEqual(len(self.calls), 2)
         for method, params in self.calls:
             self.assertEqual(method, "sendPhoto")
             body, kind = api._tg_payload(params)
@@ -175,10 +185,17 @@ class MatchLineup(unittest.TestCase):
                       for p in msg.iter_parts()}
             self.assertEqual(fields["photo"], params["photo"])
             image = Image.open(io.BytesIO(fields["photo"]))
-            self.assertEqual(image.size, (1080, 1596))
-            image.verify()
-            self.assertIn("22 игрока", fields["caption"].decode())
-            self.assertIn("16:20 по Уфе", fields["caption"].decode())
+            self.assertEqual(image.size, (1080, 1824))
+            with Image.open(Path(__file__).with_name("aloha.png")) as ribbon:
+                self.assertEqual(image.crop((0, 1596, 1080, 1824)).tobytes(), ribbon.tobytes())
+            caption = fields["caption"].decode()
+            headline = "В заявке «Салавата» 22 игрока"
+            self.assertEqual(caption, headline + "\nПрогнозы принимаем до 16:20 по Уфе.\n\n" + INVITE)
+            entities = json.loads(fields["caption_entities"])
+            self.assertEqual([(e["type"], caption[e["offset"]:e["offset"]+e["length"]]) for e in entities],
+                             [("bold", headline), ("blockquote", INVITE), ("bold", "„Алоха“"), ("bold", "раф Сникерс.")])
+            reused = json.loads(api._tg_payload(dict(params, photo="cached"))[0])
+            self.assertEqual((reused["caption"], reused["caption_entities"]), (caption, entities))
             buttons = json.loads(fields["reply_markup"])["inline_keyboard"][0]
             self.assertEqual([b["text"] for b in buttons], ["Открыть состав", "Мой прогноз"])
             self.assertEqual([b["web_app"]["url"].split("#")[1] for b in buttons], ["lineup-"+DAY, "game"])
@@ -188,6 +205,43 @@ class MatchLineup(unittest.TestCase):
         self.assertEqual(edit["media"]["media"], "attach://photo")
         self.assertEqual(len(edit["reply_markup"]["inline_keyboard"][0]), 1)
         self.assertNotIn("Прогнозы", edit["media"]["caption"])
+        self.assertEqual(edit["media"]["caption"].count(INVITE), 1)
+        self.assertIn("caption_entities", edit["media"])
+        self.assertEqual(len(self.calls), 6)
+        for method, params in self.calls:
+            if method == "sendMessage":
+                self.assertNotIn("Алоха", api.col.payload(params)["text"])
+
+    def test_kickoff_and_public_card_do_not_reuse_home_ribbon(self):
+        from PIL import Image
+        rec = dict(PHOTO, ok=True, date=DAY, kickoff=KO, home=True, opp="Северсталь")
+        home = lineup_card.build(rec, api.PAGE, aloha=True)
+        plain = lineup_card.build(rec, api.PAGE)
+        self.assertEqual(Image.open(io.BytesIO(home)).crop((0, 0, 1080, 1596)).tobytes(),
+                         Image.open(io.BytesIO(plain)).tobytes())
+        self.assertIs(lineup_card.build(rec, api.PAGE, aloha=True), home)
+        lineup_notice.send(api, rec, KO)
+        self.assertEqual(len(self.calls), 2)
+        for method, params in self.calls:
+            self.assertEqual(method, "sendPhoto")
+            self.assertEqual(params["photo"], plain)
+            self.assertNotIn("Алоха", api.col.payload(params)["caption"])
+
+    def test_missing_ribbon_keeps_photo_and_long_changes_keep_priority(self):
+        rec = dict(PHOTO, ok=True, date=DAY, kickoff=KO, home=True, opp="Северсталь")
+        plain = lineup_card.build(rec, api.PAGE)
+        lineup_card._render.cache_clear()
+        self.addCleanup(lineup_card._render.cache_clear)
+        with patch("pathlib.Path.with_name", side_effect=FileNotFoundError), redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(lineup_card.build(rec, api.PAGE, aloha=True), plain)
+        self.assertEqual(log.getvalue().strip(), "Полоса «Алохи» недоступна, отправляем обычную карточку")
+        for limit in (1024, 4096):
+            title = "📋" + "я" * (limit - 4 - len(INVITE))
+            fitted = lineup_notice._invite(title, limit)
+            self.assertEqual(fitted.body, title + "\n\n" + INVITE)
+            self.assertEqual(fitted.entities[1]["offset"], limit - len(INVITE))
+            self.assertIs(type(lineup_notice._invite(title + "!", limit)), str)
+            self.assertEqual(lineup_notice._invite(title + "!", limit), title + "!")
 
     def test_explicit_rejection_vs_lost_answer(self):
         def fake(method, **p):
@@ -204,7 +258,10 @@ class MatchLineup(unittest.TestCase):
         self.assertFalse(self.tick())
         self.assertEqual([t for t,p in self.calls if p["chat_id"]==101], ["sendPhoto"])
         self.assertEqual([t for t,p in self.calls if p["chat_id"]==102], ["sendPhoto", "sendMessage"])
-        self.assertIn("Егор Сучков", next(p["text"] for t,p in self.calls if t=="sendMessage"))
+        fallback = next(json.loads(api._tg_payload(p)[0]) for t,p in self.calls if t=="sendMessage")
+        self.assertIn("Егор Сучков", fallback["text"])
+        self.assertEqual(fallback["text"].count(INVITE), 1)
+        self.assertIn("entities", fallback)
 
     def test_no_resend_after_upgrade_or_mid_batch_restart(self):
         api.save("subs")
