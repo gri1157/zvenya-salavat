@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+from contextlib import redirect_stdout
 from email import policy
 from email.parser import BytesParser
 import os
@@ -231,8 +232,9 @@ class MatchLineup(unittest.TestCase):
         plain = lineup_card.build(rec, api.PAGE)
         lineup_card._render.cache_clear()
         self.addCleanup(lineup_card._render.cache_clear)
-        with patch("pathlib.Path.with_name", side_effect=FileNotFoundError):
+        with patch("pathlib.Path.with_name", side_effect=FileNotFoundError), redirect_stdout(io.StringIO()) as log:
             self.assertEqual(lineup_card.build(rec, api.PAGE, aloha=True), plain)
+        self.assertEqual(log.getvalue().strip(), "Полоса «Алохи» недоступна, отправляем обычную карточку")
         for limit in (1024, 4096):
             title = "📋" + "я" * (limit - 4 - len(INVITE))
             fitted = lineup_notice._invite(title, limit)
