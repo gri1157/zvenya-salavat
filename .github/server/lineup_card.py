@@ -51,7 +51,7 @@ def _numbers(page, stamp):
     return nums
 
 
-def build(rec, page):
+def build(rec, page, *, aloha=False):
     """Нет полной заявки, шрифта или Pillow — до первого запроса перейдём на обычный текст."""
     try:
         src = rec if rec.get("f") else rec.get("units", {})
@@ -70,15 +70,28 @@ def build(rec, page):
         shirts = {p: n for p in names for n in [nums.get(_key(p))] if n and count[n] == 1}
         fields = {k: rec.get(k) for k in ("opp", "home", "cap", "kickoff")}
         return _render(json.dumps([fields, src.get("g"), src.get("f"), src.get("d"), names, shirts],
-                                  sort_keys=True, ensure_ascii=False))
+                                  sort_keys=True, ensure_ascii=False), aloha)
     except Exception as exc:
         print("Карточка заявки недоступна:", type(exc).__name__)
         return None
 
 
 @lru_cache(maxsize=3)
-def _render(data):
+def _render(data, aloha):
     image = draw_lineup(*json.loads(data))
+    if aloha:
+        from PIL import Image
+        # Готовая полоса внутри той же фотографии. Ошибка оформления не отменяет состав.
+        try:
+            with Image.open(Path(__file__).with_name("aloha.png")) as ribbon:
+                if ribbon.size != (image.width, 228) or ribbon.mode != "RGB":
+                    raise ValueError("Формат полосы")
+                card = Image.new("RGB", (image.width, image.height + ribbon.height))
+                card.paste(image)
+                card.paste(ribbon, (0, image.height))
+                image = card
+        except (OSError, ValueError, SyntaxError):
+            print("Полоса «Алохи» недоступна, отправляем обычную карточку")
     buf = io.BytesIO()
     image.save(buf, "PNG")
     return buf.getvalue()
