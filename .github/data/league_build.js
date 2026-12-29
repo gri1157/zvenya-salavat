@@ -114,33 +114,61 @@ function appTeams(html) {
 }
 
 // ---------- сбор со страниц khl.ru
-async function collect() {
-  const { chromium } = require('playwright');
-  const b = await chromium.launch();
-  const p = await b.newPage({ locale: 'ru-RU', userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36' });
-  const raw = {};
-  for (const s of SECTIONS) {
-    const url = `https://www.khl.ru/stat/teams/${SEASON}/${s === 'standings' ? '' : s + '/'}`;
-    let last;
-    for (let i = 0; i < 3; i++) {
-      try {
-        await p.goto(url, { waitUntil: 'networkidle', timeout: 60000 });
-        await p.waitForSelector('table tr td', { timeout: 30000 });
-        raw[s] = await p.evaluate(() => {
-          const t = document.querySelector('table');
-          const cells = tr => [...tr.children].map(c => c.textContent.trim().replace(/\s+/g, ' '));
-          const rows = [...t.querySelectorAll('tr')];
-          return { head: cells(rows[0]), rows: rows.slice(1).map(cells).filter(r => r.length > 2) };
-        });
-        if (raw[s].rows.length >= 22) break;
-      } catch (e) { last = e }
-      await p.waitForTimeout(3000);
-    }
-    if (!raw[s]) throw new Error(`не открылся раздел ${s}: ${last}`);
-    console.log('раздел', s, 'строк', raw[s].rows.length);
+// Таблица может быть готова задолго до завершения фоновых запросов страницы.
+function readTable() {
+  const cells = tr => [...tr.children].map(c => c.textContent.trim().replace(/\s+/g, ' '));
+  for (const t of document.querySelectorAll('table')) {
+    const [header, ...body] = t.querySelectorAll('tr');
+    if (!header) continue;
+    const head = cells(header);
+    const rows = body.map(cells).filter(r => r.length > 2);
+    if (head.length > 1 && rows.length === 22 && rows.every(r => r[0] && r.length >= head.length)
+        && new Set(rows.map(r => r[0])).size === 22) return { head, rows };
   }
-  await b.close();
-  return raw;
+  return false;
+}
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function collect({ chromium = require('playwright').chromium, sleep = delay } = {}) {
+  const raw = {};
+  let browser, page;
+  try {
+    for (const s of SECTIONS) {
+      const url = `https://www.khl.ru/stat/teams/${SEASON}/${s === 'standings' ? '' : s + '/'}`;
+      const pauses = [0, 3000, 12000, 30000];
+      for (const [i, pause] of pauses.entries()) {
+        if (pause) await sleep(pause);
+        try {
+          if (!browser) browser = await chromium.launch();
+          if (!page) {
+            page = await browser.newPage({ locale: 'ru-RU', userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36' });
+            await page.route('**/*', route => ['image','media','font'].includes(route.request().resourceType())
+              ? route.abort() : route.continue());
+          }
+          const response = await page.goto(url, { waitUntil: 'commit', timeout: 45000 });
+          if (!response || !response.ok()) {
+            const status = response?.status() || 0;
+            throw Object.assign(new Error('HTTP ' + status), { status });
+          }
+          const table = await page.waitForFunction(readTable, null, { timeout: 30000, polling: 250 });
+          raw[s] = await table.jsonValue();
+          console.log('раздел', s, 'строк', raw[s].rows.length, 'попытка', i + 1);
+          break;
+        } catch (err) {
+          const fatal = err.status >= 400 && err.status < 500 && ![408, 429].includes(err.status);
+          if (fatal || i === pauses.length - 1) throw new Error(`не открылся раздел ${s}, попытка ${i+1}: ${err}`);
+          console.warn(`Раздел ${s}: ${err.name}, новая попытка через ${pauses[i+1]/1000} с`);
+          // Повторяем только один раздел с чистой страницей, без повтора записи или запуска workflow.
+          await browser?.close().catch(() => {});
+          browser = page = null;
+        }
+      }
+    }
+    return raw;
+  } finally {
+    await browser?.close();
+  }
 }
 
 async function main() {
@@ -160,5 +188,5 @@ async function main() {
   console.log('LTS записана:', date, Object.keys(res).length, 'клубов');
 }
 
-module.exports = { build, validate, write, appTeams, table, SECTIONS };
+module.exports = { collect, build, validate, write, appTeams, table, SECTIONS };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
