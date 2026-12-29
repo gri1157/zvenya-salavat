@@ -1,5 +1,5 @@
 """Лидеры КХЛ. python3 .github/data/league_leaders.py index.html
-Только публичные GET. Время клуба и рейтинг лиги проходят независимые проверки полноты.
+Только публичные GET. Не меняет данные при пропуске клуба, матча или игрока.
 """
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -130,138 +130,22 @@ def game_row(game, teams):
     return [signature(game), rows]
 
 
-def event_ids(day):
+def game_events(games):
+    day = games[0]["d"]
     start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp()) - 3 * 3600
     query = urlencode({"q[start_at_gt_time_from_unixtime]": start,
                        "q[start_at_lt_time_from_unixtime]": start + 86400, "order_direction": "asc"})
     events = [r["event"] for r in mobile("events_v2.json?" + query)]
-    return {e["khl_id"]: e["id"] for e in events if e["outer_stage_id"] == SEASON}
-
-
-def finished_event(game, ids):
-    eid = ids[game["id"]]
-    event = mobile(f"event_v2.json?id={eid}")["event"]
-    require(event["id"] == eid and event["khl_id"] == game["id"] and event["outer_stage_id"] == SEASON
-            and event["game_state_key"] == "finished" and event["score"] == "%d:%d" % tuple(game["s"]),
-            f"Не подтверждён финал {game['d']}")
-    return event
-
-
-def game_events(games):
-    ids = event_ids(games[0]["d"])
+    ids = {e["khl_id"]: e["id"] for e in events if e["outer_stage_id"] == SEASON}
     out = {}
     for game in games:
-        event = finished_event(game, ids)
+        event = mobile(f"event_v2.json?id={ids[game['id']]}")["event"]
+        require(event["khl_id"] == game["id"] and event["outer_stage_id"] == SEASON
+                and event["game_state_key"] == "finished" and event["score"] == "%d:%d" % tuple(game["s"]),
+                f"Не подтверждён финал {day}")
         out[str(game["id"])] = game_row(game, [event["team_a"], event["team_b"]])
         time.sleep(0.25)
     return out
-
-
-def ice_key(name):
-    return norm(name).replace("маджио", "маджо")
-
-
-def ice_reference(game, players, event):
-    """Независимые секунды мобильного протокола по неизменным индексам заявки."""
-    day = datetime.fromtimestamp(event["start_at"] / 1000 + 5*3600, timezone.utc).date().isoformat()
-    teams = [event["team_a"], event["team_b"]]
-    sides = [SALAVAT, game["o"]] if game["h"] else [game["o"], SALAVAT]
-    require(day == game["d"] and [club(t["name"]) for t in teams] == sides, "Другая пара или дата")
-    roster = teams[1-game["h"]]["players"]
-    by_id = {p["khl_id"]: p for p in roster}
-    require(len(by_id) == len(roster) and len(set(game["dr"])) == len(game["dr"]), "Дубль в заявке")
-    times = {}
-    for i in game["dr"]:
-        p = by_id[players[i]["khl_id"]]
-        fields = {s["id"]: s["val"] for s in p["match_stats"]}
-        seconds = round(fields["toi"] * 60)
-        require(0 <= seconds <= 3900 and type(fields["si"]) is int and fields["si"] >= 0 and bool(seconds) == bool(fields["si"]),
-                "Не согласуются смены и время на льду")
-        require(type(fields["pim"]) is int and fields["pim"] >= 0, "Нет минут штрафа в протоколе")
-        played = any(fields[k] for k in ("shots", "goals", "pim", "fo", "hits", "bls"))
-        times[str(i)] = [seconds if seconds or not played else None, fields["pim"]]
-    return times
-
-
-def sync_ice(html, team, players, archive, recheck=False):
-    """Сезонное ВП/И не восстанавливается из суммы опубликованных смен."""
-    raw, games, refs = (read_const(html, k) for k in ("RAW", "GAMES", "TOI_REF"))
-    require(team["khl_id"] == 38 and team["name"] == SALAVAT and
-            [int(team[k]) for k in ("gp", "gf", "ga")] ==
-            [len(games), sum(g["gf"] for g in games), sum(g["ga"] for g in games)], "Другой срез таблицы КХЛ")
-    active = [p for p in players if (p.get("team") or {}).get("id") == team["id"] and p["gp"] and p["role"] != "вратарь"]
-    by_name = {ice_key(full_name(p)): p for p in active}
-    require(len(active) == len(by_name) == len({p["khl_id"] for p in active}), "Неоднозначный состав")
-    roster = {}
-    for i, row in enumerate(raw):
-        if not row[3]:
-            continue
-        p = roster[i] = by_name.pop(ice_key(row[1]))
-        require([p[k] for k in ("gp", "g", "a", "pm")] == row[3:7] and ROLES[p["role"]] == row[2],
-                "Сводка игрока не совпала с архивом")
-        avg = p["toi_avg"]
-        require(type(avg) is int and 0 <= avg <= 3900 and (avg or row[8] == "00:00"), "Некорректное среднее время")
-        row[8] = "%02d:%02d" % divmod(avg, 60)
-    require(not by_name, "Неполный состав в приложении")
-    # Не перечитываем весь сезон. Догружаем только новые и уточнённые протоколы.
-    log = read_const(html, "AH")
-    gaps = read_const(html, "TOI_BAD")
-    rows = {a[0]: a[4] for a in log}
-    restored = False
-    for game in games:
-        d = game["d"]
-        if (d in refs and not (recheck and gaps.get(d)) and len(refs[d]) == len(rows[d])
-                and all(str(i) in refs[d] and refs[d][str(i)][0] == sec for i, sec, *_ in rows[d])):
-            continue
-        sides = [SALAVAT, game["o"]] if game["h"] else [game["o"], SALAVAT]
-        score = [game["gf"], game["ga"]] if game["h"] else [game["ga"], game["gf"]]
-        matched = [m for m in archive.values() if m["d"] == d and [m["h"], m["a"]] == sides and m["s"] == score]
-        if len(matched) != 1:
-            print("::warning::Нет подтверждения игры в архиве КХЛ", d)
-            continue
-        try:
-            event = finished_event(matched[0], event_ids(d))
-            ref = ice_reference(game, roster, event)
-        except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
-            print("::warning::Нет контрольного протокола КХЛ", d, type(exc).__name__)
-            continue
-        refs[d] = ref
-        flags = gaps.get(d)
-        if not isinstance(flags, list) or sorted(r[0] for r in rows[d]) != sorted(game["dr"]):
-            continue
-        for r in rows[d]:
-            i = r[0]
-            sec = ref[str(i)][0]
-            if i in flags and r[1] is None and sec and sec > 0:
-                r[1] = sec
-                flags.remove(i)
-                restored = True
-        if not flags:
-            del gaps[d]
-    changes = {"RAW": "[" + ",\n ".join(map(dump, raw)) + "]", "TOI_REF": dump(refs)}
-    if restored:
-        changes.update(AH=dump(log), TOI_BAD=dump(gaps))
-    for name, body in changes.items():
-        start = html.index("const " + name + "=") + len(name) + 7
-        _, end = json.JSONDecoder().raw_decode(html, start)
-        html = html[:start] + body + html[end:]
-    return html
-
-
-def refresh_ice(html, teams=None, players=None):
-    # Недоступность сводки не должна задержать публикацию самого матча.
-    try:
-        recheck = teams is not None
-        if teams is None:
-            teams = [r["team"] for r in mobile("teams.json")]
-        team = next(t for t in teams if t["khl_id"] == 38)
-        if players is None:
-            players = [r["player"] for r in mobile("players.json")]
-        archive = json.loads((BASE / "league-games.json").read_text())["g"]
-        return sync_ice(html, team, players, archive, recheck)
-    except (ValueError, KeyError, TypeError, OSError, StopIteration, IndexError) as exc:
-        print("::warning::Время КХЛ ожидает повторной сверки", type(exc).__name__, str(exc)[:100])
-        return html
 
 
 def actions(games, cache):
@@ -362,12 +246,6 @@ def main(page):
     html = page.read_text()
     teams = [r["team"] for r in mobile("teams.json")]
     players = [r["player"] for r in mobile("players.json")]
-    # Уточнения КХЛ могут прийти после сборщика матча. Используем уже полученные ответы,
-    # даже если обновление рейтинга других клубов впоследствии не завершится.
-    updated = refresh_ice(html, teams, players)
-    if updated != html:
-        page.write_text(updated)
-        html = updated
     with ThreadPoolExecutor(3) as pool:
         details = [p for pack in pool.map(club_leaders, teams) for p in pack]
     cache = BASE / "league-leader-actions.json"

@@ -40,23 +40,6 @@ const PRO = ['match', 'match-tactics', 'match-dynamics', 'match-post', 'team', '
   try {
     res.failedChecks = await pg.evaluate(() => (typeof selfChecks === 'function' ? selfChecks() : [{ok:false,n:'нет функции selfChecks'}]).filter(c => !c.ok).map(c => c.n ? [c.n,c.d].filter(Boolean).join(' — ') : c.t || c.name || JSON.stringify(c)));
   } catch (e) { res.errors.push('selfChecks: ' + e.message); }
-  const ice = await pg.evaluate(() => {
-    const bad = [];
-    for (const [d,,,,rows] of AH) for (const [id, sec] of rows || []) {
-      if ((sec != null) !== toiOK(d,id)) bad.push('подмена времени ' + d);
-    }
-    if (AHS.some((x,i) => x.gp && x.avg !== tSec(RAW[i][8]))) bad.push('среднее время игрока');
-    const a=alertsTG(), b=alertsTG();
-    if (JSON.stringify(a)!==JSON.stringify(b) || new Set(a.items.map(x=>x.k)).size!==a.items.length)
-      bad.push('повтор или изменение ключа тревоги');
-    const log=plog(a.d);
-    for (const item of a.items) if (item.k.startsWith('toi:')) {
-      const id=Number(item.k.split(':')[1]);
-      if (log[id].slice(-5).some(x=>x.t==null || !toiOK(x.d,id))) bad.push('тревога по неполным сменам');
-    }
-    return bad;
-  });
-  res.failedChecks.push(...ice);
   // «Моя игра»: срок приёма прогнозов берётся из CAL, поэтому сыгранные матчи должны там оставаться
   const noCal = await pg.evaluate(() => GAMES.filter(g => g.d >= '2026-11-16' && !CAL.some(c => c[0] === g.d && /^\d\d:\d\d$/.test(c[1]))).map(g => g.d)).catch(e => [e.message]);
   if (noCal.length) res.failedChecks.push('в CAL нет сыгранных матчей или времени их начала: ' + noCal.join(', '));

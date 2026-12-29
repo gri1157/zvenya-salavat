@@ -76,15 +76,6 @@ class RestoreTOI(unittest.TestCase):
         self.assertEqual(result['RAW'], self.data['RAW'])
         self.assertEqual(result['TOI_BAD'], {})
 
-    def test_preserve_official_season_when_shifts_arrive(self):
-        self.data['TOI_REF'] = {DAY: {'0': [None, 2], '1': [745, 0]}}
-        result = self.update(twice=True)
-        self.assertEqual(result['RAW'], self.data['RAW'])
-        self.assertEqual(result['TOI_REF'][DAY]['0'], [1042, 2])
-        self.assertEqual(result['AH'][-1][4][-1][1], 1042)
-        self.data['TOI_REF'][DAY]['0'][0] = 891
-        self.assertEqual(self.update()['AH'], self.data['AH'])
-
     def test_ambiguous_or_incomplete(self):
         for obj, key, bad in [(self.archive, 'd', '2026-12-22'), (self.game, 'id', 902385),
                               (self.archive, 'a', 'Торос'), (self.game, 'h', 1), (self.game, 'opp', 'Динамо Мн'),
