@@ -536,7 +536,6 @@ html:has(#zvPlayer[open]){overflow:hidden}
 .dc-meter span{display:block;background:var(--dc-a);border-radius:5px}.dc-meter span+span{background:var(--dc-b)}
 .dc-meter.dc-zero,.dc-meter.dc-empty{background:var(--line)}.dc-meter.dc-empty{height:1px}
 .dc-notes{padding:12px 0;color:var(--muted);font-size:13px}
-.dc-pim-note{padding:10px 14px 14px;line-height:1.45}
 .dc-chart{padding:17px 19px 16px}.dc-chart h3{font-size:18px}.dc-headchart span{font-size:13px;color:var(--muted)}
 .dc-graph{position:relative;width:100%;margin:14px 0 4px}.dc-graph svg{display:block;width:100%;height:93px;overflow:visible}
 .dc-graph input{position:absolute;inset:-5px 0 0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
@@ -1920,7 +1919,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.238";
+const APP_VERSION="1.115.239";
 const UPDATED={n:14,date:"29 декабря 2026",table:"29 декабря",after:"матча с Металлург Мг (28 декабря, 1:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7571,19 +7570,6 @@ const matchDays=(()=>{
     }
     const penalties={"Толчок клюшкой":"Cross-checking","Атака в область головы и шеи":"Checking to the head or neck","Неспортивное поведение":"Unsportsmanlike conduct","Драка":"Fighting","Игра высоко поднятой клюшкой":"High-sticking","Задержка соперника":"Holding","Задержка игры":"Delay of game","Сдвиг ворот":"Displacing the goal","Задержка соперника клюшкой":"Hooking","Подножка":"Tripping","Грубость":"Roughing","Нарушение численного состава":"Too many players on the ice","Удар клюшкой":"Slashing","Блокировка":"Interference","Выброс шайбы":"Puck over glass","Атака игрока, не владеющего шайбой":"Interference","Задержка клюшки соперника":"Holding the stick","Толчок на борт":"Boarding","Атака сзади":"Checking from behind","Удар локтем":"Elbowing","Атака коленом":"Kneeing","Неправильная атака":"Charging","Дисциплинарный штраф":"Misconduct"};
     const penaltyShot=e=>e.penaltyShot===true||e.strength==="ШБ"?t("Штрафной бросок","Penalty shot"):"";
-    // Если итог уже есть, не приписываем недостающие минуты вымышленному эпизоду.
-    function penaltyNotes(rows,pim){
-      if(g.live||!pair(pim))return "";
-      return pim.map((total,side)=>{
-        const sum=rows.reduce((n,e)=>n+(e.side===side?e.min:0),0);
-        if(total===sum)return "";
-        const more=Array.isArray(g.penaltyBalance)&&g.penaltyBalance.find(e=>e&&e.side===side&&Number.isInteger(e.period)&&e.period>=1&&e.period<=4&&(!period||e.period===period)&&e.min===total-sum&&e.min>0);
-        const info=more?person(more.who,more.num)+" · "+stage(more.period)+" · "+t("ещё ","another ")+more.min+
-          t(" мин. Время и причина не уточнены."," min. Time and reason unconfirmed."):
-          t("По протоколу ","Official total ")+total+t(" мин, в списке "," min, listed ")+sum+t(" мин."," min.");
-        return `<div class="dc-notes dc-pim-note">${who(side?g.away:g.home)} · ${info}</div>`
-      }).join("")
-    }
     function events(rows,goals,pending){
       if(!rows.length){
         if(pending)return empty(goals?t("Ожидаем данные о голах","Waiting for scoring details"):t("Ожидаем данные об удалениях","Waiting for penalty details"));
@@ -7673,7 +7659,7 @@ const matchDays=(()=>{
       }).join(""));
       const plot=tab===1&&!period&&goalsOK&&g.goals.length&&g.goals.every(e=>pair(e.score)&&Number.isInteger(e.seconds));
       put(".dc-plot",plot?chart():"");
-      put(".dc-body",tab?events(rows[tab-1],tab===1,pending[tab-1])+(tab===2?penaltyNotes(rows[1],pim):""):stats());
+      put(".dc-body",tab?events(rows[tab-1],tab===1,pending[tab-1]):stats());
       trace();
       if(focus&&!focus.isConnected){
         const d=focus.dataset;

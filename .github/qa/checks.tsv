@@ -2,7 +2,6 @@ name	estimate_s	evidence	minimum	png	command
 pipelines	0.5	summary	1	0	node .github/qa/check-pipelines.cjs
 postgame-audit	0.1	summary	1	0	node .github/qa/test-postgame-audit.cjs
 score	0.2	markers	1	0	node .github/qa/test-score.cjs
-league-build	0.1	markers	1	0	node .github/data/test_league_build.js
 league-games	0.1	markers	1	0	node .github/data/test_league_games.js
 league-leaders	0.4	unittest	4	0	python3 .github/data/test_league_leaders.py
 recovery	0.1	summary	1	0	node .github/data/test_postgame_recovery.cjs
@@ -35,7 +34,7 @@ lineup_sports	0.1	unittest	4	0	python3 .github/server/test_lineup_sports.py
 lineup_notice	0.3	unittest	11	0	python3 .github/server/test_lineup_notice.py
 matchdays	0.2	unittest	16	0	python3 .github/server/test_matchdays.py
 day_details	0.1	unittest	6	0	python3 .github/server/test_day_details.py
-day_mobile	0.4	unittest	19	0	python3 .github/server/test_day_mobile.py
+day_mobile	0.4	unittest	13	0	python3 .github/server/test_day_mobile.py
 day_vhl	0.2	unittest	6	0	python3 .github/server/test_day_vhl.py
 teams	10.1	checks	197	0	python3 .github/server/test_teams.py
 chat	0.6	checks	91	0	python3 .github/server/test_chat.py

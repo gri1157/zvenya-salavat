@@ -201,24 +201,6 @@ async function run(browser,width,theme){
     await snap(lg+'-goals');
     await tab(2);assert.equal(await rows.count(),1);
     await period(2);
-    if(lg==='khl'){
-      const one=snapshot(i,4).pens[0];
-      const final={live:false,partial:true,stage:'',score:[1,0],periods:[[1,0],[0,0]],goals:games[i].goals.slice(0,1),periodStats:[{pim:[0,0]},{pim:[0,4]}],stats:{pim:[0,4]},
-        penaltyBalance:[{side:1,num:5,who:one.who,min:2,period:2}]};
-      await update(9,final);
-      const note=card.locator('.dc-pim-note');
-      await note.filter({hasText:'ещё 2 мин'}).waitFor();
-      assert.equal(await rows.count(),1);
-      await period(1);assert.equal(await note.count(),0);
-      await period(0);assert.match(await note.innerText(),/Время и причина не уточнены/);
-      await snap('khl-pim');
-      await period(2);
-      await update(10,{...final,penaltyBalance:[],pens:[{...one,min:4,reason:'Атака вратаря (2 мин) + Грубость (2 мин)'}]});
-      await rows.filter({hasText:'Атака вратаря'}).waitFor();
-      assert.match(await rows.innerText(),/4 мин/);
-      assert.equal(await note.count(),0);
-      assert.equal(await selected.getAttribute('data-dp'),'2');
-    }
     if(lg==='vhl'){
       const series=card.locator('.dc-shootout');
       const overtime={periods:[[1,0],[0,1],[0,0],[0,0]],stage:'Б'};

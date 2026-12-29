@@ -195,85 +195,6 @@ def _penalties(e, sides, teams, limit):
     return sorted(result, key=lambda x: x["time"])
 
 
-def _minor_reason(row, team, league, event):
-    """Описание привязано к конкретному игроку и событию, не ко всей минуте."""
-    person = row["violator"]
-    desc = _text((row.get("quote") or {}).get("description"), 360)
-    prefix = f'Удаление. {person["name"]} ({team["name"]})'
-    if not desc.startswith((prefix + ". ", prefix + " ")):
-        return None
-    body = desc[len(prefix):].lstrip(". ")
-    reason = row["penalty_reason"]
-    if body == f"4 мин. {reason}.":
-        return reason
-    label = r"[А-ЯЁа-яё][А-ЯЁа-яё -]{1,66}"
-    pair = re.fullmatch(rf"2 мин\. ({label})(?: и |\. )2 мин\. ({label})\.", body)
-    if pair and reason in pair.groups():
-        first, second = pair.groups()
-    elif league == "mhl" and reason == "Оскорбление судей и неспортивное поведение":
-        # В МХЛ запись проступка может содержать описание предшествующего малого.
-        original = re.fullmatch(rf"2 мин\. ({label})\.", body)
-        text = f'Удаление. {_number(person)}.{person["name"]} ({team["name"]}). 2 мин. {reason}.'
-        if not original or original[1] == reason or not any(
-                line.get("seconds") == row["time"] and line.get("type") == "violation" and line.get("text") == text
-                for line in event.get("text_events") or []):
-            return None
-        first, second = original[1], reason
-    else:
-        return None
-    return f"{first} (2 мин) + {second} (2 мин)"
-
-
-def _reconcile_minutes(lg, event, pens, totals, parts):
-    """Уточняем только недостающие минуты, подтверждённые и игроком, и периодом."""
-    balance = []
-    if not totals:
-        return balance
-    for side, team in enumerate((event["team_a"], event["team_b"])):
-        own = [p for p in pens if p["side"] == side]
-        if totals[side] - sum(p["min"] for p in own) != 2:
-            continue
-        try:
-            gaps = [part["pim"][side] - sum(p["min"] for p in own if p["period"] == n)
-                    for n, part in enumerate(parts, 1)]
-            if (sum(part["pim"][side] for part in parts) != totals[side]
-                    or gaps.count(2) != 1 or any(n not in (0, 2) for n in gaps)):
-                continue
-            period = gaps.index(2) + 1
-            players = []
-            for player in team["players"]:
-                num, name = _number(player), _person(player)
-                if not num or not name:
-                    continue
-                personal = [p for p in own if (p["num"], p["who"]) == (num, name)]
-                values = [m["val"] for m in player.get("match_stats") or [] if m["id"] == "pim"]
-                if values == [sum(p["min"] for p in personal) + 2]:
-                    players.append((player, personal))
-            (player, personal), = players
-            candidates = []
-            for row in event["violations"]:
-                who = row.get("violator") or {}
-                if (row["period"] != period or row["penalty_time"] != 2 or who.get("team_id") != team["id"]
-                        or _number(who) != _number(player) or _person(who) != _person(player)):
-                    continue
-                at = _stamp(row)
-                matches = [p for p in personal if p["period"] == period and p["time"] == at]
-                if len(matches) != 1 or matches[0]["min"] != 2 or not matches[0]["reason"]:
-                    continue
-                reason = _minor_reason(row, team, lg, event)
-                if reason:
-                    candidates.append((matches[0], reason))
-            if len(candidates) == 1:
-                target, reason = candidates[0]
-                target.update(min=4, reason=reason)
-            else:
-                # Итоги подтверждают игрока и период, но не секунду второго штрафа.
-                balance.append(dict(side=side, period=period, min=2, who=_person(player), num=_number(player)))
-        except _BAD:
-            continue
-    return balance
-
-
 def _khl_combined_minor(e, teams, pens, totals, parts):
     """Одна цитата для 4+20 и встречных 2 минут. Только итоговая карточка."""
     if not totals or not any(p["min"] == 20 for p in pens):
@@ -547,7 +468,6 @@ def load(lg, row, now, get):
         stats, parts = _statistics(e, teams, periods, goals, live, target, report)
         if lg == "khl" and not live:
             _khl_combined_minor(e, teams, pens, stats.get("pim"), parts)
-        balance = [] if live else _reconcile_minutes(lg, e, pens, stats.get("pim"), parts)
         extra = "Б" if series else "ОТ" if scores.get("overtime") or len(periods) == 4 else ""
         result = dict(league="КХЛ" if lg == "khl" else "МХЛ", home=row[2], away=row[3],
                       city=_text(e.get("location")) or row[4],
@@ -557,11 +477,6 @@ def load(lg, row, now, get):
                       logoUrls=[_logo(lg, t) for t in teams])
         if report and not _mhl_minutes(e, pens, stats.get("pim"), report):
             result["partial"] = True
-        if balance:
-            remaining = [p for p in balance if stats["pim"][p["side"]] ==
-                         p["min"] + sum(q["min"] for q in pens if q["side"] == p["side"])]
-            if remaining:
-                result["penaltyBalance"] = remaining
         if series:
             result["shootout"] = series
         return result
