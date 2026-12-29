@@ -40,6 +40,7 @@ source = json.load(open(data, encoding='utf-8'))
 C, names = source['C'], source.get('ND') or {}
 AH = span('AH')[0] if 'const AH=' in h else []
 unknown = span('TOI_BAD')[0] if 'const TOI_BAD=' in h else {}
+refs = span('TOI_REF')[0] if 'const TOI_REF=' in h else {}
 restored = set()
 KIND = {'РАВ': 'ev', 'БОЛ': 'pp', 'МЕН': 'sh'}
 year = {m: (2026 if m >= 8 else 2027) for m in range(1, 13)}
@@ -95,6 +96,11 @@ def restore_toi(g, d):
         if (type(seconds) is not int or seconds <= 0 or type(shifts) is not int or shifts <= 0 or
                 type(km) not in (int, float) or not math.isfinite(km) or km <= 0):
             continue
+        ref = refs.get(d, {}).get(str(i))
+        if ref is not None:
+            if ref[0] not in (None, seconds):
+                continue
+            ref[0] = seconds
         r[1] = seconds
         restored.add(i)
         flags.remove(i)
@@ -145,12 +151,18 @@ for g in C:
 
 if restored:
     for i in restored:
+        # Сезонное среднее ведёт сборщик КХЛ. Не перезаписываем его после догрузки смен.
+        if refs:
+            continue
         times = [r[1] for a in AH for r in a[4] or [] if r[0] == i]
         known = [t for t in times if t is not None]
         if len(times) == RAW[i][3] and known and all(type(t) is int and t >= 0 for t in known):
             minutes, seconds = divmod(sum(known) // len(known), 60)
             RAW[i][8] = '%02d:%02d' % (minutes, seconds)
     compact = lambda rows: json.dumps(rows, ensure_ascii=False, separators=(',', ':'))
+    if refs:
+        _, a, e = span('TOI_REF')
+        h = h[:a] + compact(refs) + h[e:]
     for k, value in (('AH', compact(AH)), ('TOI_BAD', compact(unknown)),
                      ('RAW', '[' + ',\n '.join(compact(r) for r in RAW) + ']')):
         _, a, e = span(k)

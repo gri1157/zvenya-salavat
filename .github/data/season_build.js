@@ -64,7 +64,7 @@ function khlRows(raw) {
   return out;
 }
 // ВХЛ: дни {dt: "12 Декабря", ms: [{num: "№464", h, a, city, t: " 09:00 ", href: "https://online.vhlru.ru/online/904459.html"}]}
-function vhlRows(raw) {
+function vhlRows(raw, old = [], strip = []) {
   const out = [];
   for (const day of raw) {
     const m = sp(day.dt).toLowerCase().match(/^(\d{1,2}) ([а-яё]+)/);
@@ -73,7 +73,19 @@ function vhlRows(raw) {
     for (const x of day.ms) {
       const num = +(sp(x.num).match(/\d+/) || [0])[0];
       if (!num || !sp(x.h) || !sp(x.a)) throw new Error(`ВХЛ ${sp(day.dt)}: не разобран матч ${JSON.stringify(x).slice(0, 200)}`);
-      out.push([ymd(mon, +m[1]), hm(x.t), sp(x.h), sp(x.a), sp(x.city), num]);
+      const row = [ymd(mon, +m[1]), hm(x.t), sp(x.h), sp(x.a), sp(x.city), num];
+      // Перед вбрасыванием основной календарь меняет время на «подготовка».
+      // Верхнее табло той же страницы ещё содержит время МСК. Игровые часы не подходят.
+      const status = sp(x.status).toLowerCase();
+      if (!row[1] && (status === 'подготовка' || (!/перен|отмен|уточн/.test(status) && /^\d+\s*:\s*\d+$/.test(sp(x.score))))) {
+        const times = new Set(strip.filter(s => x.link && s.link === x.link && s.teams === x.teams &&
+          /^\d+,\d+$/.test(x.teams) && sp(s.day).toLowerCase() === (+m[1] + ' ' + RU_MON[mon-1].slice(0,3)) &&
+          /^(?:[01]?\d|2[0-3]):[0-5]\d мск$/i.test(sp(s.t))).map(s => hm(s.t)));
+        const previous = old.filter(r => r[5] === num && r[0] === row[0] && r[2] === row[2] && r[3] === row[3] && r[4] === row[4]);
+        if (times.size === 1) row[1] = [...times][0];
+        else if (!times.size && previous.length === 1) row[1] = previous[0][1];
+      }
+      out.push(row);
     }
   }
   return out;
@@ -218,14 +230,30 @@ async function getKhl(p) {
       nm: [...c.querySelectorAll('.match-card__name')].map(x => x.textContent), href: (c.querySelector('a[href*="/game/"]') || { getAttribute: () => '' }).getAttribute('href') })) };
   })));
 }
-async function getVhl(p) {
-  await open(p, SRC.vhl, '.calendar-page__match');
-  return vhlRows(await p.evaluate(() => [...document.querySelectorAll('.calendar-page__day')].map(day => {
-    const q = (c, s) => (c.querySelector(s) || {}).textContent || '';
-    return { dt: q(day, '.calendar-page__day-date'), ms: [...day.querySelectorAll('.calendar-page__match')].map(m => ({ num: q(m, '.calendar-page__match-num'),
+function vhlPage() {
+  const q = (c, s) => c.querySelector(s)?.textContent || '';
+  const ref = c => ({
+    link: c.querySelector('a[href^="https://online.vhlru.ru/online/"]')?.href,
+    teams: [...c.querySelectorAll('img[src*="/teams/ru/1430/"]')].map(i => i.src.match(/\/1430\/(\d+)\//)?.[1]).join(',')
+  });
+  const strip = [];
+  let day = '';
+  for (const c of document.querySelectorAll('.frontpage_calendar__day, .frontpage_calendar__match')) {
+    if (c.classList.contains('frontpage_calendar__day')) day = c.textContent;
+    else strip.push({ day, ...ref(c), t: q(c, '.frontpage_calendar__match-status time') });
+  }
+  const days = [...document.querySelectorAll('.calendar-page__day')].map(day => ({
+    dt: q(day, '.calendar-page__day-date'), ms: [...day.querySelectorAll('.calendar-page__match')].map(m => ({
+      ...ref(m), num: q(m, '.calendar-page__match-num'), status: q(m, '.calendar-page__match-status'), score: q(m, '.calendar-page__match-score_total'),
       h: q(m, '.calendar-page__match-team--home .calendar-page__match-team-name'), a: q(m, '.calendar-page__match-team--guest .calendar-page__match-team-name'),
-      city: q(m, '.calendar-page__match-city'), t: q(m, '.calendar-page__match-date-time') })) };
-  })));
+      city: q(m, '.calendar-page__match-city'), t: q(m, '.calendar-page__match-date-time') }))
+  }));
+  return { days, strip };
+}
+async function getVhl(p, log, old) {
+  await open(p, SRC.vhl, '.calendar-page__match');
+  const { days, strip } = await p.evaluate(vhlPage);
+  return vhlRows(days, old, strip);
 }
 async function mhlPage(p, url) {
   await open(p, url, '.b_calendar_item');
@@ -361,5 +389,5 @@ async function main() {
   if (errs.length) { console.log('НЕ СОШЛОСЬ:\n ' + errs.join('\n ')); process.exit(1) }
 }
 
-module.exports = { collectLeague, mobileCalendar, getKhl, getMhl, mhlMonth, khlRows, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
+module.exports = { collectLeague, mobileCalendar, getKhl, getMhl, mhlMonth, khlRows, vhlPage, vhlRows, mhlRows, uniq, fillCity, check, calSync, TZ };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
