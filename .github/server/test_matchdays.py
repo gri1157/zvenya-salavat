@@ -20,6 +20,15 @@ GAME = dict(d=D, h=SAL, a="Адмирал", s=[2, 1], x="ОТ",
 
 
 class MatchDays(unittest.TestCase):
+    def test_omsk_preparation_keeps_ufa_start(self):
+        day = "2026-12-29"
+        row = [day, "14:00", "Омские Крылья", "Зауралье", "Омск", 548]
+        feed = {ds.key("vhl", row): ["", [0, 0], "1", [], 101]}
+        for tab in ({}, feed):
+            game = md.build({"vhl": [row]}, {}, [[], [], []], tab, now=101)[day][1]
+            self.assertEqual(len(game), 1)
+            self.assertEqual(game[0][:3], ["16:00", *row[2:4]])
+
     def test_ufa_sort_leagues_rollover(self):
         cal = {"khl": [ROW, [D, "8:00", "А", "Б", "", 10], [D, "23:10", "Г", "Д", "", 123]],
                "vhl": [[D, "", "Торос", "Молот", "", 123]], "mhl": [[D, "?", "А", "Б", "", 123], []]}

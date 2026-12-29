@@ -1,11 +1,12 @@
-"""Вносит один сыгранный матч «Салавата» в index.html по протоколу khl.ru. Без ИИ и без сети.
+"""Вносит один сыгранный матч «Салавата» в index.html по протоколу khl.ru.
+build и --dry не используют сеть. При записи уточняем время по открытой сводке КХЛ.
 Запуск: python3 .github/data/add_game.py index.html протокол.json ГГГГ-ММ-ДД [--today ГГГГ-ММ-ДД] [--dry]
 протокол.json — все таблицы страницы /game/1436/<id>/protocol/ (выгружает match_fetch.js).
 Что меняет: GAMES, AH (матч), RAW и SE (сезон полевых), G (вратари), INJ (кто сыграл — уже не травмирован),
 TEAMS (по LTS, если там уже есть этот матч), UPDATED.
 Защита: если что-то не сходится (незнакомый номер игрока, счёт, число игроков, состав по голам) —
 ничего не пишет и завершается с кодом 1 и объяснением."""
-import json, re, sys, datetime as dt
+import json, os, re, sys, datetime as dt
 
 MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
 STR = {'РАВ': 'ev', 'БОЛ': 'pp', 'МЕН': 'sh', 'ПВ': 'en'}
@@ -115,16 +116,15 @@ def build(h, raw, D, today, *, now=None):
                 # «-» у игрока в заявке, который так и не вышел на лёд (01.12 Шайхлисламов): 0 минут, если вся строка пустая
                 t = (r[c['ВП/И']] or '').strip()
                 z = lambda k: (r[c[k]] or '').strip() in ('', '-', '0')
-                if t in ('', '-') and all(z(k) for k in ('Ш', 'А', '+/-', 'Штр', 'БВ', 'Вбр', 'СПр', 'БлБ')):
+                absent = t in ('', '-', '0:00', '00:00')
+                if absent and all(z(k) for k in ('Ш', 'А', '+/-', 'Штр', 'БВ', 'Вбр', 'СПр', 'БлБ')):
                     zero.append(who); return 0
-                if t in ('', '-'):
-                    # 01.12: у Шайхлисламова 3 броска, а смен и времени нет — на сайте выпали его смены. Берём его среднее
-                    # за сезон, чтобы не портить сезонную цифру; без среднего (первый матч) — протокол не готов
-                    avg = RAW[i][8] if RAW[i][3] else ''
-                    if not avg or avg == '00:00':
-                        raise Bad('в протоколе нет времени на льду у %s (%r), а среднего за сезон нет — khl.ru ещё дописывает протокол' % (who, t))
-                    zero.append(who); avgi.append(i); avgd.append('%s: в протоколе нет времени на льду, но строка заполнена — записано его среднее %s' % (who, avg))
-                    return sec(avg)
+                if absent:
+                    # При наличии действий игрока ноль и среднее за сезон не являются временем матча.
+                    if 'const TOI_BAD=' not in h:
+                        raise Bad('нет отметок пропущенного времени')
+                    zero.append(who); avgi.append(i); avgd.append('%s: нет времени на льду, ждём уточнения КХЛ' % who)
+                    return None
                 return sec(t, who)
             skaters.append(dict(i=i, n=n, g=num('Ш'), a=num('А'), pm=num('+/-'), pim=num('Штр'), ppg=num('ШБ'), shg=num('ШМ'),
                                 sog=num('БВ'), fo=num('Вбр'), fow=num('ВВбр'), toi=toi_of(r, c), hit=num('СПр'), blk=num('БлБ')))
@@ -137,9 +137,6 @@ def build(h, raw, D, today, *, now=None):
                 or len(skaters) != 20 or len({s['n'] for s in skaters}) != 20
                 or len(avgi) != len(zero) or len(avgi) > 4 or 'const TOI_BAD=' not in h):
             raise Bad('нет времени на льду у %d игроков — khl.ru ещё дописывает протокол' % len(zero))
-        for s in skaters:
-            if s['i'] in avgi:
-                s['toi'] = None
         avgd = ['КХЛ не указала время на льду у %d полевых. Оставлены пропуски до уточнения.' % len(avgi)]
         zero = []
     for w in zero:
@@ -262,7 +259,7 @@ def build(h, raw, D, today, *, now=None):
     game = {"d": D, "o": opp, "h": 1 if home else 0, "gf": gf, "ga": ga, "r": res, "x": x, "pf": pf, "pa": pa_,
             "dr": sorted(s['i'] for s in skaters), "gk": gk, "est": 0, "g": G}
     ah = [D, sf, sa, [[g['app'], g['toi'], g['sa'], g['sv']] for g in goalies], [[s['i'], s['toi'], s['pm'], s['sog']] for s in skaters]]
-    # Среднее КХЛ = полные секунды за все игры / число игр с отбрасыванием доли секунды.
+    # Резерв до публикации сезонной сводки КХЛ. Только известные секунды.
     # Нельзя каждый раз умножать округлённое среднее за предыдущие матчи.
     archive = const(h, 'AH')[0]
     for s in skaters:
@@ -407,6 +404,9 @@ def main():
     print('Матч:', summary)
     for n in notes: print(' •', n)
     if '--dry' not in sys.argv:
+        if 'const TOI_REF=' in out and not os.environ.get('ZV_QA_OFFLINE'):
+            import league_leaders
+            out = league_leaders.refresh_ice(out)
         open(path, 'w', encoding='utf-8').write(out); print('Записано.')
 
 

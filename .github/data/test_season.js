@@ -59,6 +59,22 @@ if (fs.existsSync(F)) {
 const blank = {num:'',t:'',d:'',names:['Динамо-Шинник','Красная машина Юниор'],city:'  '};
 const prior = ['2026-12-19','17:00',...blank.names,'Бобруйск',498];
 const assert = require('node:assert/strict');
+const omsk = {num:'№548',h:'Омские Крылья',a:'Зауралье',city:'Омск',status:'подготовка',link:'https://online.vhlru.ru/online/904543.html',teams:'795,109'};
+const banner = {link:omsk.link,teams:omsk.teams,day:'29 Дек',t:'14:00 мск'};
+const scheduled = ['2026-12-29','14:00',omsk.h,omsk.a,omsk.city,548];
+const start = (match, old=[], strip=[], dt='29 Декабря') => S.vhlRows([{dt,ms:[{...omsk,...match}]}],old,strip)[0][1];
+assert.equal(start({},[],[banner]),'14:00');
+assert.equal(start({},[scheduled]),'14:00');
+assert.equal(start({status:'',score:'2:1'},[scheduled]),'14:00');
+assert.equal(start({t:'15:30'},[scheduled],[banner]),'15:30');
+assert.equal(start({},[scheduled],[{...banner,t:'14:30 мск'}]),'14:30');
+assert.equal(start({},[scheduled],[banner,{...banner,t:'15:00 мск'}]),'');
+for (const changed of [{teams:'109,795'},{day:'30 Дек'},{link:'другая'},{t:'02:27'},{t:'24:00 мск'}])
+  assert.equal(start({},[],[{...banner,...changed}]),'');
+for (const changed of [{status:'перенесён'},{status:'время уточняется'},{status:'отменён'},{num:'№549'},{h:omsk.a,a:omsk.h}])
+  assert.equal(start(changed,[scheduled]),'');
+assert.equal(start({},[scheduled],[banner],'30 Декабря'),'');
+console.log('✓ ВХЛ — подготовка, табло, перенос, новый старт, неоднозначное и игровое время');
 expect('МХЛ — неполная карточка с единственным совпадением', S.mhlMonth([blank],12,[prior],()=>{}), [prior]);
 assert.throws(()=>S.mhlMonth([blank],12,[prior,[...prior.slice(0,5),499]],()=>{}), /МХЛ: неоднозначная карточка/);
 assert.throws(()=>S.mhlMonth([blank],11,[prior],()=>{}), /МХЛ: неоднозначная карточка/);

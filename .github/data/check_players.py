@@ -1,7 +1,8 @@
 """Сверка статистики КХЛ и вторичных источников без изменения приложения.
 Запуск: python3 .github/data/check_players.py index.html"""
 import check_khl_totals
-import json, re, sys, urllib.request
+import re, sys, urllib.request
+from league_leaders import read_const
 from html.parser import HTMLParser
 
 URL = 'https://www.sport-express.net/tag/salavat-yulaev-11/players-stats/'
@@ -34,8 +35,8 @@ def num(x):
 
 h = open(sys.argv[1], encoding='utf-8').read()
 official = check_khl_totals.live(h)
-i = h.find('const RAW=')
-RAW = json.JSONDecoder().raw_decode(h, i + 10)[0]
+RAW = read_const(h, 'RAW')
+ref = read_const(h, 'TOI_REF')
 req = urllib.request.Request(URL, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36', 'Accept-Language': 'ru'})
 p = Rows(); p.feed(urllib.request.urlopen(req, timeout=30).read().decode('utf-8', 'replace'))
 hdr = None
@@ -47,8 +48,8 @@ for r in p.rows:
         d = dict(zip(hdr, r))
         site[norm(d['Игрок'])] = d
 print('Игроков на сайте:', len(site))
-bad, seen = [], 0
-for row in RAW:
+bad, differences, seen = [], [], 0
+for idx, row in enumerate(RAW):
     num_, name, pos, m, g, a, pm, pim = row[:8]
     if not name or m == 0: continue
     s = site.get(norm(name))
@@ -58,7 +59,7 @@ for row in RAW:
     for lab, mine, key in (('М', m, 'И'), ('Г', g, 'Г'), ('П', a, 'П'), ('+/-', pm, '+/-'), ('Шв', pim, 'ШВ')):
         v = num(s.get(key, ''))
         if v is not None and v != mine:
-            bad.append('%s: %s приложение %s, сайт %s' % (name, lab, mine, v))
+            differences.append((idx, lab, str(mine), str(v)))
 print('Сверено игроков:', seen)
 # второй источник — Allhockey: покажет, кто прав в спорных ячейках
 AH = 'https://allhockey.ru/stat/khl/2027/335/teams/13-Salavat_Yulaev/players'
@@ -84,21 +85,20 @@ def third(name, lab):
     if not d: return '?'
     key = {'+/-': '+/-', 'Шв': 'Штр', 'М': 'И', 'Г': 'Ш', 'П': 'А'}[lab]
     return d.get(key, '?')
-out = []
-for b in bad:
-    if b.startswith('нет на сайте'):
-        out.append(b); continue
-    lab = b.split(': ', 1)[1].split(' ', 1)[0]
-    mine = b.split('приложение ')[1].split(',')[0]
-    t = third(b.split(':')[0], lab)
+for idx, lab, mine, value in differences:
+    name = RAW[idx][1]
+    b = f'{name}: {lab} приложение {mine}, сайт {value}'
+    t = third(name, lab)
     # спорно только если Allhockey не подтверждает приложение (или не знает игрока)
     if t == '?':
         print('  (нужна ручная проверка, второй источник не дал значения:', b, ')')
     elif t.replace('+', '') != mine:
-        out.append(b + ' | Allhockey: ' + t)
+        if not official and check_khl_totals.confirmed_secondary(lab, idx, RAW[idx], ref, value, t):
+            print('Вторичные источники расходятся со сводкой и протоколами КХЛ ·', b, '| Allhockey:', t)
+        else:
+            bad.append(b + ' | Allhockey: ' + t)
     else:
         print('  (Спорт-Экспресс отстаёт, Allhockey подтверждает приложение:', b.split(' |')[0], ')')
-bad = out
 if bad:
     for issue in bad:
         print('Вторичные источники ·', issue)
