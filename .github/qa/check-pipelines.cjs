@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const cwd = path.join(__dirname, '..', 'workflows');
-const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-watch', 'season-preview', 'botcheck'];
+const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-preview', 'botcheck'];
 const parse = `import json, sys, yaml
 print(json.dumps({k: yaml.load(open(k + '.yml', encoding='utf8'), Loader=yaml.BaseLoader)
                   for k in sys.argv[1:]}))`;
@@ -49,32 +49,6 @@ assert.ok(calendar.on.push.paths.every(p=>preview.on.pull_request.paths.includes
 assert.deepEqual(preview.permissions,{contents:'read'});
 assert.equal(preview.jobs.preview.steps[0].with['persist-credentials'],'false');
 assert.match(scripts['season-preview'],/season_build\.js index\.html --dry\s+git diff --exit-code HEAD/);
-const watch = files['season-watch'];
-assert.deepEqual(watch.on.schedule, [{cron:'35 4,12 * * *'}]);
-assert.deepEqual(watch.on.workflow_run, {workflows:[files.gate.name,files.league.name,'Торос и Толпар'], types:['completed'], branches:['main']});
-assert.deepEqual(watch.on.push.paths, ['.github/workflows/season-watch.yml','.github/data/season_recovery.py']);
-assert.deepEqual(watch.concurrency, {group:'season-watch','cancel-in-progress':'false'});
-const {plan: monitor, recover} = watch.jobs;
-assert.deepEqual(monitor.permissions, {actions:'read',contents:'read'});
-assert.equal(monitor.steps[0].with['persist-credentials'], 'false');
-assert.equal(monitor.steps[1].env.MODE, 'watch');
-assert.match(monitor.if,/workflow_run.event == 'schedule'/);
-assert.equal(recover.needs,'plan');
-assert.match(recover.if,/needs.plan.outputs.slot != '' && github.run_attempt == 1/);
-assert.deepEqual(recover.permissions, {actions:'write'});
-assert.equal(recover.steps.length,1);
-assert.match(recover.steps[0].run,/workflows\/season\.yml[\s\S]*-X POST.*dispatches.*ref=main.*recovery_slot/);
-assert.equal(scripts['season-watch'].match(/-X POST/g).length,1);
-assert.doesNotMatch(scripts['season-watch'],/telegram|git push|rerun/i);
-assert.equal(calendar.on.workflow_dispatch.inputs.recovery_slot.type,'string');
-assert.match(calendar['run-name'],/Резерв календаря/);
-assert.deepEqual(calendar.concurrency, {group:'league','cancel-in-progress':'false'});
-const seasonSteps = calendar.jobs.season.steps;
-assert.equal(seasonSteps[1].env.MODE,'collect');
-assert.match(seasonSteps[1].if,/schedule.*recovery_slot/);
-assert.match(seasonSteps[2].if,/steps.window.outcome == 'success'.*steps.window.outputs.slot == ''/);
-assert.match(seasonSteps[2].run,/SKIP=1/);
-for (const step of seasonSteps.slice(3,-1)) assert.equal(step.if, "env.SKIP != '1'");
 const { plan } = files.gate.jobs;
 assert.equal(plan.needs, 'gate');
 const trigger = files.gate.on;
@@ -178,7 +152,6 @@ assert.match(scripts.check, /unshare --net[\s\S]+env -i[\s\S]+test_parallel\.py\
 const checks = require('node:fs').readFileSync(path.join(__dirname, 'checks.tsv'), 'utf8')
   .trimEnd().split('\n').slice(1).map(line => line.split('\t').at(-1));
 assert.ok(checks.includes('node .github/qa/test-postgame-audit.cjs'));
-assert.ok(checks.includes('python3 .github/data/test_season_recovery.py'));
 const replay=files['replay-audit'];
 assert.deepEqual(replay.on.workflow_run.workflows,[files.match.name,files.razbor.name]);
 assert.deepEqual(replay.on.workflow_run.branches,['main']);

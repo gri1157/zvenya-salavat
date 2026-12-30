@@ -2,7 +2,6 @@ name	estimate_s	evidence	minimum	png	command
 pipelines	0.5	summary	1	0	node .github/qa/check-pipelines.cjs
 postgame-audit	0.1	summary	1	0	node .github/qa/test-postgame-audit.cjs
 score	0.2	markers	1	0	node .github/qa/test-score.cjs
-season-recovery	0.2	unittest	9	0	python3 .github/data/test_season_recovery.py
 league-build	0.1	markers	1	0	node .github/data/test_league_build.js
 league-games	0.1	markers	1	0	node .github/data/test_league_games.js
 league-leaders	0.4	unittest	4	0	python3 .github/data/test_league_leaders.py

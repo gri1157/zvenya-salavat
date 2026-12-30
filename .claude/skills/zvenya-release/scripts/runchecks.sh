@@ -67,7 +67,6 @@ python3 .github/data/test_availability.py > "$out/availability.txt" 2>&1; echo "
 node .claude/skills/zvenya-app/scripts/test-status.cjs index.html "$out/status-ui" > "$out/status-ui.txt" 2>&1; echo "status-ui exit=$?" >> "$out/summary.txt"
 python3 .github/data/test_add_game.py index.html > "$out/addgame.txt" 2>&1; echo "addgame exit=$?" >> "$out/summary.txt"
 cmp -s index.html "$out/before.html" || echo "WARN index.html changed by test_add_game" >> "$out/summary.txt"
-python3 -B .github/data/test_season_recovery.py > "$out/season-recovery.txt" 2>&1; echo "season-recovery exit=$?" >> "$out/summary.txt"
 node .github/data/test_season.js > "$out/season.txt" 2>&1; echo "season exit=$?" >> "$out/summary.txt"
 node .github/qa/check.js index.html "$out/shots" > "$out/check.txt" 2>&1; echo "check exit=$?" >> "$out/summary.txt"
 cat "$out/summary.txt" || exit 1
