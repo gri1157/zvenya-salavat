@@ -1,4 +1,5 @@
 name: Календарь сезона
+run-name: ${{ inputs.recovery_slot && format('Резерв календаря {0}', inputs.recovery_slot) || 'Календарь сезона' }}
 # Официальные календари регулярного чемпионата КХЛ (khl.ru), ВХЛ (vhlru.ru) и МХЛ (mhl.khl.ru) → .github/server/season.json:
 # сервер знает время всех матчей «Тороса» и «Толпара» заранее, приложение показывает местное время и разницу с Уфой.
 # Переносы матчей сайты лиг показывают сразу — поэтому два раза в день. Время «Салавата» в CAL сверяется с khl.ru.
@@ -7,12 +8,18 @@ on:
     - cron: '30 3 * * *'   # 08:30 по Уфе
     - cron: '30 11 * * *'  # 16:30 по Уфе — перенос в день матча
   workflow_dispatch:
+    inputs:
+      recovery_slot:
+        description: 'Только для автоматического резерва. Начало окна по Уфе'
+        required: false
+        type: string
   push:
     branches: [main]
     paths: ['.github/data/season_build.js', '.github/workflows/season.yml']
 
 permissions:
   contents: write
+  actions: read
 
 concurrency: { group: league, cancel-in-progress: false }
 
@@ -24,13 +31,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
+      # Повторная сверка уже внутри league. За время ожидания другой запуск мог закончить сбор.
+      - name: Проверить окно календаря
+        if: github.event_name == 'schedule' || inputs.recovery_slot != ''
+        id: window
+        continue-on-error: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: collect
+          RECOVERY_SLOT: ${{ inputs.recovery_slot }}
+        run: python3 -B .github/data/season_recovery.py
+      - name: Отметить уже выполненную сверку
+        if: steps.window.outcome == 'success' && steps.window.outputs.slot == ''
+        run: echo "SKIP=1" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
+        if: env.SKIP != '1'
         with: { node-version: 20 }
       - name: Проверка неполных и повторных карточек без сети
+        if: env.SKIP != '1'
         run: node .github/data/test_season.js
       - name: Браузер
+        if: env.SKIP != '1'
         run: npm init -y >/dev/null && npm install playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: Календари КХЛ, ВХЛ, МХЛ
+        if: env.SKIP != '1'
         run: |
           cp index.html /tmp/old.html
           node .github/data/season_build.js index.html || echo "SEASON_FAIL=1" >> "$GITHUB_ENV"
