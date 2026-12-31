@@ -314,6 +314,76 @@ class Pregame(unittest.TestCase):
         api.news_tick(at("10:05"))
         self.assertFalse(self.messages())
 
+    def photo_fixture(self):
+        source = Path(__file__).with_name("news.json")
+        item, = [x for x in json.loads(source.read_text(encoding="utf8")) if x["id"] == "2027-new-year"]
+        self.assertNotIn("text", item)  # старый процесс пропускает открытку
+        self.assertEqual(item["caption_html"].count("<b>"), 2)
+        self.assertIn("победной шайбы", item["caption_html"])
+        path = Path(api.NEWS)
+        path.write_text(json.dumps([item, item]), encoding="utf8")
+        name = "news-" + item["id"] + ".png"
+        path.with_name(name).write_bytes(source.with_name(name).read_bytes())
+        self.now = datetime.fromisoformat(item["at"]).timestamp()
+        return item
+
+    def test_photo_once_private_even_for_two_ticks_and_restart(self):
+        item = self.photo_fixture()
+        subs = dict(api.load("subs"))
+        subs.update({"-200": {"on": True}, "0101": {"on": True}, "106": {"remind_only": True}})
+        self.store("subs", subs)
+        api.news_tick(self.now - 1)
+        api.news_tick(self.now + 6 * 3600)
+        api.tg.assert_not_called()
+        with api.ThreadPoolExecutor(2) as ex:
+            list(ex.map(api.news_tick, [self.now, self.now]))
+        calls = api.tg.call_args_list
+        self.assertCountEqual([c.kwargs["chat_id"] for c in calls], [101, 102, 104, 105])
+        for call in calls:
+            self.assertEqual(call.args, ("sendPhoto",))
+            self.assertEqual(call.kwargs["caption"], item["caption_html"])
+            self.assertEqual(call.kwargs["parse_mode"], "HTML")
+            self.assertTrue(call.kwargs["disable_notification"])
+        form, mime = api._tg_payload(calls[0].kwargs)
+        self.assertIn("multipart/form-data", mime)
+        self.assertIn(item["caption_html"].encode(), form)
+        self.assertIn(Path(api.NEWS).with_name("news-2027-new-year.png").read_bytes(), form)
+        self.restart()
+        api.news_tick(self.now + 65)
+        api.tg.assert_not_called()
+        self.assertEqual(api.news_status(item), dict(id=item["id"], at=item["at"],
+                                                    sent=True, targets=4, attempted=4, confirmed=4))
+        self.assertEqual(len(api.load("delivery")["rows"]), 1)
+        self.assertEqual(len(api.load("botlog")["rows"]), 1)
+
+    def test_photo_restart_skips_unconfirmed_and_new_subscribers(self):
+        item = self.photo_fixture()
+        key = "news|" + item["id"]
+        job = api.delivery_begin(key, ["101", "102", "104"])
+        with patch.object(api, "_notify", side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                api.deliver_once(job, 101, "", True, None, {})
+        self.restart()
+        api.tg.side_effect = lambda method, **kw: (dict(ok=False, error_code=400) if kw["chat_id"] == 102
+                                                   else self.telegram(method, **kw))
+        api.news_tick(self.now + 60)
+        self.assertCountEqual([(c.args[0], c.kwargs["chat_id"]) for c in api.tg.call_args_list],
+                              [("sendPhoto", 102), ("sendPhoto", 104)])
+        self.assertEqual(api.news_status(item)["attempted"], 3)
+        self.assertEqual(api.news_status(item)["confirmed"], 1)
+        self.assertEqual(api.BOTLOG[-1]["fail"], 2)
+        self.restart()
+        api.news_tick(self.now + 120)
+        api.tg.assert_not_called()
+
+    def test_unapproved_bytes_do_not_consume_photo_or_send_text(self):
+        item = self.photo_fixture()
+        Path(api.NEWS).with_name("news-2027-new-year.png").write_bytes(b"invalid")
+        with self.assertRaises(ValueError):
+            api.news_tick(self.now)
+        api.tg.assert_not_called()
+        self.assertFalse(api.news_status(item)["sent"])
+
     def test_calendar_uses_moscow_kickoff_for_away_game(self):
         ical = api.ics_text().replace("\r\n ", "")
         self.assertIn("DTSTART:20261216T163000Z", ical)
