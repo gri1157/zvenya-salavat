@@ -577,7 +577,7 @@ def _notify(cid, text, silent, video, extra):
                         card["photo"] = photos[-1]["file_id"]
                 return r
             # Только явный отказ в фото позволяет отправить текст. Таймаут неоднозначен.
-            if (r or {}).get("error_code") != 400:
+            if card.get("photo_only") or (r or {}).get("error_code") != 400:
                 return r
     if video and video["file"] and len(text) <= 1024:
         r = tg("sendVideo", chat_id=cid, video=video["file"], caption=text,
@@ -609,9 +609,14 @@ def delivery_begin(key, targets):
         return runs[key]
 
 
-def delivery_end(job):
+def delivery_end(job, news=False):
     if job is not None:
         with LOCK:
+            if news:
+                # Сводка из квитанций по уникальным чатам до удаления адресатов.
+                attempts = job["attempts"]
+                job["summary"] = dict(targets=len(job["targets"]), attempted=len(attempts),
+                                      confirmed=sum(bool(v[0]) for v in attempts.values()))
             job.pop("attempts", None)
             job.pop("targets", None)
             job.pop("group_access", None)
@@ -1612,7 +1617,7 @@ def bot_status(now=None):
     out["ok"] = all(c["ok"] for c in checks)
     try:  # объявления из news.json: какие запланированы и ушли ли
         with open(NEWS, encoding="utf8") as f:
-            out["news"] = [{"id": x.get("id"), "at": x.get("at"), "sent": bool(load("sent").get("news|" + str(x.get("id"))))} for x in json.load(f)]
+            out["news"] = [news_status(x) for x in json.load(f)]
     except (OSError, ValueError, AttributeError):
         out["news"] = []
     return out
@@ -1746,6 +1751,43 @@ def ru_pts(n):
 
 
 NEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news.json")
+NEWS_LOCK = threading.Lock()
+
+
+def news_status(item):
+    key = "news|" + str(item.get("id"))
+    with LOCK:
+        info = dict(id=item.get("id"), at=item.get("at"), sent=bool(load("sent").get(key)))
+        summary = load("delivery_runs").get(key, {}).get("summary")
+        if summary:
+            info.update({k: summary[k] for k in ("targets", "attempted", "confirmed")})
+        return info
+
+
+def photo_news(item, key, now):
+    # Старый процесс видит новый JSON раньше обновления кода. У открытки нет
+    # поля text, поэтому он не отправит подпись отдельно от изображения.
+    caption = item.get("caption_html")
+    if (not isinstance(caption, str) or not caption.strip() or len(caption) > 1024
+            or not re.fullmatch(r"[a-z0-9-]{1,64}", item["id"])):
+        return
+    with NEWS_LOCK:
+        if load("sent").get(key):
+            return
+        path = os.path.join(os.path.dirname(NEWS), "news-" + item["id"] + ".png")
+        with open(path, "rb") as f:
+            image = f.read(10_000_001)
+        if (len(image) > 10_000_000 or not image.startswith(b"\x89PNG\r\n\x1a\n")
+                or hashlib.sha256(image).hexdigest() != item.get("photo_sha256")):
+            raise ValueError("Проверьте файл открытки")
+        card = dict(photo=image, caption=caption, photo_only=True)
+        push(re.sub(r"<[^>]+>", "", caption), groups=False, kind="news", delivery_key=key,
+             silent=item.get("silent") is True, _card=card, parse_mode="HTML")
+        # До завершения защиту обеспечивает deliver_once. При обрыве остальным
+        # адресатам доступна только первая попытка из исходного списка.
+        with LOCK:
+            load("sent")[key] = int(now)
+            save("sent")
 
 
 @RELEASE.work
@@ -1765,7 +1807,12 @@ def news_tick(now):
             at = datetime.fromisoformat(it["at"]).timestamp()
         except (KeyError, TypeError, ValueError):
             continue
-        if not it.get("id") or not it.get("text") or sent.get(key) or not (at <= now < at + 6 * 3600):
+        if not it.get("id") or sent.get(key) or not (at <= now < at + 6 * 3600):
+            continue
+        if "photo_sha256" in it:
+            photo_news(it, key, now)
+            continue
+        if not it.get("text"):
             continue
         with LOCK:  # сначала отмечаем: если сервер упадёт посреди рассылки, второй раз не пошлём
             sent[key] = int(now)
@@ -2505,6 +2552,10 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind)
             or (variants and uid in variants and sb.get("on"))
             or (about and fav_hit(sb, about) and not (kind in EVENTS and "events_" + (team or "sal") in sb))]
+    photo_announcement = kind == "news" and bool(delivery_key)
+    if photo_announcement:
+        # Только канонические личные адреса, даже если в subs попала группа.
+        uids = [u for u in uids if re.fullmatch(r"[1-9][0-9]{0,15}", u)]
 
     errs, receipts = [], {}
     target = (team or "sal", *goal) if goal else None
@@ -2528,7 +2579,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     def one(uid):
         body, params = (variants or {}).get(uid, (text, extra))
         r = deliver_once(job, int(uid), body, silent, video, params)
-        if r and r.get("error_code") == 403:
+        if not photo_announcement and r and r.get("error_code") == 403:
             set_sub(uid, False)
         mid = ((r or {}).get("result") or {}).get("message_id")
         if mid and video and uid == video["owner"]:
@@ -2552,7 +2603,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
                 _remember_goal(target, text, out, extra, group_extra, about, video)
             except Exception as e:
                 print("журнал повторов:", type(e).__name__, file=sys.stderr)
-        delivery_end(job)
+        delivery_end(job, news=photo_announcement)
     finally:
         if target:
             with LOCK:

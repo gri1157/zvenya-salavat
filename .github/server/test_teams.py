@@ -719,7 +719,7 @@ api.farm_card.render = real_render
 # ---------- объявления владельца (news.json)
 real_news = api.NEWS
 nw = json.load(open(real_news, encoding="utf8"))
-expect("news.json в репозитории читается, время — с часовым поясом", all(datetime.fromisoformat(x["at"]).utcoffset() is not None and x["id"] and x["text"] for x in nw), True)
+expect("news.json в репозитории читается, время — с часовым поясом", all(datetime.fromisoformat(x["at"]).utcoffset() is not None and x["id"] and (x.get("text") or x.get("caption_html")) for x in nw), True)
 expect("объявление об обновлении — 9 декабря в 10:00 по Уфе, про /settings",
        [(datetime.fromisoformat(x["at"]).astimezone(api.UFA).strftime("%d.%m %H:%M"), "/settings" in x["text"]) for x in nw if x["id"] == "2026-12-09-settings"], [("09.12 10:00", True)])
 api.NEWS = os.path.join(os.environ["ZV_DATA"], "news.json")
