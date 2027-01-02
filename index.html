@@ -1920,7 +1920,42 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.243";
+const APP_VERSION="1.115.244";
+// Автономный файл уже содержит все разделы. Только веб-сборка задаёт список отдельных файлов.
+const ZV_PARTS={};
+const partJobs=new Map();
+function loadPart(name){
+  if(!ZV_PARTS[name])return Promise.resolve();
+  if(partJobs.has(name))return partJobs.get(name);
+  const job=new Promise((resolve,reject)=>{
+    const [url,integrity]=ZV_PARTS[name],script=document.createElement("script");
+    script.integrity=integrity;script.src=url;
+    script.onload=script.onerror=()=>{
+      script.remove();partJobs.delete(name);
+      if(ZV_PARTS[name])reject(Error(name));else resolve()
+    };
+    document.head.append(script)
+  });
+  partJobs.set(name,job);
+  return job
+}
+// Не изменяем другую вкладку, если ответ пришёл после перехода.
+function awaitParts(names,host,renderAgain){
+  if(!names.some(k=>ZV_PARTS[k]))return false;
+  const note=document.createElement("div"),en=LANG==="en";
+  note.setAttribute("role","status");note.className="note";
+  note.textContent=en?"Loading…":"Загружаем…";
+  host.replaceChildren(note);
+  Promise.all(names.map(loadPart)).then(()=>{
+    if(note.isConnected)renderAgain()
+  },()=>{
+    if(!note.isConnected)return;
+    note.textContent=en?"Could not load. ":"Не удалось загрузить. ";
+    const button=document.createElement("button");button.className="btn";
+    button.textContent=en?"Retry":"Повторить";button.onclick=renderAgain;note.append(button)
+  });
+  return true
+}
 const UPDATED={n:14,date:"29 декабря 2026",table:"30 декабря",after:"матча с Металлург Мг (28 декабря, 1:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -3027,6 +3062,7 @@ const shotQuality=(()=>{
   return byDay;
  }
  function data(){
+  if(ZV_PARTS.shots)return new Map();
   if(!cache.has(radius))cache.set(radius,build(radius));
   return cache.get(radius);
  }
@@ -3126,9 +3162,20 @@ const shotQuality=(()=>{
     <p class="note">${t("Для каждого матча берём реализацию обеих команд из тех же зон в остальных матчах с картой. Пунктир обозначает зону у ворот. Расстояния рассчитаны для площадки 60 × 28 м. Оценка учитывает только броски в створ, без учёта заслона и добиваний. Это экспериментальная модель приложения.","Each game uses both teams’ shooting percentages by zone from the other mapped games. Distances assume a 60 × 28 m rink. Experimental on-target model without screening or rebound adjustments.")}</p>
     </details>`;
  }
+ function hydrate(){
+  if(UI!=="pro")return;
+  for(const el of document.querySelectorAll("[data-xq][data-wait-shots]")){
+   if(el.closest("[hidden]")||!el.getClientRects().length)continue;
+   if(!awaitParts(["shots"],el,hydrate)){
+    delete el.dataset.waitShots;
+    el.innerHTML=content(el.dataset.days.split(","),el.dataset.xq,el.dataset.who,false)
+   }
+  }
+ }
  function panel(kind,dates,who=""){
   if(UI!=="pro"||!dates.length)return "";
-  return `<div class="xq" data-notr data-xq="${kind}" data-days="${esc(dates.join(","))}" data-who="${esc(String(who??""))}">${content(dates,kind,who,false)}</div>`;
+  if(ZV_PARTS.shots)queueMicrotask(hydrate);
+  return `<div class="xq" ${ZV_PARTS.shots?"data-wait-shots":""} data-notr data-xq="${kind}" data-days="${esc(dates.join(","))}" data-who="${esc(String(who??""))}">${ZV_PARTS.shots?"":content(dates,kind,who,false)}</div>`;
  }
  function refresh(host,html){
   const open=host.querySelector("[data-xq] details")?.open;
@@ -3148,7 +3195,7 @@ const shotQuality=(()=>{
   const el=b.closest("[data-xq]"),r=b.dataset.xqRadius;
   setRadius(+r);el?.querySelector(`[data-xq-radius="${r}"]`)?.focus({preventScroll:true});
  });
- return {panel,refresh,calculate,probability,sum,fmt,setRadius,get radius(){return radius}};
+ return {panel,hydrate,refresh,calculate,probability,sum,fmt,setRadius,get radius(){return radius}};
 })();
 
 function renderForm(){
@@ -4339,7 +4386,7 @@ function renderFcl(){const el=document.getElementById("fclBody");if(!el)return;c
   const rows=L.slice().reverse().map(e=>{const ok=e.res?((e.pw>=.5)===e.res.win):null;return `<tr><td class="l">${esc(dShort(e.d))}</td><td class="l">${e.h?"":"в гостях · "}${esc(e.o)}</td><td>${Math.round(e.pw*100)}%</td><td>${e.res?`${e.res.gf}:${e.res.ga}`:"ждём"}</td><td>${ok==null?"":ok?`<span class="good">да</span>`:`<span class="bad">нет</span>`}</td></tr>`}).join("");
   el.innerHTML=`${sum}${L.length?`<div class="tablewrap"><table class="tight"><thead><tr><th class="l">Дата</th><th class="l">Матч</th><th>Победа по модели</th><th>Итог</th><th>Верно</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="note">Журнал только начат: первый прогноз появится здесь до ближайшего матча.</p>`}
    <p class="note">Каждый день до дня матча приложение записывает вероятность победы «Салавата» по своей модели. В день матча запись замораживается и подогнать её под результат нельзя. После игры рядом появляется счёт. Матчи до 22.11.2026 в журнал не входят: тогда прогнозы не записывались, а задним числом считать нечестно. Победа здесь любая, включая овертайм и буллиты; «верно» значит, что вероятность выше 50% совпала с победой.</p>`}
-function renderChecks(){const el=document.getElementById("chkBody");if(!el)return;const C=selfChecks(),ok=C.filter(c=>c.ok).length;
+function renderChecks(){const el=document.getElementById("chkBody");if(!el||awaitParts(["leaders"],el,renderChecks))return;const C=selfChecks(),ok=C.filter(c=>c.ok).length;
   el.innerHTML=`<p class="note">Пройдено ${ok} из ${C.length}. Сверки пересчитываются при каждом открытии приложения.</p>`+C.map(c=>`<div class="check"><i${c.ok?"":' class="w"'}>${c.ok?"✓":"!"}</i><span><b>${esc(c.n)}.</b> ${esc(c.d)}</span></div>`).join("")}
 // помесячно для игроков Салавата
 function monthly(p){const M={};GAMES.filter(g=>g.dr.includes(p.id)).forEach(g=>{const k=g.d.slice(0,7);const m=M[k]||(M[k]={gp:0,pts:0,g:0,toi:0,tn:0,pm:0});m.gp++;m.g+=g.g.filter(e=>e[0]&&e[2]===p.id).length;m.pts+=g.g.filter(e=>e[0]&&(e[2]===p.id||e[3]===p.id||e[4]===p.id)).length;const a=AHBY[g.d],r=a&&a[4]&&a[4].find(z=>z[0]===p.id);if(r){if(toiOK(g.d,p.id)&&r[1]!=null){m.toi+=r[1];m.tn++}m.pm+=r[2]}});return M}
@@ -4529,6 +4576,7 @@ function calPanel(S){const SC=S.SC,rows=SC.rows;if(!rows.length)return "";
 let gmPos="D",gmRef=null,gmMode="sim";
 const flagT=(c,t)=>`<span class="flag ${c}">${t}</span>`;
 function renderGM(){
+  if(awaitParts(["leaders"],document.getElementById("gmBody"),renderGM))return;
   const el=document.getElementById("gmBody");if(!el||!STATE.LU)return;const DB=leagueDB(),nd=NEXT_D();
   // 1. где тонко
   const rD=P.filter(p=>p.pos==="D"&&HAND[p.name]==="R"),rOk=rD.filter(p=>!outOn(p.name,nd));
@@ -4762,7 +4810,18 @@ async function regAsk(){const q=document.getElementById("regQ").value.trim();con
     out.textContent=r.text;out.insertAdjacentHTML("beforeend","<small>Ответ ИИ по найденным статьям и страницам; точная формулировка — в PDF по ссылкам ниже.</small>")}
   catch(e){if(e&&e.name==="AbortError")return;const c=e&&e.code;out.textContent=c==="not_granted"?"ИИ-ответы выключены в разрешениях страницы.":c==="rate_limited"?"Слишком много вопросов подряд — попробуй через минуту.":"Не получилось получить ответ ИИ. Статьи ниже по-прежнему доступны.";if(c==="not_granted"){regSample=null;regAiShow()}}
   finally{btn&&(btn.disabled=false)}}
-function regOpen(){if(document.getElementById("regBox"))return;const ex=["Потолок зарплат","Минимальная зарплата","Сколько легионеров","Как начисляются очки","Обмен до какого числа","Аренда игрока","Расторжение контракта","Свободный агент ОСА","Буллиты","Список травмированных"];
+function regOpen(button){
+  if(document.getElementById("regBox"))return;
+  if(ZV_PARTS.rules){
+    const title=button.textContent;
+    button.disabled=true;button.textContent=LANG==="en"?"Loading…":"Загружаем…";
+    loadPart("rules").then(()=>{
+      if(button.isConnected&&button.getClientRects().length&&UI==="pro")regOpen(button)
+    },()=>toast(LANG==="en"?"Try again":"Не удалось загрузить. Повторите попытку"))
+    .finally(()=>{button.disabled=false;button.textContent=title});
+    return
+  }
+  const ex=["Потолок зарплат","Минимальная зарплата","Сколько легионеров","Как начисляются очки","Обмен до какого числа","Аренда игрока","Расторжение контракта","Свободный агент ОСА","Буллиты","Список травмированных"];
   const bg=document.createElement("div");bg.className="reg-bg";bg.id="regBg";const el=document.createElement("div");el.className="reg";el.id="regBox";el.setAttribute("role","dialog");el.setAttribute("aria-label","Поиск по регламенту КХЛ");
   el.innerHTML=`<div class="reg-in"><div class="reg-top"><h2>Регламент КХЛ</h2><button class="btn" type="button" data-regclose="1">Закрыть</button></div>
    <input id="regQ" type="search" placeholder="Задай вопрос: например, «потолок зарплат»" autocomplete="off" enterkeyhint="search">
@@ -4776,7 +4835,7 @@ function regOpen(){if(document.getElementById("regBox"))return;const ex=["Пот
    <p class="note">«Статьи» — краткое изложение, «В тексте документов» — фрагменты из полного текста PDF (${esc(REG.src)}). Точная формулировка — в PDF по кнопке «Открыть PDF».</p></div>`;
   document.body.append(bg,el);bg.addEventListener("click",regClose);const inp=el.querySelector("#regQ");inp.addEventListener("input",()=>{regRender();regAiShow();const o=document.getElementById("regAi");if(o){o.hidden=true;o.textContent=""}});inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();regAsk()}});regRender();regAiShow();setTimeout(()=>inp.focus(),50)}
 function regClose(){regAbort?.abort();document.getElementById("regBox")?.remove();document.getElementById("regBg")?.remove()}
-document.addEventListener("click",e=>{if(e.target.closest("[data-regopen]")){regOpen();return}if(e.target.closest("[data-regclose]")){regClose();return}const q=e.target.closest("[data-regq]");if(q){const i=document.getElementById("regQ");i.value=q.dataset.regq;regRender();regAiShow();return}if(e.target.closest("[data-regai]"))regAsk();});
+document.addEventListener("click",e=>{if(e.target.closest("[data-regopen]")){regOpen(e.target.closest("[data-regopen]"));return}if(e.target.closest("[data-regclose]")){regClose();return}const q=e.target.closest("[data-regq]");if(q){const i=document.getElementById("regQ");i.value=q.dataset.regq;regRender();regAiShow();return}if(e.target.closest("[data-regai]"))regAsk();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.getElementById("regBox")){regClose();e.stopPropagation()}},true);
 // ----- агент: карточка игрока
 function agSignals(x){if(!x.sal)return[];const p=P[x.id],a=AHS[p.id],out=[];const nd=NEXT_D();
@@ -5447,6 +5506,11 @@ function filmedIndex(day,row){
  return n>=0?n+1:0
 }
 function openGameReview(day,button,number=1,allowKhl=false){
+ if(ZV_PARTS.shots&&replayAllowed()){
+  loadPart("shots").then(()=>{if(button?.isConnected&&replayAllowed())openGameReview(day,button,number,allowKhl)},
+   ()=>toast(LANG==="en"?"Try again":"Не удалось загрузить. Повторите попытку"));
+  return
+ }
  const game=goalReviewGame(day);
  if(!game?.goals.length||!replayAllowed()||!TG)return;
  if(isTrackedDerby(game))openDerbyReview(number,button);
@@ -5461,6 +5525,7 @@ function syncPostReview(){
  const active=()=>box.isConnected&&TG&&replayAllowed()&&curView()==='toi'&&selected===razD;
  box.hidden=true;box.replaceChildren();
  if(!active()||!day)return;
+ if(awaitParts(["shots"],box,syncPostReview)){box.hidden=false;return}
  const game=goalReviewGame(day);
  if(!game?.goals.length){
   if(day&&((day===LIVE?.d&&LIVE.fin&&!LIVE.cancelled)||!LIVE?.on&&GAMES.some(g=>g.d===day))){
@@ -7755,34 +7820,63 @@ const matchDays=(()=>{
     if(restore){old?.querySelector("summary")?.focus({preventScroll:true});window.scrollTo(0,c.y)}
     return true
   }
+  function cardDelta(c,patch){
+    if(!c.tag||c.tag!==patch.base||!c.game||patch.stale||patch.pending)throw Error("card base");
+    const game={...c.game,...patch.fields};
+    for(const name of patch.remove||[])delete game[name];
+    if(patch.stats)game.stats={...game.stats,...patch.stats};
+    for(const [name,[length,rows]] of Object.entries(patch.lists||{})){
+      if(!["goals","pens","periods","periodStats"].includes(name)||!Number.isSafeInteger(length)||length<0)
+        throw Error("card list");
+      const list=game[name].slice(0,length);
+      for(const [key,row] of Object.entries(rows)){
+        const i=Number(key);
+        if(!Number.isSafeInteger(i)||i<0||i>list.length||i>=length)throw Error("card row");
+        list[i]=row
+      }
+      if(list.length!==length)throw Error("card length");
+      game[name]=list
+    }
+    return game
+  }
   async function loadCard(){
     const c=current;
     if(!c||c.abort||document.hidden||day.hidden)return;
     clearTimeout(c.timer);
     const controller=c.abort=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
-    let delay=15000;
+    let delay=15000,redraw=true;
     try{
       const query=[["khl","vhl","mhl"][c.league],c.date,c.home,c.away].map(encodeURIComponent).join("/");
-      const response=await fetch("/api/public/matchdays/"+query,{cache:"no-store",signal:controller.signal});
-      if(!response.ok)throw Error("protocol");
-      const body=await response.json(),g=body.game;
+      const headers={"X-Day-Delta":"1"};
+      if(c.tag)headers["If-None-Match"]=c.tag;
+      const response=await fetch("/api/public/matchdays/"+query,{cache:"no-store",signal:controller.signal,headers});
+      const tag=response.headers.get("ETag");
+      const unchanged=response.status===304&&!!c.tag&&c.tag===tag&&!!c.game;
+      if(!response.ok&&!unchanged)throw Error("protocol");
+      const body=unchanged?{game:c.game}:await response.json();
       if(current!==c)return;
+      const g=body.base!==undefined?cardDelta(c,body):body.game;
+      c.tag=null;
       if(g){
         if(g.home!==c.home||g.away!==c.away||g.date!==c.date||!Array.isArray(g.score)||g.score.length!==2||
             !g.score.every(Number.isInteger)||![g.periods,g.goals,g.pens,g.periodStats].every(Array.isArray)||!g.stats)throw Error("game");
-        if(!c.game||c.game.live||!g.live)c.game=g
+        if(!c.game||c.game.live||!g.live){
+          c.game=g;
+          if(!body.pending&&!body.stale)c.tag=tag
+        }
       }else if(!body.pending&&c.game?.live)c.game=null;
+      redraw=!unchanged||c.stale||c.pending;
       c.pending=!!body.pending;c.stale=!!body.stale;
       if(body.pending)delay=2000;
       else if(g&&!g.live&&!g.partial&&!c.stale)delay=c.date<next(ufaDay(Date.now()),-1)?300000:60000;
     }catch(_){
-      c.stale=true;c.pending=false
+      c.tag=null;c.stale=true;c.pending=false
     }finally{
       clearTimeout(timer);c.abort=null;
       if(current===c){
         // Первое открытие сразу. Следующие запросы зрителей расходятся по времени.
         c.timer=setTimeout(loadCard,delay===15000?delay-Math.floor(Math.random()*500):delay);
-        renderCard()
+        if(redraw)renderCard()
       }
     }
   }
@@ -8818,7 +8912,7 @@ const ldDisp=x=>{if(!x.sal)return x.name;const g=(STATE.GS||[]).find(q=>ldNorm(q
 const ldName=x=>x.sal&&x.id!=null?`<button class="nm" data-id="${x.id}">${esc(x.name)}</button>`:x.sal?ldGkBtn(x):esc(x.name);
 const ldTeam=t=>t===US?"<b>Салават Юлаев</b>":esc(t);
 const minsS=sec=>String(Math.round(sec/60));
-function renderLeaders(){const el=document.getElementById("leadBody");if(!el)return;
+function renderLeaders(){const el=document.getElementById("leadBody");if(!el||awaitParts(["leaders"],el,renderLeaders))return;
   const cats=LD_CATS[ldPos];if(!cats.some(c=>c[0]===ldCat))ldCat=cats[0][0];
   const top=ldTop(ldPos,ldCat);const lab=cats.find(c=>c[0]===ldCat)[1];
   const posL={F:"Нападающие",D:"Защитники",G:"Вратари"};
@@ -8871,7 +8965,7 @@ function route(){let h=location.hash.replace("#","");
   document.querySelectorAll("nav a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+t?"page":"false"));
   const st=document.getElementById("subtabs"),sub=UI==="pro"?PSUB[t]:null,cur=UI==="pro"?proTab(h):"";
   if(st){st.hidden=!sub;st.innerHTML=sub?sub.filter(([k])=>k!=="match-tactics"||appFeatures.board).map(([k,l])=>`<a href="#${k}" aria-current="${k===cur?"page":"false"}">${l}</a>`).join(""):""}
-  if(STATE.LU){renderLazy();if(show.includes("board"))renderLineupInfo()}
+  if(STATE.LU){renderLazy();if(show.includes("board"))renderLineupInfo();shotQuality.hydrate()}
   if(lineupLink(h))requestAnimationFrame(()=>{if(lineupLink())document.getElementById("lineupInfo").scrollIntoView({block:"start"})});
   if(cur==="match-dynamics"||dynamicsApp)Promise.resolve().then(syncDynamics);
   if(cur==="match-tactics"||tacticsApp)Promise.resolve().then(syncTactics);
@@ -9468,6 +9562,7 @@ function syncDynamics(){
   };
   return
  }
+ if(!dynamicsApp&&awaitParts(["dynamics","shots"],host,syncDynamics))return;
  if(!dynamicsApp){host.textContent='';dynamicsApp=initDynamics(host)}
  dynamicsApp.enter()
 }
@@ -10682,6 +10777,7 @@ function syncTactics(){
   el.querySelector("button").onclick=async function(){this.disabled=true;try{proSet(await tgApi("GET","/me"))}catch{toast(LANG==="en"?"Could not check access":"Не удалось проверить доступ")}finally{this.disabled=false}};
   return
  }
+ if(active&&!tacticsApp&&awaitParts(["tactics"],document.getElementById("v-tactics"),syncTactics))return;
  if(active&&!tacticsApp)tacticsApp=initTactics();
  if(tacticsApp)tacticsApp.enter(active)
 }

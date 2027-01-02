@@ -3,8 +3,11 @@ import io
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 data = tempfile.TemporaryDirectory()
@@ -81,15 +84,135 @@ class Delivery(unittest.TestCase):
                 patch.dict(api._cache, db, clear=True), patch.object(api, "send_slot") as slot, \
                 patch.object(api.time, "sleep"), patch.object(api.urllib.request, "urlopen", side_effect=send), \
                 patch.object(api, "botlog_add"), patch.object(api, "record_delivery"):
-            for team, kind in [("sal", "goal"), ("toros", "pen"), ("tolpar", "goal"),
-                               ("sal", "start"), ("sal", "period"), ("sal", "final"), ("sal", "recap")]:
+            for team, kind in [("sal", "goal"), ("sal", "pen"), ("toros", "pen"), ("tolpar", "goal"),
+                               ("tolpar", "pen"), ("toros", "goal"), ("sal", "start"),
+                               ("sal", "period"), ("sal", "final"), ("sal", "recap")]:
                 calls.clear()
                 for _ in range(2):
                     api.push("Тест", team=team, kind=kind, groups=team == "sal", delivery_key=team + kind)
-                urgent = kind != "recap"
+                urgent = {"goal": 2, "pen": 2, "recap": 0}.get(kind, 1)
                 self.assertEqual(calls, [(8, urgent)] + ([(-3, urgent)] if team == "sal" else []))
             api.tg("editMessageText", chat_id=8, message_id=1, text="Правка")
             self.assertEqual(calls[-1], (8, False))
+
+    def test_goals_and_penalties_keep_fifo_ahead_of_period_and_edit(self):
+        slots = api.SendSlots()
+        slots.next_at = time.monotonic() + 10
+        parked = [threading.Event() for _ in range(4)]
+        wait = slots.ready.wait
+        order = []
+
+        def signal(delay=None):
+            count = len(slots.other) + len(slots.live) + len(slots.events)
+            parked[count - 1].set()
+            return wait(delay)
+
+        def request(name, priority):
+            slots.acquire(priority)
+            order.append(name)
+
+        with patch.object(slots.ready, "wait", signal), ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = []
+            try:
+                for i, (name, level) in enumerate([("edit", slots.OTHER), ("period", slots.LIVE),
+                                                  ("goal", slots.EVENT), ("pen", slots.EVENT)]):
+                    jobs.append(pool.submit(request, name, level))
+                    self.assertTrue(parked[i].wait(3))
+            finally:
+                with slots.ready:
+                    slots.next_at = 0
+                    slots.ready.notify_all()
+            for job in jobs:
+                job.result(timeout=3)
+        self.assertEqual(order, ["goal", "pen", "period", "edit"])
+        self.assertFalse(slots.events or slots.live or slots.other)
+
+    def test_period_gets_next_turn_after_eight_goals_and_penalties(self):
+        slots = api.SendSlots()
+        with patch.object(api, "time") as clock:
+            clock.monotonic.return_value = 1.0
+            slots.acquire()
+
+            def during_wait(delay):
+                for i in range(8):
+                    clock.monotonic.return_value = slots.next_at
+                    slots.acquire(slots.EVENT)
+                    self.assertAlmostEqual(slots.next_at, 1.0 + (i + 2) * 0.04)
+                slots.events.append(slots.ticket + 1)
+                clock.monotonic.return_value = slots.next_at
+
+            with patch.object(slots.ready, "wait", side_effect=during_wait) as wait:
+                slots.acquire(slots.LIVE)
+            wait.assert_called_once()
+            self.assertEqual(slots.event_streak, 0)
+            self.assertAlmostEqual(slots.next_at, 1.4)
+
+    def test_no_second_burst_while_live_queue_is_waiting(self):
+        slots = api.SendSlots()
+        slots.live.extend((1, 3, 5))
+        slots.events.extend((2, 4))
+        self.assertIs(slots._next(), slots.events)
+        slots.event_streak = 8
+        for expected in range(1, 6):
+            self.assertEqual(slots._next().popleft(), expected)
+
+    def test_goal_waits_for_own_start_but_another_club_and_recap_are_independent(self):
+        sending, release, started = threading.Event(), threading.Event(), threading.Event()
+        calls = []
+
+        def send(method, **params):
+            if params["text"] == "start":
+                sending.set()
+                self.assertTrue(release.wait(5))
+            calls.append(params["text"])
+            return {"ok": True, "result": {"message_id": len(calls)}}
+
+        def goal():
+            started.set()
+            api.push("goal", team="sal", kind="goal", groups=False)
+
+        with patch.dict(api._cache, {"subs": {"1": {"on": True}}}, clear=True), \
+                patch.object(api, "tg", side_effect=send), patch.object(api, "botlog_add"), \
+                patch.object(api, "record_delivery"), ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(api.push, "start", kind="start", groups=False)
+            try:
+                self.assertTrue(sending.wait(3))
+                second = pool.submit(goal)
+                self.assertTrue(started.wait(3))
+                api.push_team("toros", "pen", kind="pen")
+                api.push("recap", kind="recap", groups=False)
+                self.assertEqual(calls, ["pen", "recap"])
+            finally:
+                release.set()
+            first.result(timeout=3)
+            second.result(timeout=3)
+        self.assertEqual(calls, ["pen", "recap", "start", "goal"])
+
+    def test_goal_restart_after_lost_reply_never_retries_ambiguous_recipient(self):
+        calls = []
+
+        def send(req, timeout):
+            uid = json.loads(b"".join(req.data))["chat_id"]
+            calls.append(uid)
+            if uid == 1:
+                raise ConnectionResetError()
+            return reply({"ok": True, "result": {"message_id": 14}})
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api, "DATA", tmp), \
+                patch.dict(api._cache, {}, clear=True), patch.object(api, "send_slot") as slot, \
+                patch.object(api.urllib.request, "urlopen", side_effect=send):
+            api.load("subs").update({"1": {"on": True}, "2": {"on": True}})
+            api.save("subs")
+            key = "sal|2026-12-28|cancel|1"
+            job = api.delivery_begin(key, ["1", "2"])
+            api.deliver_once(job, 1, "cancel", False, None, {"_urgent": api.SendSlots.EVENT})
+            api._cache.clear()  # До delivery_end процесс потерян, на диске есть первая попытка.
+            for _ in range(2):
+                api.push("cancel", kind="goal", delivery_key=key, groups=False)
+                api._cache.clear()
+            self.assertTrue(api.load("delivery_runs")[key]["done"])
+            self.assertEqual(calls, [1, 2])
+            self.assertEqual([x.args[0] for x in slot.call_args_list], [api.SendSlots.EVENT] * 2)
 
     def send(self, *answers):
         with patch.object(api.urllib.request, "urlopen", side_effect=answers) as request, \

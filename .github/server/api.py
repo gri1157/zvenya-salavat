@@ -27,6 +27,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait as wait_sources
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPThreads
 from urllib.parse import parse_qsl, unquote
@@ -428,34 +429,52 @@ def kb(text="Открыть Звенья", frag="", style="success"):
 
 class SendSlots:
     """Общий темп Telegram. В очередях только метки ожидающих потоков, без сообщений."""
+    OTHER, LIVE, EVENT = range(3)
+
     def __init__(self):
         self.ready = threading.Condition()
+        self.events = deque()
         self.live = deque()
         self.other = deque()
         self.streak = 0
+        self.event_streak = 0
+        self.ticket = 0
         self.next_at = 0.0
 
-    def acquire(self, urgent=False):
-        ticket = object()
-        queue = self.live if urgent else self.other
+    def _next(self):
+        # В начале конкуренции голы и удаления получают до 8 слотов вне очереди.
+        # Потом игровые сообщения обслуживаются по порядку ожидания, пока
+        # не опустеет одна из очередей. Фон по-прежнему получает каждый 25-й слот.
+        if self.other and self.streak >= 24:
+            return self.other
+        if self.events and (not self.live or self.event_streak < 8 or self.events[0] < self.live[0]):
+            return self.events
+        return self.live or self.other
+
+    def acquire(self, urgent=OTHER):
+        queue = (self.other, self.live, self.events)[urgent]
         with self.ready:
+            self.ticket += 1
+            ticket = self.ticket
             queue.append(ticket)
             try:
                 while True:
-                    # После 24 срочных запросов пропускаем одну ожидающую правку.
-                    first = self.live if self.live and (not self.other or self.streak < 24) else self.other
-                    if first[0] is not ticket:
+                    if self._next()[0] != ticket:
                         self.ready.wait()
                         continue
                     now = time.monotonic()
                     if now >= self.next_at:
                         self.next_at = now + 0.04
                         self.streak = self.streak + 1 if urgent and self.other else 0
+                        if queue is self.events and self.live:
+                            self.event_streak += 1
                         return
                     # Гол может прийти до следующего разрешённого запроса.
                     self.ready.wait(self.next_at - now)
             finally:
                 queue.remove(ticket)
+                if not self.live or (queue is self.live and not self.events):
+                    self.event_streak = 0
                 self.ready.notify_all()
 
 
@@ -481,7 +500,7 @@ def _tg_payload(params):
     return b"".join(parts), "multipart/form-data; boundary=" + boundary
 
 
-def tg(method, *, _urgent=False, **params):
+def tg(method, *, _urgent=SendSlots.OTHER, **params):
     if not TOKEN:
         return None
     payload, content_type = _tg_payload(params)
@@ -890,7 +909,7 @@ def final_whistle(d, g, us, them, suffix, scorers, glist="", periods=(), events=
     text = card.build(text)
     push(text, groups=False, kind="final", delivery_key=f"sal|{d}|final")
     group_push(col.note(text, f"\n\nЛучшие прогнозы на счёт:\n{top}" if top else ""),
-               delivery_key=f"groups|{d}|final", _urgent=True, reply_markup=kb_url("🏆 Рейтинг и прогнозы"))
+               delivery_key=f"groups|{d}|final", _urgent=SendSlots.LIVE, reply_markup=kb_url("🏆 Рейтинг и прогнозы"))
     job = delivery_begin(f"sal|{d}|forecast", [uid for uid, *_ in scored if load("subs").get(uid, {}).get("on") is not False])
     allowed = set(job.get("targets", []))
     receipts = {}
@@ -2565,6 +2584,9 @@ def wants(sb, team, kind):
     return m == "all" or (m == "fin" and kind == "final")
 
 
+_LIVE_PUSH = {team: threading.Lock() for team in CLUBS}
+
+
 @RELEASE.work
 def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, about=None, goal=None, delivery_key=None, variants=None, **extra):
     """Сообщение всем, у кого включён «Матч онлайн» (включён по умолчанию, выключается /goals), и в чаты болельщиков.
@@ -2574,10 +2596,22 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     Возвращает [(чат, номер сообщения)]."""
     if team == "nat":  # до создания задания, групп и обработки избранных игроков
         return []
+    if kind in ("goal", "pen"):
+        urgent = SendSlots.EVENT
+    elif kind in ("start", "period", "final"):
+        urgent = SendSlots.LIVE
+    else:
+        urgent = SendSlots.OTHER
+    # Не даём голу обогнать уже начатое сообщение о старте своего матча.
+    # В общий лимит одновременно попадают разные клубы и фоновые операции.
+    with _LIVE_PUSH[team or "sal"] if urgent else nullcontext():
+        return _push_batch(text, silent, groups, team, kind, gextra, about, goal, delivery_key, variants, extra, urgent)
+
+
+def _push_batch(text, silent, groups, team, kind, gextra, about, goal, delivery_key, variants, extra, urgent):
     uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind)
             or (variants and uid in variants and sb.get("on"))
             or (about and fav_hit(sb, about) and not (kind in EVENTS and "events_" + (team or "sal") in sb))]
-    urgent = kind in ("start", "goal", "pen", "period", "final")
     photo_announcement = kind == "news" and bool(delivery_key)
     if photo_announcement:
         # Только канонические личные адреса, даже если в subs попала группа.
@@ -2605,7 +2639,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     def one(uid):
         body, params = (variants or {}).get(uid, (text, extra))
         if urgent:
-            params = dict(params, _urgent=True)
+            params = dict(params, _urgent=urgent)
         r = deliver_once(job, int(uid), body, silent, video, params)
         if not photo_announcement and r and r.get("error_code") == 403:
             set_sub(uid, False)
@@ -7876,6 +7910,20 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, paths_public())
         if len(p) == 7 and p[:3] == ["api", "public", "matchdays"]:
             card = day_details.cards.public(_THIS, *p[3:])
+            if (self.headers.get("X-Day-Delta") == "1" and card and card.get("game")
+                    and not card.get("pending") and not card.get("stale")):
+                tag, body = day_details.views.encode(tuple(p[3:]), card, self.headers.get("If-None-Match"))
+                self.send_response(304 if body is None else 200)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Vary", "X-Day-Delta, If-None-Match, Accept-Encoding")
+                self.send_header("ETag", tag)
+                if body is not None:
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if body is not None:
+                    self.wfile.write(body)
+                return
             return self.send(200 if card is not None else 404, card or {})
         if p == ["api", "public", "matchdays"]:
             return self.send_matchdays()

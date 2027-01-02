@@ -45,7 +45,7 @@ async function run(browser,width,theme){
     Object.assign(localStorage,{'zv-ui':'lite','zv-team':'sal','zv-onb':'1','zv-lang':'ru','zv-theme':theme});
   },theme);
   const games=clubs.map((_,i)=>snapshot(i,0));
-  let documents=0,hold=null,replied,stale=false;
+  let documents=0,hold=null,replied,stale=false,wire=null,tag=null;
   const lateReply=new Promise(resolve=>{replied=resolve});
   const hits=[0,0,0];
   await p.route('**/*',async r=>{
@@ -61,6 +61,8 @@ async function run(browser,width,theme){
       const i=clubs.findIndex(([lg,,home,away])=>k===[base,lg,date,home,away].join('/'));
       if(i<0){errors.push('Unknown game '+k);return r.fulfill({status:404,json:{}})}
       hits[i]++;
+      const validator=req.headers()['if-none-match'];
+      if(req.headers()['x-day-delta']!=='1'||(validator||null)!==tag)errors.push('Wrong card base '+i);
       const json={game:games[i],pending:false,stale,updated:await p.evaluate(()=>Math.floor(Date.now()/1000))};
       if(hold&&i===0){
         await hold;
@@ -69,13 +71,24 @@ async function run(browser,width,theme){
         finally{replied()}
         return;
       }
-      return r.fulfill({json});
+      const change=wire;wire=null;
+      if(change===304)return r.fulfill({status:304,headers:{ETag:tag}});
+      const previous=tag;
+      tag=stale?null:'W/"'+i+'-'+hits[i]+'"';
+      const headers=tag?{ETag:tag}:{};
+      if(change){
+        const patch={base:previous,updated:json.updated,pending:false,stale:false,...change};
+        if(patch.base!==previous)tag=null;
+        return r.fulfill({headers,json:patch});
+      }
+      return r.fulfill({json,headers});
     }
     const json=k==='/api/me'?{id:'1234',fav:[]}:k==='/api/leagues'?{leagues:[]}:k.startsWith('/api/c/')?{docs:[]}:k==='/api/public/chats'?{tabs:{}}:{};
     return r.fulfill({json});
   });
   const card=p.locator('#dayDetail'),shots=card.locator('[data-key="sog"] b'),rows=card.locator('.dc-entry');
   const choose=async i=>{
+    tag=null;
     await p.locator('[data-dleague="'+i+'"]').click();
     await p.locator('.d-game summary').first().click();
     await card.waitFor();
@@ -95,19 +108,30 @@ async function run(browser,width,theme){
   await p.clock.pauseAt(new Date(await p.evaluate(()=>Date.now())+1000));
   for(const i of [0,1,2]){
     const [lg,,home,away]=clubs[i];
-    const update=async (step,patch={})=>{
+    const update=async (step,patch={},change=null)=>{
       games[i]={...snapshot(i,step),...patch};
+      wire=change;
       const before=hits[i],label=lg+' '+width+' шаг '+step;
       const response=p.waitForResponse(r=>r.url().startsWith(origin+base+'/'+lg+'/'));
       // Один настоящий интервал открытой карточки. Не пропускаем циклы и не вызываем обновление сами.
       await p.clock.fastForward(15000);
-      const body=await (await response).json();
+      const reply=await response;
       assert.equal(hits[i],before+1,label+' — число запросов протокола');
-      assert.deepEqual(body.game,games[i],label+' — получена другая редакция протокола');
+      if(change===304){
+        assert.equal(reply.status(),304);
+        await p.clock.runFor(100);
+        return;
+      }
+      const body=await reply.json();
+      if(change)assert(body.base&&!body.game,label+' — ожидалось изменение');
+      else assert.deepEqual(body.game,games[i],label+' — получена другая редакция протокола');
     };
     await choose(i);
     await shots.first().filter({hasText:String(3+i)}).waitFor();
     assert.equal(await score(),'0:0');
+    await update(0,{},304);
+    assert.equal(await score(),'0:0');
+    assert.equal(await card.locator('[data-dayretry]').isVisible(),false);
     await update(1);
     await shots.first().filter({hasText:String(4+i)}).waitFor();
     assert.equal(await score(),'1:0');
@@ -140,13 +164,15 @@ async function run(browser,width,theme){
     assert.match(await card.locator('.dc-chart input').getAttribute('aria-valuetext'),/Штрафной бросок/);
     assert.doesNotMatch(await rows.innerText(),/Без передач|Буллиты/);
     await snap(lg+'-penalty-shot');
-    await update(2);
+    await update(2,{},{lists:{goals:[1,{0:snapshot(i,2).goals[0]}]}});
     await rows.filter({hasText:'Ассистент '+home}).waitFor();
     assert.doesNotMatch(await card.innerText(),/Штрафной бросок/);
     assert.equal(await rows.count(),1,'Позднее уточнение передачи удвоило гол');
     await tab(2);
     assert.equal(await rows.count(),0);
-    await update(3);
+    const second=snapshot(i,3);
+    await update(3,{},{fields:{stage:'2'},stats:second.stats,lists:{pens:[1,{0:second.pens[0]}],
+      periods:[2,{1:[0,0]}],periodStats:[2,{1:second.periodStats[1]}]}});
     await rows.filter({hasText:'Игрок '+away}).waitFor();
     assert.match(await card.locator('.dc-board-state').innerText(),/2/);
     assert.match(await rows.innerText(),/Подножка/);
@@ -174,7 +200,7 @@ async function run(browser,width,theme){
       periodStats:[{sog:[10,7]},{sog:[1,5]}]};
     await update(5,{...gap,score:[0,1],periods:[[0,0],[0,1]]});
     await card.locator('.dc-main-score').filter({hasText:/0\s*:\s*1/}).waitFor();
-    await update(6,gap);
+    await update(6,gap,{fields:{score:gap.score},lists:{periods:[0,{}]}});
     await card.locator('.dc-main-score').filter({hasText:/0\s*:\s*2/}).waitFor();
     const selected=card.locator('[data-dp][aria-pressed="true"]');
     assert.equal(await selected.count(),1,'Выбор периода пропал');
@@ -187,6 +213,16 @@ async function run(browser,width,theme){
     assert.equal(await selected.getAttribute('data-dp'),'2');
     assert.equal(await card.locator('[data-dt="0"]').getAttribute('aria-pressed'),'true');
     assert.deepEqual((await shots.allTextContents()).map(Number),[1,5]);
+    const corrected={...restored,stats:{sog:[11,13]},periodStats:[restored.periodStats[0],{sog:[1,6]}]};
+    await update(7,corrected,{stats:corrected.stats,lists:{periodStats:[2,{1:corrected.periodStats[1]}]}});
+    await shots.last().filter({hasText:'6'}).waitFor();
+    await update(7,corrected,304);
+    assert.equal(await selected.getAttribute('data-dp'),'2');
+    assert.deepEqual((await shots.allTextContents()).map(Number),[1,6]);
+    // Неверная база отклоняется. Следующий штатный запрос получает полный ответ.
+    await update(7,corrected,{base:'W/"other-game"',fields:{score:[9,9]}});
+    await card.locator('[data-dayretry]').waitFor();
+    assert.notEqual(await score(),'9:9');
     await update(8,{...gap,periods:[[0,0]]});
     await selected.locator('b').filter({hasText:'—'}).waitFor();
     await period(0);
@@ -272,7 +308,7 @@ async function run(browser,width,theme){
   assert.equal(documents,1,'Mini App перезагрузилось');
   assert.deepEqual(errors,[]);
   await p.close();
-  console.log('OK',width,theme,'KHL/VHL/MHL timer, score, shots, goals, late assists, penalties, period, request race');
+  console.log('OK',width,theme,'KHL/VHL/MHL timer, score, shots, goals, late assists, penalties, period, request race, delta, 304, fallback');
 }
 
 (async()=>{
