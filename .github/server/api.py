@@ -7783,6 +7783,39 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def send_matchdays(self):
+        started = time.monotonic()
+        dates = [v for k, v in parse_qsl(self.path.partition("?")[2], keep_blank_values=True) if k == "date"]
+        day = dates[0] if dates else None
+        if day is not None:
+            try:
+                if len(dates) != 1 or date.fromisoformat(day).isoformat() != day:
+                    raise ValueError
+            except ValueError:
+                return self.send(400, {"error": "date YYYY-MM-DD"})
+        result = matchdays.encoded(_THIS, day)
+        if result is None:
+            return self.send(503, {"days": {}})
+        body, tag = result
+        # Слабое сравнение подходит и для gzip на прокси, и для исходного JSON.
+        validators = self.headers.get("If-None-Match", "")
+        unchanged = any(v.strip() in ("*", tag, tag[2:]) for v in validators.split(","))
+        prepared = time.monotonic()
+        try:
+            self.send_response(304 if unchanged else 200)
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
+            self.send_header("ETag", tag)
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Server-Timing", "matchdays;dur=%.2f" % ((prepared - started) * 1000))
+            if not unchanged:
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not unchanged:
+                self.wfile.write(body)
+        finally:
+            runtime_history.matchdays_sample(started, prepared, unchanged)
+
     def user(self):
         u = check_init(self.headers.get("X-Tg-Init", ""))
         if u:
@@ -7845,8 +7878,7 @@ class H(BaseHTTPRequestHandler):
             card = day_details.cards.public(_THIS, *p[3:])
             return self.send(200 if card is not None else 404, card or {})
         if p == ["api", "public", "matchdays"]:
-            data = matchdays.public(_THIS)
-            return self.send(200 if data["days"] else 503, data)
+            return self.send_matchdays()
         if p == ["api", "public", "lineup-card.png"]:
             # Та же публичная заявка, без доступа к отправкам и журналу получателей.
             row = public_lineup()

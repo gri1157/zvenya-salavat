@@ -1920,7 +1920,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.242";
+const APP_VERSION="1.115.243";
 const UPDATED={n:14,date:"29 декабря 2026",table:"30 декабря",after:"матча с Металлург Мг (28 декабря, 1:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7453,19 +7453,20 @@ var NATL=null,NAT_T=null,TMS=null;
 // Календарь не меняет выбранный клуб, чат, прогнозы или подписки.
 let showMatchDays=false;
 const matchDays=(()=>{
-  const day=document.getElementById("dayView"), cacheKey="zv-matchdays-v1";
+  const day=document.getElementById("dayView"), cacheKey="zv-matchdays-v2";
   const prev='<svg class="d-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   const cal='<svg class="d-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Zm2-2v5m10-5v5M3 11h18M8 15h1m5 0h1"/></svg>';
   const teams={
   'Авангард':['АВГ','#a01725'],'Трактор':['ТРК','#20262a'],'Салават Юлаев':['СЮ','#007840'],'Адмирал':['АДМ','#13517d'],'Барыс':['БАР','#1857ab'],'Амур':['АМР','#ad420b'],'Торпедо':['ТОР','#244585'],'Локомотив':['ЛОК','#bc2130'],'Драконы':['ДРА','#841028'],'Спартак':['СПА','#be132f'],'Динамо Мн':['ДМН','#0f5f85'],'ЦСКА':['ЦСК','#af1932'],'Ак Барс':['АКБ','#007257'],'СКА':['СКА','#1b50a3'],'Северсталь':['СЕВ','#704c0e'],'Сибирь':['СИБ','#00719c'],'ХК Сочи':['СОЧ','#203755'],'Автомобилист':['АВТ','#b11329'],'Динамо М':['ДИН','#144c99'],'Лада':['ЛАД','#003d8a'],'Металлург Мг':['ММГ','#0b3768'],'Нефтехимик':['НХК','#194f83'],'Толпар':['ТЛП','#007655'],'Торос':['ТРС','#175697']
  };
-  let plan={}, dates=[],lo,hi,selected,month,league=0,opened=false,lang,asOf="",error=false,pending=false,until=0;
+  let plan={},counts=null,dates=[],lo,hi,selected,month,league=0,opened=false,lang,asOf="",error=false;
+  let pending=null,until=0,retryTimer,failures=0,validator=null,repaintAt=Infinity;
   const at=d=>new Date(d+"T12:00:00Z"), iso=d=>new Date(d).toISOString().slice(0,10);
   const next=(d,i)=>iso(+at(d)+i*86400000), weekDay=d=>(at(d).getUTCDay()+6)%7;
   const t=(ru,en)=>LANG==="en"?en:ru;
   const title=(d,opts={day:"numeric",month:"long",year:"numeric"})=>at(d).toLocaleDateString(t("ru-RU","en-GB"),{...opts,timeZone:"UTC"}).replace(/ г\.$/,"");
   const leagues=()=>t(["КХЛ","ВХЛ","МХЛ"],["KHL","VHL","MHL"]);
-  const data=d=>plan[d]||[[],[],[]], count=d=>data(d)[league].length;
+  const data=d=>plan[d]||[[],[],[]], count=(d,n=league)=>counts?(counts[d]?.[n]||0):data(d)[n].length;
   const total=n=>LANG==="en"?n+(n===1?" game":" games"):n+" "+pl(n,["матч","матча","матчей"]);
   const clampDay=d=>d<lo?lo:d>hi?hi:d;
   const weekday=()=>t(["Пн","Вт","Ср","Чт","Пт","Сб","Вс"],["Mo","Tu","We","Th","Fr","Sa","Su"]);
@@ -7800,7 +7801,9 @@ const matchDays=(()=>{
     const names=[home,away],own=names.some(n=>["Салават Юлаев","Торос","Толпар"].includes(n));
     const past=selected<ufaDay(Date.now()), x=r?.[1]||"", live=r?.[5], showScore=r&&(!live||!error);
     let badge=clock?t("Уфа","Ufa"):t("Время","Time"), status=clock?t("По расписанию","Scheduled"):t("Время уточняется","Time TBD");
-    const started=clock&&Date.now()>=Date.parse(selected+"T"+clock+":00+05:00");
+    const kickoff=clock&&Date.parse(selected+"T"+clock+":00+05:00");
+    const started=clock&&Date.now()>=kickoff;
+    if(!r&&kickoff&&!started)repaintAt=Math.min(repaintAt,kickoff);
     if(past||started){badge=past?t("Архив","Archive"):"—";status=t("Счёт уточняется","Score pending")}
     if(showScore){
       badge=live?t("Эфир","Live"):x==="Б"?t("Б","SO"):x==="ОТ"?t("ОТ","OT"):t("Итог","Final");
@@ -7824,13 +7827,16 @@ const matchDays=(()=>{
       return
     }
     if(!keep)closeCard(false);
-    const lg=data(selected),list=lg[league],nextDate=dates.find(d=>d>selected&&count(d));
+    const list=data(selected)[league],nextDate=dates.find(d=>d>selected&&count(d));
+    repaintAt=Infinity;
+    const missing=counts&&!plan[selected];
     const jump=nextDate||dates.slice().reverse().find(d=>d<selected&&count(d));
-    const lanes=leagues().map((l,n)=>`<button data-dleague="${n}" aria-pressed="${n===league}">${l} <span>${lg[n].length}</span></button>`).join("");
+    const lanes=leagues().map((l,n)=>`<button data-dleague="${n}" aria-pressed="${n===league}">${l} <span>${count(selected,n)}</span></button>`).join("");
     let start=next(selected,-3);if(start<lo)start=lo;if(next(start,6)>hi)start=next(hi,-6);
     const cells=Array.from({length:7},(_,n)=>dateButton(next(start,n),false)).join("");
     const empty=`<div class="d-blank">${cal}<b>${t("В этот день игр нет","No games on this date")}</b>${jump?`<button data-dpick="${jump}">${nextDate?t("Следующий игровой день","Next game day"):t("Предыдущий игровой день","Previous game day")} · ${title(jump,{day:"numeric",month:"long"})}</button>`:""}</div>`;
-    dayList.innerHTML=`${error?`<div class="d-foot" role="status">${t("Сохранённое расписание","Saved schedule")} ${retry}</div>`:""}
+    const waiting=`<div class="d-blank" role="status">${error?t("Не удалось загрузить расписание","Schedule unavailable")+retry:t("Загружаем расписание…","Loading schedule…")}</div>`;
+    dayList.innerHTML=`${error&&!missing?`<div class="d-foot" role="status">${t("Сохранённое расписание","Saved schedule")} ${retry}</div>`:""}
     <div class="d-card">
       <div class="d-head">${backButton("dstep",selected===lo)}
         <button id="dateTitle" aria-expanded="${opened}" aria-label="${title(selected)} · ${opened?t("Закрыть календарь","Close calendar"):t("Выбрать дату","Pick date")}">${cal}${title(selected)}<svg class="d-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -7839,8 +7845,8 @@ const matchDays=(()=>{
       ${opened?monthPick():'<div class="d-week">'+cells+"</div>"}
       <div class="d-leagues" role="group" aria-label="${t("Лига","League")}">${lanes}</div>
     </div>
-    <div class="d-count"><b role="status">${leagues()[league]} · ${total(list.length)}</b><span>${t("Время Уфы","Ufa time")}</span></div>
-    <div class="d-list">${list.length?list.map(row).join(""):empty}</div>
+    <div class="d-count"><b role="status">${leagues()[league]} · ${total(count(selected))}</b><span>${t("Время Уфы","Ufa time")}</span></div>
+    <div class="d-list">${missing?waiting:list.length?list.map(row).join(""):empty}</div>
     <p class="d-source">${t("Хозяева указаны первыми.","Home team listed first.")} <a href="${["https://www.khl.ru/","https://www.vhlru.ru/","https://mhl.khl.ru/"][league]}" target="_blank" rel="noopener noreferrer">${t("Источник","Source")} · ${leagues()[league]}</a> ${list.some(m=>!m[0])?t("Прочерк означает, что время игры не указано.","A dash means the time is unavailable."):""}</p>`;
     if(current){
       const entry=[...dayList.querySelectorAll(".d-game")].find(d=>d.dataset.fixture===current.home+"|"+current.away);
@@ -7850,51 +7856,98 @@ const matchDays=(()=>{
   }
   function select(d,focus){
     if(d<lo||d>hi)return;
-    selected=d;month=d.slice(0,7);opened=false;paint(focus||'[data-dpick="'+d+'"]')
+    const changed=counts&&selected!==d;
+    if(changed){cancelBoard();failures=0;error=!!plan[d];until=0}
+    selected=d;month=d.slice(0,7);opened=false;paint(focus||'[data-dpick="'+d+'"]');
+    if(changed)refresh()
   }
-  function install(obj){
+  function install(obj,requested){
     const rows=obj?.days;
-    if(!rows||typeof rows!=="object")return false;
-    const keys=Object.keys(rows).sort();
+    if(!rows||typeof rows!=="object"||Array.isArray(rows))return false;
+    const index=obj.counts,keys=Object.keys(index||rows).sort();
+    const isDay=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(+at(d))&&iso(at(d))===d;
     const pair=v=>Array.isArray(v)&&v.length===2&&v.every(Number.isInteger);
     const score=v=>v===null||Array.isArray(v)&&v.length===6&&pair(v[0])&&typeof v[1]==="string"&&
       Array.isArray(v[2])&&v[2].every(pair)&&Array.isArray(v[3])&&(!v[3].length||pair(v[3]))&&
       Array.isArray(v[4])&&v[4].every(g=>Array.isArray(g)&&Number.isInteger(g[0])&&(g[1]===0||g[1]===1)&&
         typeof g[2]==="string"&&Array.isArray(g[3])&&g[3].every(n=>typeof n==="string"))&&typeof v[5]==="boolean";
     const valid=m=>Array.isArray(m)&&m.length===5&&m.slice(0,4).every(s=>typeof s==="string")&&score(m[4]);
-    if(!keys.length||!keys.every(d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(+at(d))&&iso(at(d))===d&&
-      Array.isArray(rows[d])&&rows[d].length===3&&rows[d].every(l=>Array.isArray(l)&&l.every(valid))))return false;
-    plan=rows;dates=keys;lo=dates[0].slice(0,7)+"-01";
+    if(!keys.length||!keys.every(isDay))return false;
+    const supplied=Object.keys(rows);
+    if(!supplied.length||!supplied.every(d=>isDay(d)&&Array.isArray(rows[d])&&rows[d].length===3&&
+      rows[d].every((l,i)=>Array.isArray(l)&&l.every(valid)&&(!index||l.length===(index[d]?.[i]??0)))))return false;
+    if(index){
+      if(!keys.every(d=>Array.isArray(index[d])&&index[d].length===3&&index[d].every(n=>Number.isSafeInteger(n)&&n>=0)))return false;
+      if(requested&&(supplied.length!==1||supplied[0]!==requested))return false;
+      // Храним только посещённые дни. При переносах старые строки с другим числом игр отбрасываем.
+      const recent=requested&&counts?Object.keys(plan).filter(d=>d!==requested&&index[d]&&
+        plan[d].every((l,i)=>l.length===index[d][i])).slice(-6):[];
+      plan=Object.fromEntries(recent.map(d=>[d,plan[d]]));
+      Object.assign(plan,rows)
+    }else plan=rows; // Совместимость со старым сервером во время обновления.
+    counts=index||null;dates=keys;lo=dates[0].slice(0,7)+"-01";
     const last=at(keys[keys.length-1]);last.setUTCMonth(last.getUTCMonth()+1,0);hi=iso(last);
     selected=clampDay(selected||ufaDay(Date.now()));if(!opened)month=selected.slice(0,7);
     return true
   }
+  function cancelBoard(){
+    clearTimeout(retryTimer);
+    pending?.abort();pending=null
+  }
   async function refresh(){
     if(pending||Date.now()<until||day.hidden||document.hidden)return;
-    const initial=!dates.length, y=window.scrollY;
-    pending=true;
-    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9000);
+    clearTimeout(retryTimer);
+    const initial=!dates.length,y=window.scrollY,requested=selected||ufaDay(Date.now());
+    const abort=pending=new AbortController(),timer=setTimeout(()=>abort.abort(),9000);
+    const tag=validator?.day===requested&&plan[requested]?validator.tag:null;
+    const started=performance.now();
+    let status=0,received;
     try{
       if(!location.protocol.startsWith("http"))throw new Error("offline");
-      const reply=await fetch("/api/public/matchdays",{cache:"no-store",signal:abort.signal});
-      if(!reply.ok)throw new Error("schedule");
-      const obj=await reply.json(),prev=JSON.stringify(data(selected)),old=error;
-      if(!install(obj))throw new Error("data");
-      error=false;until=Date.now()+20000;
-      try{localStorage.setItem(cacheKey,JSON.stringify(obj))}catch(_){}
-      if(old||prev!==JSON.stringify(data(selected))||!day.querySelector("#dateTitle"))paint("",true);
+      const reply=await fetch("/api/public/matchdays?date="+requested,{
+        cache:"no-store",signal:abort.signal,headers:tag?{"If-None-Match":tag}:{}
+      });
+      if(pending!==abort)return;
+      status=reply.status;received=performance.now();
+      if(status===304){
+        if(!tag||reply.headers.get("ETag")!==tag){validator=null;throw Error("validator")}
+      }else{
+        if(!reply.ok)throw Error("schedule");
+        const obj=await reply.json();
+        if(pending!==abort)return;
+        if(!install(obj,requested))throw Error("data");
+        validator=counts?{day:requested,tag:reply.headers.get("ETag")}:null;
+        try{localStorage.setItem(cacheKey,JSON.stringify({days:plan,counts}))}catch(_){}
+      }
+      const repaint=error||status!==304;
+      error=false;failures=0;until=Date.now()+20000;
+      if(repaint||Date.now()>=repaintAt)paint("",true);
       if(initial&&!day.hidden&&window.scrollY===y)day.previousElementSibling?.scrollIntoView({block:"start"})
     }catch(_){
-      error=true;until=Date.now()+30000;paint("",true)
-    }finally{clearTimeout(timer);pending=false}
+      if(pending!==abort)return;
+      const delay=Math.min(30000,(3000+Math.random()*2000)*2**Math.min(failures++,4));
+      error=true;until=Date.now()+delay;paint("",true);
+      retryTimer=setTimeout(()=>{until=0;refresh()},delay)
+    }finally{
+      clearTimeout(timer);
+      if(pending===abort){
+        pending=null;
+        // Последний замер виден в браузере. Никаких дополнительных сетевых запросов.
+        try{
+          performance.clearMeasures("lite-matchdays");
+          performance.measure("lite-matchdays",{start:started,detail:{status,failed:error,headersMs:received==null?null:received-started}})
+        }catch(_){}
+        if(!error&&counts&&selected!==requested){until=0;refresh()}
+      }
+    }
   }
   function show(active){
     if(active&&day.hidden)until=0;
     day.hidden=!active;
-    if(!active){closeCard(false);return}
+    if(!active){cancelBoard();closeCard(false);return}
     const today=ufaDay(Date.now());
     if(!asOf){
-      try{if(install(JSON.parse(localStorage.getItem(cacheKey))))error=true}catch(_){}
+      try{if(install(JSON.parse(localStorage.getItem(cacheKey)||localStorage.getItem("zv-matchdays-v1"))))error=!counts||!!plan[selected]}catch(_){}
       paint()
     }else if(dates.length&&asOf!==today&&selected===asOf&&!current&&!opened&&!data(selected)[league].some(m=>m[4]?.[5]))select(clampDay(today));
     else if(lang!==LANG)paint("",true);
@@ -7923,8 +7976,8 @@ const matchDays=(()=>{
   const tick=()=>{if(!document.hidden&&!day.hidden)show(true)};
   setTimeout(()=>{tick();setInterval(tick,5000)},4000+Math.floor(Math.random()*1000));
   const resume=()=>{if(!document.hidden&&!day.hidden){until=0;show(true);loadCard()}};
-  document.addEventListener("visibilitychange",resume);
-  window.addEventListener("offline",()=>{error=true;if(current)current.stale=true;if(!day.hidden)paint("",true)});
+  document.addEventListener("visibilitychange",()=>document.hidden?cancelBoard():resume());
+  window.addEventListener("offline",()=>{cancelBoard();error=true;if(current)current.stale=true;if(!day.hidden)paint("",true)});
   window.addEventListener("online",resume);
   return {show,back:closeCard}
 })();

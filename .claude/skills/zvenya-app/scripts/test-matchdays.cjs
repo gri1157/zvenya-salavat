@@ -115,8 +115,111 @@ async function run(b,width,lang,theme){
  await p.close();
  console.log('OK',width,lang,theme,'calendar, live, offline, final, cache, legacy team, players Lite/Pro, Telegram game');
 }
+async function compact(b){
+ const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,timezoneId:'America/New_York',serviceWorkers:'block'});
+ p.setDefaultTimeout(5500);
+ p.on('pageerror',e=>errors.push(e.message));
+ await p.clock.install({time:new Date('2026-12-18T20:15:00Z')});
+ await p.addInitScript(()=>{
+  const noop=()=>{};
+  window.Telegram={WebApp:{initData:'',initDataUnsafe:{},ready:noop,expand:noop,onEvent:noop,
+   setHeaderColor:noop,setBackgroundColor:noop,BackButton:{show:noop,hide:noop,onClick:noop}}};
+  Object.assign(localStorage,{'zv-ui':'lite','zv-onb':'1','zv-lang':'ru'});
+ });
+ const plan=structuredClone(days),base='/api/public/matchdays',pick='#v-games [data-team=days]';
+ plan[first][0][1][0]='01:16';
+ const requests=[];let loads=0,mode='ok',release,held;
+ function hold(){mode='hold';held=new Promise(resolve=>{release=resolve})}
+ await p.route('**/*',async r=>{
+  const req=r.request(),u=new URL(req.url());
+  if(u.origin!==origin)return r.abort();
+  if(u.pathname==='/'){loads++;return r.fulfill({body:html,contentType:'text/html; charset=utf-8'})}
+  if(u.pathname!==base)return r.fulfill({json:{}});
+  const d=u.searchParams.get('date'),tag=req.headers()['if-none-match'];
+  requests.push({d,tag});
+  if(req.method()!=='GET'||!d)errors.push('Expected calendar GET with date');
+  const counts=Object.fromEntries(Object.entries(plan).map(([day,lg])=>[day,lg.map(a=>a.length)]));
+  const body={days:{[d]:plan[d]||[[],[],[]]},counts};
+  const headers={ETag:'W/"'+d+'"'};
+  if(mode==='hold')await held;
+  else if(mode==='same')return r.fulfill({status:304,headers});
+  else if(mode==='bad')return r.fulfill({json:{days:{[first]:plan[first]},counts},headers});
+  return r.fulfill({json:body,headers})
+ });
+ const click=s=>p.locator(s).first().click(),ready=s=>p.locator(s).first().waitFor();
+ const refresh=()=>p.evaluate(()=>window.dispatchEvent(new Event('online')));
+ const requested=()=>p.waitForRequest(r=>r.url().startsWith(origin+base+'?'));
+ await p.goto(origin+'/#games');
+ await click(pick);await ready('.d-game');
+ await p.clock.pauseAt(new Date(await p.evaluate(()=>Date.now())+500));
+ assert.deepEqual(requests,[{d:first,tag:undefined}]);
+ assert.deepEqual(await p.locator('[data-dleague] span').allTextContents(),['2','1','1']);
+ await click('[data-dleague="2"]');await click('[data-dleague="0"]');assert.equal(requests.length,1);
+ // Тайм-аут и восстановление из подтверждённого снимка. Не ждём обычного интервала опроса.
+ hold();
+ const slow=requested();await refresh();await slow;
+ await p.clock.fastForward(9100);await ready('[data-dretry]');
+ release();mode='same';
+ const n=requests.length;
+ await p.clock.fastForward(2900);assert.equal(requests.length,n);
+ await p.clock.fastForward(2200);
+ await p.locator('[data-dretry]').waitFor({state:'hidden'});
+ assert.equal(requests.length,n+1);assert.equal(requests.at(-1).tag,'W/"'+first+'"');
+ assert.equal(await p.locator('.d-game').count(),2);
+ await p.clock.fastForward(65000);
+ await p.locator('.d-location').filter({hasText:'Счёт уточняется'}).waitFor({state:'attached'});
+ // Счётчики, стрелки и календарь остаются доступны при медленном ответе за другую дату.
+ hold();const old=requested();await click('[data-dpick="2026-12-21"]');await old;
+ await ready('.d-blank');assert.match(await p.locator('.d-blank').innerText(),/Загружаем/);
+ assert.match(await p.locator('#dayView .d-count').innerText(),/1 матч/);
+ mode='ok';await click('#dateTitle');await click('[data-dm="1"]');await click('[data-dpick="2027-01-02"]');
+ await ready('[data-fixture="Ак Барс|Трактор"]');release();
+ assert.equal(requests.at(-1).tag,undefined);
+ await click('#dateTitle');await click('.d-foot [data-dpick]');
+ await p.locator('[data-dretry]').waitFor({state:'hidden'});await ready('.d-our');
+ assert.equal(requests.at(-1).d,first);
+ // Чужая дата не заменяет выбранную и не выдаётся за пустой игровой день.
+ mode='bad';await click('[data-dpick="2026-12-21"]');await ready('[data-dretry]');
+ assert.equal(await p.locator('.d-game').count(),0);
+ assert.match(await p.locator('.d-blank').innerText(),/Не удалось загрузить/);
+ mode='ok';await click('[data-dretry]');await ready('[data-fixture="Динамо Мн|Салават Юлаев"]');
+ hold();const empty=requested();await click('[data-dstep="-1"]');await empty;
+ assert.match(await p.locator('.d-blank').innerText(),/Загружаем/);
+ await p.evaluate(()=>dispatchEvent(new Event('offline')));release();
+ await ready('[data-dretry]');assert.equal(await p.locator('.d-blank [data-dpick]').count(),0);
+ mode='ok';await refresh();await ready('.d-blank [data-dpick]');
+ assert.equal(loads,1);
+ await p.close();
+ console.log('OK compact, date, ETag, timeout, recovery, stale response, single load');
+}
+// Подмена часов Playwright отключает Performance API. Этот замер использует часы браузера.
+async function timing(b){
+ const p=await b.newPage({serviceWorkers:'block'});
+ p.setDefaultTimeout(5500);
+ p.on('pageerror',e=>errors.push(e.message));
+ await p.addInitScript(()=>Object.assign(localStorage,{'zv-ui':'lite','zv-onb':'1'}));
+ await p.route('**/*',r=>{
+  const req=r.request(),u=new URL(req.url());
+  if(u.origin!==origin)return r.abort();
+  if(u.pathname==='/')return r.fulfill({body:html,contentType:'text/html; charset=utf-8'});
+  if(u.pathname!=='/api/public/matchdays')return r.fulfill({json:{}});
+  const d=u.searchParams.get('date'),headers={ETag:'W/"timing"'};
+  if(req.headers()['if-none-match']===headers.ETag)return r.fulfill({status:304,headers});
+  return r.fulfill({json:{days:{[d]:days[first]},counts:{[d]:[2,1,1]}},headers});
+ });
+ await p.goto(origin+'/#games');
+ await p.locator('#v-games [data-team=days]').click();await p.locator('.d-our').waitFor();
+ const check=status=>p.waitForFunction(s=>{
+  const entries=performance.getEntriesByName('lite-matchdays'),m=entries[0];
+  return entries.length===1&&m.detail.status===s&&!m.detail.failed&&m.duration>=m.detail.headersMs;
+ },status,{timeout:5000});
+ await check(200);
+ await p.evaluate(()=>dispatchEvent(new Event('online')));
+ await check(304);
+ await p.close();
+}
 (async()=>{
  const b=await chromium.launch();
- try{await run(b,390,'ru','light');await run(b,320,'en','dark');assert.deepEqual(errors,[])}
+ try{await compact(b);await timing(b);await run(b,390,'ru','light');await run(b,320,'en','dark');assert.deepEqual(errors,[])}
  finally{await b.close()}
 })().catch(e=>{console.error(e,errors);process.exitCode=1});
