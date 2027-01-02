@@ -1920,7 +1920,7 @@ html.tb-lock,html.tb-lock body{overflow:hidden;overscroll-behavior:none}
    Сам telegram-web-app.js к этому времени их уже прочитал и сохранил. */
 (function(){const h=location.hash,i=h.indexOf("?");if(i>1&&/tgWebApp/.test(h.slice(i))){try{history.replaceState(null,"",location.pathname+location.search+h.slice(0,i))}catch(e){}}})();
 // ===== ДАННЫЕ =====
-const APP_VERSION="1.115.241";
+const APP_VERSION="1.115.242";
 const UPDATED={n:14,date:"29 декабря 2026",table:"30 декабря",after:"матча с Металлург Мг (28 декабря, 1:2)"};
 // новички без матчей за Салават стоят в конце с номером 0 и нулями: после первого матча обнови их строку, второй раз не добавляй
 // текущий сезон (Sports.ru, 24 матча; матч 10.11: М, Г, П, Шв по протоколу, у сыгравших в нём +/- и среднее ИВ за 25 матчей по Спорт-Экспрессу на 11.11): [номер, имя, амплуа, М, Г, П, +/-, Шв, ИВ]
@@ -7779,7 +7779,8 @@ const matchDays=(()=>{
     }finally{
       clearTimeout(timer);c.abort=null;
       if(current===c){
-        c.timer=setTimeout(loadCard,delay);
+        // Первое открытие сразу. Следующие запросы зрителей расходятся по времени.
+        c.timer=setTimeout(loadCard,delay===15000?delay-Math.floor(Math.random()*500):delay);
         renderCard()
       }
     }
@@ -7919,7 +7920,8 @@ const matchDays=(()=>{
     else if(e.target.matches(".d-week button")&&["ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();select(next(selected,e.key==="ArrowRight"?1:-1))}
   });
   // Отдельное обновление календаря не зависит от наличия матча «Салавата».
-  setInterval(()=>{if(!document.hidden&&!day.hidden)show(true)},5000);
+  const tick=()=>{if(!document.hidden&&!day.hidden)show(true)};
+  setTimeout(()=>{tick();setInterval(tick,5000)},4000+Math.floor(Math.random()*1000));
   const resume=()=>{if(!document.hidden&&!day.hidden){until=0;show(true);loadCard()}};
   document.addEventListener("visibilitychange",resume);
   window.addEventListener("offline",()=>{error=true;if(current)current.stale=true;if(!day.hidden)paint("",true)});

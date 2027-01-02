@@ -25,13 +25,15 @@ import re
 import sys
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait as wait_sources
 from datetime import date, datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPThreads
 from urllib.parse import parse_qsl, unquote
 import urllib.request
 
 import bot_release
+import runtime_history
 import goal_media
 import group_delivery
 import telegram_columns as col
@@ -43,6 +45,7 @@ import sal_feed
 import goal_review
 import lineup_match
 import lineup_card
+import sostav
 import farm_card
 import matchdays
 import day_details
@@ -423,18 +426,40 @@ def kb(text="Открыть Звенья", frag="", style="success"):
     return {"inline_keyboard": [[b]]}
 
 
-# Один бюджет для одновременных рассылок разных команд. Сетевой запрос вне блокировки.
-_SEND_LOCK = threading.Lock()
-_next_send = 0.0
+class SendSlots:
+    """Общий темп Telegram. В очередях только метки ожидающих потоков, без сообщений."""
+    def __init__(self):
+        self.ready = threading.Condition()
+        self.live = deque()
+        self.other = deque()
+        self.streak = 0
+        self.next_at = 0.0
+
+    def acquire(self, urgent=False):
+        ticket = object()
+        queue = self.live if urgent else self.other
+        with self.ready:
+            queue.append(ticket)
+            try:
+                while True:
+                    # После 24 срочных запросов пропускаем одну ожидающую правку.
+                    first = self.live if self.live and (not self.other or self.streak < 24) else self.other
+                    if first[0] is not ticket:
+                        self.ready.wait()
+                        continue
+                    now = time.monotonic()
+                    if now >= self.next_at:
+                        self.next_at = now + 0.04
+                        self.streak = self.streak + 1 if urgent and self.other else 0
+                        return
+                    # Гол может прийти до следующего разрешённого запроса.
+                    self.ready.wait(self.next_at - now)
+            finally:
+                queue.remove(ticket)
+                self.ready.notify_all()
 
 
-def send_slot():
-    global _next_send
-    with _SEND_LOCK:
-        delay = _next_send - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        _next_send = time.monotonic() + 0.04
+send_slot = SendSlots().acquire
 
 
 def _tg_payload(params):
@@ -456,7 +481,7 @@ def _tg_payload(params):
     return b"".join(parts), "multipart/form-data; boundary=" + boundary
 
 
-def tg(method, **params):
+def tg(method, *, _urgent=False, **params):
     if not TOKEN:
         return None
     payload, content_type = _tg_payload(params)
@@ -472,7 +497,7 @@ def tg(method, **params):
         req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", data=body(),
                                      headers={"Content-Type": content_type, "Content-Length": str(len(payload))})
         if method in ("sendMessage", "sendPhoto", "sendVideo", "editMessageMedia", "editMessageCaption", "editMessageText"):
-            send_slot()
+            send_slot(_urgent)
         try:
             try:
                 response = urllib.request.urlopen(req, timeout=20)
@@ -865,7 +890,7 @@ def final_whistle(d, g, us, them, suffix, scorers, glist="", periods=(), events=
     text = card.build(text)
     push(text, groups=False, kind="final", delivery_key=f"sal|{d}|final")
     group_push(col.note(text, f"\n\nЛучшие прогнозы на счёт:\n{top}" if top else ""),
-               delivery_key=f"groups|{d}|final", reply_markup=kb_url("🏆 Рейтинг и прогнозы"))
+               delivery_key=f"groups|{d}|final", _urgent=True, reply_markup=kb_url("🏆 Рейтинг и прогнозы"))
     job = delivery_begin(f"sal|{d}|forecast", [uid for uid, *_ in scored if load("subs").get(uid, {}).get("on") is not False])
     allowed = set(job.get("targets", []))
     receipts = {}
@@ -1482,7 +1507,7 @@ def ocr_status():
     не чаще раза в 10 минут: пакеты могли поставить без перезапуска сервера."""
     if not _ocr or (not _ocr["ok"] and time.time() - _ocr["t"] > 600):
         try:
-            r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
+            r = sostav.tesseract(["--list-langs"], timeout=10)
             tess, rus = True, "rus" in (r.stdout + r.stderr).split()
         except (OSError, subprocess.SubprocessError):
             tess = rus = False
@@ -2552,6 +2577,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
     uids = [uid for uid, sb in list(load("subs").items()) if wants(sb, team, kind)
             or (variants and uid in variants and sb.get("on"))
             or (about and fav_hit(sb, about) and not (kind in EVENTS and "events_" + (team or "sal") in sb))]
+    urgent = kind in ("start", "goal", "pen", "period", "final")
     photo_announcement = kind == "news" and bool(delivery_key)
     if photo_announcement:
         # Только канонические личные адреса, даже если в subs попала группа.
@@ -2578,6 +2604,8 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
 
     def one(uid):
         body, params = (variants or {}).get(uid, (text, extra))
+        if urgent:
+            params = dict(params, _urgent=True)
         r = deliver_once(job, int(uid), body, silent, video, params)
         if not photo_announcement and r and r.get("error_code") == 403:
             set_sub(uid, False)
@@ -2597,7 +2625,7 @@ def push(text, silent=False, groups=True, team=None, kind=None, gextra=None, abo
         n_ok = len(out)
         group_extra = extra if gextra is None else gextra
         if groups:
-            out += group_push(text, silent=silent, log=True, video=video, job=job, **group_extra)
+            out += group_push(text, silent=silent, log=True, video=video, job=job, _urgent=urgent, **group_extra)
         if target and out:
             try:
                 _remember_goal(target, text, out, extra, group_extra, about, video)
@@ -6186,12 +6214,12 @@ def farm_tg_job(key, d, post, alert):
     k = f"{key}|{d}"
     with LOCK:
         c = ftg().setdefault(k, {})
+        # Если процесс остановился в очереди OCR, следующий опрос ещё увидит неразобранный пост.
+        c.setdefault("posts", []).append(post["id"])
         c["post"], c["err"] = post["id"], res.get("error")
         if res.get("names"):
             c["names"] = res["names"]
         save("ftg")
-    with _ftg_lock:
-        _ftg.setdefault(k, {"t": 0})["job"] = False
     if res.get("error"):
         print(f"{TEAMS[key]['title']} — картинка состава (пост {post['id']}):", res["error"], file=sys.stderr)
         o = owner_id()
@@ -6225,13 +6253,25 @@ def farm_tg_lineup(key, d, now, ko=None):
     post = max(cap or near, key=lambda p: p["id"]) if cap or near else None
     if not post:
         return None
-    with LOCK:
-        c = st.setdefault(k, {})
-        c["posts"] = (c.get("posts") or []) + [post["id"]]
-        save("ftg")
     with _ftg_lock:
+        c = st.get(k) or {}
+        if m.get("job") or c.get("names") or post["id"] in (c.get("posts") or []):
+            return c.get("names")
         m["job"] = True
-    ftg_run(lambda: farm_tg_job(key, d, post, alert=bool(cap)))
+
+    def run():
+        try:
+            farm_tg_job(key, d, post, alert=bool(cap))
+        finally:
+            with _ftg_lock:
+                m["job"] = False
+
+    try:
+        ftg_run(run)
+    except RuntimeError:  # не удалось создать поток
+        with _ftg_lock:
+            m["job"] = False
+        raise
     return (ftg().get(k) or {}).get("names")  # в фоне разбор ещё идёт — None
 
 
@@ -7703,7 +7743,32 @@ def recent_sal_replays():
     return items
 
 
+class ThreadingHTTPServer(HTTPThreads):
+    """Короткий наплыв ждёт в TCP, без отдельного потока на каждого ожидающего."""
+    request_queue_size = 128
+    max_workers = 32
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(self.max_workers)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        self.slots.acquire()
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 class H(BaseHTTPRequestHandler):
+    timeout = 15
     server_version = "zvenya"
 
     def log_message(self, *a):
@@ -8141,6 +8206,8 @@ if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--probe":
 if __name__ == "__main__":
     if not TOKEN:
         print("нет BOT_TOKEN — запись и чтение работать не будут", file=sys.stderr)
+    http = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    threading.Thread(target=runtime_history.watch, args=(DATA, UFA), daemon=True, name="runtime-history").start()
     threading.Thread(target=monitor_loop, daemon=True).start()
     threading.Thread(target=watch_self, daemon=True).start()
     threading.Thread(target=tell_updated, daemon=True).start()
@@ -8151,4 +8218,4 @@ if __name__ == "__main__":
     threading.Thread(target=nat_loop, daemon=True).start()
     threading.Thread(target=day_scores.watch, args=(season, DATA), daemon=True, name="matchdays").start()
     print(f"api на 127.0.0.1:{PORT}, матчей в календаре: {len(calendar())}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    http.serve_forever()
