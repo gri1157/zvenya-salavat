@@ -1,4 +1,4 @@
-"""Контроль двух окон календаря. Решение без записи, запуск разрешает только season-watch.yml."""
+"""Контроль двух окон календаря. Решение без записи, таймер основного запуска и отдельный резерв."""
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 import json
@@ -104,8 +104,11 @@ def main():
     if state['path'] != CALENDAR or state['state'] != 'active':
         raise ValueError('Календарь сезона не активен')
     now = datetime.now(UFA)
-    slot, reason = decide(now, history(now), jobs, current=current,
-                          requested=os.environ.get('RECOVERY_SLOT', ''))
+    morning = os.environ.get('MORNING_SLOT', '')
+    recovery = os.environ.get('RECOVERY_SLOT', '')
+    if morning and (recovery or not morning.endswith('T08:30')):
+        raise ValueError('Недопустимая метка утреннего запуска')
+    slot, reason = decide(now, history(now), jobs, current=current, requested=morning or recovery)
     print(reason, slot)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
         print('slot=' + slot, file=out)

@@ -1,0 +1,66 @@
+name: Утренний таймер календаря
+# Вторая точка подготовки на случай пропуска ночной таблицы. Оба события
+# только подводят часы к 08:30. Запись данных по-прежнему делает season.yml.
+on:
+  workflow_run:
+    workflows: ['Таблица КХЛ']
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '13 0 * * *'  # 05:13 Уфы
+
+permissions: {}
+concurrency: { group: season-morning, cancel-in-progress: false }
+
+jobs:
+  clock:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (github.event_name == 'schedule' ||
+       (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.run_attempt == 1 &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      slot: ${{ steps.clock.outputs.slot }}
+    steps:
+      - name: Подготовить утренний запуск вне очереди league
+        id: clock
+        env:
+          TZ: Asia/Yekaterinburg
+        run: |
+          set -euo pipefail
+          now=$(date +%s)
+          slot=$(date -d "@$now" +%FT08:30)
+          target=$(date -d "$slot" +%s)
+          left=$((target - now))
+          # Максимум 5 ч 45 мин. Второе событие после 08:30 не заводит таймер на завтра.
+          if (( left <= 0 || left > 20700 )); then echo "Вне времени подготовки"; exit 0; fi
+          echo "Цель по Уфе $slot"
+          if (( left > 60 )); then sleep "$((left - 60))"; fi
+          echo "slot=$slot" >> "$GITHUB_OUTPUT"
+
+  start:
+    needs: clock
+    if: needs.clock.outputs.slot != '' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions: { actions: write }
+    steps:
+      # Никакого checkout и кода из репозитория с правом запрашивать запуск.
+      - name: Запросить основной сбор в 08:30 по Уфе
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ needs.clock.outputs.slot }}
+          TZ: Asia/Yekaterinburg
+        run: |
+          set -euo pipefail
+          [[ "$SLOT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T08:30$ ]]
+          target=$(date -d "$SLOT" +%s)
+          now=$(date +%s)
+          if (( now < target )); then sleep "$((target - now))"; fi
+          now=$(date +%s)
+          if (( now < target || now >= target + 3600 )); then echo "Вне основного окна"; exit 0; fi
+          echo "Основной сбор $SLOT, отклонение $((now - target)) с"
+          gh api -X POST "repos/$GH_REPO/actions/workflows/season.yml/dispatches" -f ref=main -f "inputs[morning_slot]=$SLOT"
