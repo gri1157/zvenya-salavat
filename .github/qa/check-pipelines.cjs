@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const cwd = path.join(__dirname, '..', 'workflows');
-const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-watch', 'season-preview', 'botcheck'];
+const ids = ['gate', 'league', 'match', 'khl-protocols', 'myscore', 'score', 'razbor', 'so', 'check', 'postgame-audit', 'replay-audit', 'season', 'season-watch', 'season-morning', 'season-preview', 'table', 'botcheck'];
 const parse = `import json, sys, yaml
 print(json.dumps({k: yaml.load(open(k + '.yml', encoding='utf8'), Loader=yaml.BaseLoader)
                   for k in sys.argv[1:]}))`;
@@ -49,6 +49,30 @@ assert.ok(calendar.on.push.paths.every(p=>preview.on.pull_request.paths.includes
 assert.deepEqual(preview.permissions,{contents:'read'});
 assert.equal(preview.jobs.preview.steps[0].with['persist-credentials'],'false');
 assert.match(scripts['season-preview'],/season_build\.js index\.html --dry\s+git diff --exit-code HEAD/);
+const morning = files['season-morning'];
+assert.deepEqual(Object.keys(morning.on).sort(), ['schedule','workflow_run']);
+assert.deepEqual(morning.on.schedule, [{cron:'13 0 * * *'}]);
+assert.deepEqual(morning.on.workflow_run, {workflows:[files.table.name], types:['completed'], branches:['main']});
+assert.deepEqual(morning.concurrency, {group:'season-morning','cancel-in-progress':'false'});
+assert.deepEqual(morning.permissions, {});
+const {clock, start} = morning.jobs;
+assert.match(clock.if,/github.ref == 'refs\/heads\/main'.*github.run_attempt == 1/);
+assert.match(clock.if,/workflow_run.event == 'schedule'.*workflow_run.run_attempt == 1/);
+assert.match(clock.if,/head_repository.full_name == github.repository/);
+assert.equal(clock.permissions, undefined);
+assert.equal(start.needs,'clock');
+assert.match(start.if,/needs.clock.outputs.slot != '' && github.run_attempt == 1/);
+assert.deepEqual(start.permissions, {actions:'write'});
+assert.equal(start.steps[0].env.SLOT, '${{ needs.clock.outputs.slot }}');
+assert.equal(clock.outputs.slot, '${{ steps.clock.outputs.slot }}');
+for (const job of [clock,start]) {
+  assert.equal(job.steps.length,1);
+  assert.equal(job.steps[0].env.TZ, 'Asia/Yekaterinburg');
+  assert.ok(!job.steps[0].uses);
+}
+assert.doesNotMatch(scripts['season-morning'],/telegram|checkout|git push|rerun|recovery_slot/i);
+assert.equal(calendar.on.workflow_dispatch.inputs.morning_slot.type,'string');
+assert.match(calendar['run-name'],/Утренний календарь/);
 const watch = files['season-watch'];
 assert.deepEqual(watch.on.schedule, [{cron:'35 4,12 * * *'}]);
 assert.deepEqual(watch.on.workflow_run, {workflows:[files.gate.name,files.league.name,'Торос и Толпар'], types:['completed'], branches:['main']});
@@ -71,7 +95,10 @@ assert.match(calendar['run-name'],/Резерв календаря/);
 assert.deepEqual(calendar.concurrency, {group:'league','cancel-in-progress':'false'});
 const seasonSteps = calendar.jobs.season.steps;
 assert.equal(seasonSteps[1].env.MODE,'collect');
-assert.match(seasonSteps[1].if,/schedule.*recovery_slot/);
+assert.match(seasonSteps[1].if,/schedule.*recovery_slot.*morning_slot/);
+assert.equal(seasonSteps[1].env.MORNING_SLOT, '${{ inputs.morning_slot }}');
+assert.equal(seasonSteps[1].env.RECOVERY_SLOT, '${{ inputs.recovery_slot }}');
+assert.equal(seasonSteps[1]['continue-on-error'], undefined);
 assert.match(seasonSteps[2].if,/steps.window.outcome == 'success'.*steps.window.outputs.slot == ''/);
 assert.match(seasonSteps[2].run,/SKIP=1/);
 for (const step of seasonSteps.slice(3,-1)) assert.equal(step.if, "env.SKIP != '1'");

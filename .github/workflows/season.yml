@@ -1,5 +1,5 @@
 name: Календарь сезона
-run-name: ${{ inputs.recovery_slot && format('Резерв календаря {0}', inputs.recovery_slot) || 'Календарь сезона' }}
+run-name: ${{ inputs.recovery_slot && format('Резерв календаря {0}', inputs.recovery_slot) || inputs.morning_slot && format('Утренний календарь {0}', inputs.morning_slot) || 'Календарь сезона' }}
 # Официальные календари регулярного чемпионата КХЛ (khl.ru), ВХЛ (vhlru.ru) и МХЛ (mhl.khl.ru) → .github/server/season.json:
 # сервер знает время всех матчей «Тороса» и «Толпара» заранее, приложение показывает местное время и разницу с Уфой.
 # Переносы матчей сайты лиг показывают сразу — поэтому два раза в день. Время «Салавата» в CAL сверяется с khl.ru.
@@ -9,6 +9,10 @@ on:
     - cron: '30 11 * * *'  # 16:30 по Уфе — перенос в день матча
   workflow_dispatch:
     inputs:
+      morning_slot:
+        description: 'Основной запуск от утреннего таймера по Уфе'
+        required: false
+        type: string
       recovery_slot:
         description: 'Только для автоматического резерва. Начало окна по Уфе'
         required: false
@@ -33,13 +37,13 @@ jobs:
         with: { ref: main }
       # Повторная сверка уже внутри league. За время ожидания другой запуск мог закончить сбор.
       - name: Проверить окно календаря
-        if: github.event_name == 'schedule' || inputs.recovery_slot != ''
+        if: github.event_name == 'schedule' || inputs.recovery_slot != '' || inputs.morning_slot != ''
         id: window
-        continue-on-error: ${{ github.event_name == 'schedule' }}
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: collect
           RECOVERY_SLOT: ${{ inputs.recovery_slot }}
+          MORNING_SLOT: ${{ inputs.morning_slot }}
         run: python3 -B .github/data/season_recovery.py
       - name: Отметить уже выполненную сверку
         if: steps.window.outcome == 'success' && steps.window.outputs.slot == ''
