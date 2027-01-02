@@ -1,15 +1,19 @@
 """Общедоступный протокол. Сеть, рассылки и подключение Telegram не нужны."""
 import gzip
+import io
 import json
 import os
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from http.client import HTTPResponse
 from pathlib import Path
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.parse import quote
 
 import day_details as dd
 import khl_live
@@ -137,6 +141,108 @@ class Details(unittest.TestCase):
             dd._read("vhl", ROW, NOW)
             fetch.assert_called_once_with(ROW, "123456", NOW, dd.ds.fetch)
             self.assertIsNone(dd._read("vhl", ROW[:5]+[42], NOW))
+
+
+class CardHTTP(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        tmp = stack.enter_context(tempfile.TemporaryDirectory())
+        with patch.dict(os.environ, ZV_DATA=tmp, BOT_TOKEN="", ZV_OWNER_ID=""):
+            import api
+        self.api = api
+        stack.enter_context(patch.object(api, "tg", side_effect=AssertionError("Telegram")))
+        stack.enter_context(patch.object(api.urllib.request, "urlopen", side_effect=AssertionError("Сеть")))
+        self.source = stack.enter_context(patch.object(dd.cards, "public"))
+        stack.enter_context(patch.object(dd, "views", dd.CardViews()))
+        game = dd._verified(sample(), ROW, NEXT)
+        game.update(periods=[[1, 0], [0, 0]], periodStats=[{"sog": [1, 0]}, {"sog": [2, 1]}])
+        self.card = dict(game=game, pending=False, stale=False, updated=NOW)
+        self.source.return_value = self.card
+
+    def get(self, league="khl", base=None, compact=True):
+        path = "/api/public/matchdays/" + quote("/".join([league, NEXT, *ROW[2:4]]))
+        request = "GET " + path + " HTTP/1.0\r\n"
+        if compact:
+            request += "X-Day-Delta: 1\r\n"
+        if base:
+            request += "If-None-Match: " + base + "\r\n"
+        output = io.BytesIO()
+        sock = Mock(makefile=Mock(return_value=io.BytesIO((request + "\r\n").encode())), sendall=output.write)
+        self.api.H(sock, ("127.0.0.1", 1), Mock())
+        output.seek(0)
+        reply = HTTPResponse(Mock(makefile=Mock(return_value=output)))
+        reply.begin()
+        raw = reply.read()
+        if reply.status == 304:
+            self.assertEqual(raw, b"")
+            self.assertNotIn("Content-Length", reply.headers)
+        return reply.status, reply.headers.get("ETag"), json.loads(raw) if raw else None
+
+    def test_full_legacy_and_fresh_unchanged(self):
+        for lg in dd.ds.LEAGUES:
+            status, tag, body = self.get(lg)
+            self.assertEqual((status, body), (200, self.card))
+            self.assertTrue(tag.startswith('W/"'))
+            self.source.return_value = dict(self.card, updated=NOW+15, game=dict(self.card["game"]))
+            self.assertEqual(self.get(lg, tag), (304, tag, None))
+            self.assertEqual(self.get(lg, tag, compact=False), (200, None, self.source.return_value))
+            self.assertEqual(self.get(lg, '"unknown"')[2], self.source.return_value)
+            self.source.return_value = self.card
+        self.assertEqual(self.source.call_count, 12, "Запрос всегда проверяет свежесть у Details.public")
+
+    def test_corrections_without_score_change_and_cancelled_rows(self):
+        for lg in dd.ds.LEAGUES:
+            self.source.return_value = self.card
+            _, base, old = self.get(lg)
+            new = json.loads(json.dumps(old))
+            game = new["game"]
+            game["goals"][0]["assists"] = ["Передача"]
+            game["stats"]["sog"] = [4, 1]
+            game["periodStats"][1]["sog"] = [3, 1]
+            game["pens"].append(dict(game["pens"][0], min=4))
+            new["updated"] += 15
+            self.source.return_value = new
+            code, tag, patch1 = self.get(lg, base)
+            self.assertEqual((code, patch1["base"]), (200, base))
+            self.assertNotEqual(tag, base)
+            self.assertNotIn("game", patch1)
+            self.assertEqual(patch1["lists"], {"goals": [1, {"0": game["goals"][0]}],
+                                               "periodStats": [2, {"1": game["periodStats"][1]}],
+                                               "pens": [2, {"1": game["pens"][1]}]})
+            self.assertEqual(patch1["stats"], {"sog": [4, 1]})
+            self.assertEqual(self.get(lg, tag), (304, tag, None))
+            self.source.return_value = dict(new, updated=NOW+30, game=dict(game, goals=[], score=[0, 0],
+                                                  periods=[[0, 0], [0, 0]], pens=game["pens"][:1]))
+            _, _, patch2 = self.get(lg, tag)
+            self.assertEqual(patch2["fields"]["score"], [0, 0])
+            self.assertEqual(patch2["lists"]["goals"], [0, {}])
+            self.assertEqual(patch2["lists"]["pens"], [1, {}])
+            self.assertEqual(self.get(lg, base)[2], self.source.return_value)
+
+    def test_stale_pending_and_identity_never_use_wrong_base(self):
+        _, base, _ = self.get()
+        self.assertEqual(self.get("mhl", base)[2], self.card)
+        for change in ({"pending": True}, {"stale": True}, {"game": None, "upcoming": True}):
+            self.source.return_value = dict(self.card, **change)
+            self.assertEqual(self.get(base=base), (200, None, self.source.return_value))
+        self.source.return_value = dict(self.card, game=dict(self.card["game"], source="other-game"))
+        self.assertEqual(self.get(base=base)[2], self.source.return_value)
+        self.source.return_value = None
+        self.assertEqual(self.get(base=base), (404, None, {}))
+
+    def test_shared_change_and_bounded_eviction(self):
+        key = ("khl", NEXT, *ROW[2:4])
+        tag, _ = dd.views.encode(key, self.card, None)
+        new = dict(self.card, updated=NOW+12, game=dict(self.card["game"], stage="2"))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            chunks = list(pool.map(lambda _: dd.views.encode(key, new, tag)[1], range(32)))
+        self.assertEqual(json.loads(chunks[0])["fields"], {"stage": "2"})
+        self.assertTrue(all(v is chunks[0] for v in chunks))
+        for i in range(32):
+            dd.views.encode((*key, i), self.card, None)
+        self.assertEqual(len(dd.views.cache), 32)
+        self.assertEqual(json.loads(dd.views.encode(key, new, tag)[1]), new)
 
 
 class SharedReads(unittest.TestCase):

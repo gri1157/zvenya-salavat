@@ -1,8 +1,10 @@
 """Протокол одного открытого матча. Только чтение, без доступа к состоянию Telegram."""
+import hashlib
+import json
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, namedtuple
 from datetime import datetime, timedelta
 
 import day_mobile
@@ -139,3 +141,65 @@ class Details:
 
 
 cards = Details()
+
+
+def _bytes(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _changes(old, game, base, updated):
+    """Меняются строки протокола, а не только счёт. Длина массива учитывает отмены."""
+    if any(old.get(k) != game.get(k) for k in ("date", "home", "away", "league", "source", "liveSource")):
+        return None
+    patch = dict(base=base, updated=updated, pending=False, stale=False)
+    for k, value in game.items():
+        prev = old.get(k)
+        if k in old and prev == value:
+            continue
+        if k in ("goals", "pens", "periods", "periodStats") and isinstance(prev, list):
+            rows = {i: row for i, row in enumerate(value) if i >= len(prev) or row != prev[i]}
+            patch.setdefault("lists", {})[k] = [len(value), rows]
+        elif k == "stats" and isinstance(prev, dict) and prev.keys() <= value.keys():
+            patch["stats"] = {name: pair for name, pair in value.items() if prev.get(name) != pair or name not in prev}
+        else:
+            patch.setdefault("fields", {})[k] = value
+    if old.keys() - game.keys():
+        patch["remove"] = sorted(old.keys() - game.keys())
+    return _bytes(patch)
+
+
+_View = namedtuple("_View", "game updated tag full base delta")
+
+
+class CardViews:
+    """Одна готовая карточка и одно изменение на пару. Промах всегда отдаёт полный ответ."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache = OrderedDict()
+
+    def encode(self, key, card, validator):
+        # Только подтверждённый результат Details.public. Чтение лиги и отправка HTTP вне блокировки.
+        game, updated = card["game"], card["updated"]
+        with self.lock:
+            view = self.cache.get(key)
+            if not view or view.game is not game or view.updated != updated:
+                # Снимок _refresh заменяется целиком. Одна новая отметка опроса не меняет протокол.
+                tag = 'W/"' + hashlib.sha256(_bytes([key, game])).hexdigest() + '"'
+                full = _bytes(card)
+                base = view.tag if view and view.tag != tag else None
+                delta = _changes(view.game, game, base, updated) if base else None
+                if delta and len(delta) >= len(full):
+                    delta = None
+                view = self.cache[key] = _View(game, updated, tag, full, base, delta)
+                if len(self.cache) > 32:
+                    self.cache.popitem(last=False)
+            self.cache.move_to_end(key)
+            if validator == view.tag:
+                return view.tag, None
+            if view.delta and validator == view.base:
+                return view.tag, view.delta
+            return view.tag, view.full
+
+
+views = CardViews()

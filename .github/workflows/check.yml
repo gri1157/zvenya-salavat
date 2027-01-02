@@ -4,7 +4,7 @@ name: Автопроверка
 on:
   push:
     branches: [main]
-    paths: [index.html, '.github/workflows/check.yml', '.github/qa/**']
+    paths: [index.html, '.github/server/web_parts.py', '.github/server/update-safe.sh', '.github/workflows/check.yml', '.github/qa/**']
   pull_request:
   workflow_dispatch:
   # коммиты данных пушит сама задача (GITHUB_TOKEN), push от них проверку не запускает — запускаем после задачи;
@@ -19,9 +19,38 @@ permissions:
   contents: read
 
 jobs:
+  prior:
+    name: Сверка запусков для коммита
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1
+    permissions: { contents: read, actions: read }
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      existing: ${{ steps.history.outputs.existing }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/qa/prior_check.py
+          sparse-checkout-cone-mode: false
+      - id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/qa/prior_check.py
+
   check:
-    name: Автопроверка
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: prior
+    # update-safe.sh ждёт все задания с точным именем «Автопроверка».
+    # Пропуск не должен давать разрешение на выкладку или блокировать её.
+    name: >-
+      ${{ (needs.prior.outputs.existing == 'true' || (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion != 'success')) && 'Без повторной проверки' || 'Автопроверка' }}
+    if: >-
+      !cancelled() && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      needs.prior.outputs.existing != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
