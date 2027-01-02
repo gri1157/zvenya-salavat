@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +11,25 @@ from pathlib import Path
 PROC = Path("/proc")
 CATEGORIES = {"caddy", "git", "git-remote-http", "gzip", "tesseract", "ffmpeg", "cron",
               "python", "python3", "node", "systemd", "journald", "apt", "dpkg"}
+_board_lock = threading.Lock()
+_board = {}
+
+
+def matchdays_sample(started, prepared, unchanged):
+    """Только время в API, без передачи от прокси до клиента и ожидания в очереди."""
+    ended = time.monotonic()
+    with _board_lock:
+        _board["requests"] = _board.get("requests", 0) + 1
+        _board["unchanged"] = _board.get("unchanged", 0) + int(unchanged)
+        for key, seconds in (("prepare_max_ms", prepared - started), ("write_max_ms", ended - prepared)):
+            _board[key] = max(_board.get(key, 0), round(1000 * seconds, 2))
+
+
+def matchdays_interval():
+    with _board_lock:
+        result = _board.copy()
+        _board.clear()
+        return result
 
 
 def snapshot(proc=PROC):
@@ -98,6 +118,9 @@ def watch(data, zone):
             new = snapshot()
             row = usage(old, new, os.sysconf("SC_CLK_TCK")) if old else {}
             old = new
+            board = matchdays_interval()
+            if board:
+                row["matchdays"] = board
             record(Path(data) / "runtime-history", datetime.now(zone), dict(row, memory=memory()))
             failed = False
         except Exception as exc:

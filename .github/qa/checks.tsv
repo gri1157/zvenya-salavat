@@ -34,7 +34,7 @@ lineup_khl	0.2	unittest	9	0	python3 .github/server/test_lineup_khl.py
 lineup_se	0.3	unittest	6	0	python3 .github/server/test_lineup_se.py
 lineup_sports	0.1	unittest	4	0	python3 .github/server/test_lineup_sports.py
 lineup_notice	0.3	unittest	11	0	python3 .github/server/test_lineup_notice.py
-matchdays	0.2	unittest	16	0	python3 .github/server/test_matchdays.py
+matchdays	0.6	unittest	21	0	python3 .github/server/test_matchdays.py
 day_details	0.1	unittest	6	0	python3 .github/server/test_day_details.py
 day_mobile	0.4	unittest	19	0	python3 .github/server/test_day_mobile.py
 day_vhl	0.2	unittest	6	0	python3 .github/server/test_day_vhl.py
@@ -58,7 +58,7 @@ all-goals-ui	3.1	markers	1	0	node .claude/skills/zvenya-goal-replay/scripts/test
 live-tabs	8.2	markers	1	3	node .claude/skills/zvenya-app/scripts/test-live-tabs.cjs index.html /tmp/live-tabs
 video-review	9.0	markers	1	0	node .claude/skills/zvenya-goal-replay/scripts/test-review.cjs index.html
 lineup-ui	6.8	markers	2	0	node .claude/skills/zvenya-app/scripts/test-lineup.cjs index.html
-matchdays-ui	17.5	markers	2	0	node .claude/skills/zvenya-app/scripts/test-matchdays.cjs index.html
+matchdays-ui	20.0	markers	3	0	node .claude/skills/zvenya-app/scripts/test-matchdays.cjs index.html
 day-card	11.3	markers	2	0	node .claude/skills/zvenya-app/scripts/test-day-card.cjs index.html
 status-ui	4.4	markers	2	0	node .claude/skills/zvenya-app/scripts/test-status.cjs index.html
 periods	54.8	markers	4	0	node .claude/skills/zvenya-app/scripts/test-periods.cjs index.html

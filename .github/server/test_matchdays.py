@@ -2,6 +2,11 @@
 import unittest
 import tempfile
 import json
+import io
+import os
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from http.client import HTTPResponse
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, Mock
@@ -9,6 +14,9 @@ from unittest.mock import patch, Mock
 import day_scores as ds
 
 import matchdays as md
+
+with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, ZV_DATA=folder, BOT_TOKEN=""):
+    import api
 
 D = "2026-12-19"
 SAL = "Салават Юлаев"
@@ -88,6 +96,125 @@ class MatchDays(unittest.TestCase):
             api.season = lambda: {}
             self.assertEqual(md.public(api), {"days": {}})
 
+
+
+class CalendarHTTP(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.cal = {"khl": [ROW, [D, "23:00", "А", "Б", "", 7]],
+                    "vhl": [[D, "", "Торос", "Молот", "", 6]],
+                    "mhl": [[D, "17:00", "А", "Б", "", 9]]}
+        stack.enter_context(patch.multiple(api, DATA=str(self.root), season=lambda: self.cal,
+                                           _t_games={}, LIVE={}, TL={}, _cache={}))
+        stack.enter_context(patch.object(api, "tg", side_effect=AssertionError("Отправка")))
+        stack.enter_context(patch.object(api.urllib.request, "urlopen", side_effect=AssertionError("Сеть")))
+        stack.enter_context(patch.object(api.runtime_history, "_board", {}))
+        stack.enter_context(patch.object(md, "_cache", {}))
+        stack.enter_context(patch.object(ds.board, "rows", {}))
+        stack.enter_context(patch.object(md, "PROTOCOLS", self.root / "games.json"))
+
+    def get(self, query="", validator=None):
+        # Настоящая обработка HTTP, но обе стороны сокета заменены буферами.
+        request = "GET /api/public/matchdays" + query + " HTTP/1.0\r\n"
+        if validator is not None:
+            request += "If-None-Match: " + validator + "\r\n"
+        output = io.BytesIO()
+        sock = Mock(makefile=Mock(return_value=io.BytesIO((request + "\r\n").encode())),
+                    sendall=output.write)
+        api.H(sock, ("127.0.0.1", 1), Mock())
+        output.seek(0)
+        response = HTTPResponse(Mock(makefile=Mock(return_value=output)))
+        response.begin()
+        return response.status, response.headers, response.read()
+
+    def test_all_dates_match_complete_season(self):
+        self.cal = json.loads(Path(__file__).with_name("season.json").read_text(encoding="utf8"))
+        protocols = Path(__file__).resolve().parents[1] / "data" / "league-games.json"
+        with patch.object(md, "PROTOCOLS", protocols), patch.object(ds.board, "rows", ds.read_finals(ds.SEED)):
+            status, headers, body = self.get()
+            expected = md.public(api)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected)
+            self.assertEqual(list(expected), ["days"])
+            counts = {d: list(map(len, day)) for d, day in expected["days"].items()}
+            self.assertTrue(counts)
+            for d, day in expected["days"].items():
+                raw, tag = md.encoded(api, d)
+                self.assertEqual(json.loads(raw), {"days": {d: day}, "counts": counts})
+                self.assertNotEqual(tag, headers["ETag"])
+            self.assertLessEqual(len(md._cache["views"]), md.MAX_VIEWS)
+
+    def test_partial_empty_invalid_and_missing(self):
+        for query in ("?date=", "?date=2026-02-29", "?date=20261219", "?date=" + D + "&date=" + D):
+            status, headers, _ = self.get(query)
+            self.assertEqual(status, 400)
+            self.assertNotIn("ETag", headers)
+        self.assertFalse(md._cache)
+        day = "2028-02-29"
+        status, headers, body = self.get("?date=" + day)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"days": {day: [[], [], []]},
+                                            "counts": {D: [1, 1, 1], "2026-12-20": [1, 0, 0]}})
+        self.cal = {}
+        status, headers, body = self.get("?date=" + day, headers["ETag"])
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(body), {"days": {}})
+        self.assertNotIn("ETag", headers)
+        self.assertFalse(md._cache)
+        self.cal["khl"] = [ROW]
+        self.assertEqual(self.get("?date=" + D)[0], 200)
+
+    def test_revalidation_and_correction_without_new_goal(self):
+        query = "?date=" + D
+        md.PROTOCOLS.write_text(json.dumps({"g": {"123": GAME}}))
+        status, headers, body = self.get(query)
+        self.assertEqual(status, 200)
+        self.assertEqual(int(headers["Content-Length"]), len(body))
+        etag = headers["ETag"]
+        self.assertTrue(etag.startswith('W/"'))
+        for validator in (etag, '"other", ' + etag[2:], "*"):
+            status, headers, raw = self.get(query, validator)
+            self.assertEqual((status, headers["ETag"], raw), (304, etag, b""))
+            self.assertIn("matchdays;dur=", headers["Server-Timing"])
+            self.assertNotIn("Content-Length", headers)
+        self.assertEqual(self.get("", etag)[0], 200)
+        self.assertEqual(self.get("?date=2026-12-20", etag)[0], 200)
+        md.PROTOCOLS.write_text(json.dumps({"g": {"123": dict(GAME, sh=[35, 22])}}))
+        os.utime(md.PROTOCOLS, (1700000000, 1700000000))
+        status, headers, raw = self.get(query, etag)
+        self.assertEqual(status, 200)
+        self.assertNotEqual(etag, headers["ETag"])
+        self.assertEqual(json.loads(raw)["days"][D][0][0][4][3], [35, 22])
+        self.assertEqual(self.get(query, headers["ETag"])[0], 304)
+        metrics = api.runtime_history.matchdays_interval()
+        self.assertEqual(metrics["requests"], 8)
+        self.assertEqual(metrics["unchanged"], 4)
+        self.assertEqual(set(metrics), {"requests", "unchanged", "prepare_max_ms", "write_max_ms"})
+        self.assertEqual(api.runtime_history.matchdays_interval(), {})
+
+    def test_single_encoding_ttl_and_live_change(self):
+        with patch.object(md.time, "monotonic", return_value=100) as clock:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(lambda _: md.encoded(api, D), range(32)))
+            self.assertTrue(all(row is results[0] for row in results))
+            clock.return_value = 112
+            refreshed = md.encoded(api, D)
+            self.assertIsNot(refreshed, results[0])
+            self.assertEqual(refreshed, results[0])
+            api.LIVE.update(d=D, home=True, o="Адмирал", on=True, us=1, them=1, period=1)
+            tag = md.encoded(api, D)[1]
+            self.assertNotEqual(tag, refreshed[1])
+            api.LIVE.update(intermission=True, ts=md.time.time())
+            self.assertNotEqual(tag, md.encoded(api, D)[1])
+            previous = md.encoded(api, D)
+            ds.board.rows = {ds.key("mhl", self.cal["mhl"][0]): ["17:00", [1, 0], "", [], 0]}
+            self.assertNotEqual(md.encoded(api, D), previous)
+            previous = md.encoded(api, D)
+            api._t_games["toros"] = ([], [dict(d=D, o="Молот", home=True, us=3, them=1)])
+            self.assertNotEqual(md.encoded(api, D), previous)
+            self.assertEqual(json.loads(md.encoded(api, D)[0])["days"][D][1][0][4][0], [3, 1])
 
 
 class PublicBoards(unittest.TestCase):

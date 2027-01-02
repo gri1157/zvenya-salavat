@@ -1,8 +1,10 @@
 """Общедоступное расписание. Только уже собранные данные, без сети и запуска рассылок."""
+import hashlib
 import json
 import re
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -17,6 +19,7 @@ UFA = timezone(timedelta(hours=5))
 MSK = timezone(timedelta(hours=3))
 _lock = threading.Lock()
 _cache = {}
+MAX_VIEWS = 8
 
 
 def _club(name):
@@ -142,26 +145,63 @@ def build(season, games, clubs, feed=None, now=None):
     return days
 
 
+def _snapshot(api):
+    """Под _lock. Общий снимок для карточек, полного календаря и отдельных дней."""
+    cal = api.season()
+    feed = day_scores.board.rows
+    try:
+        stamp = PROTOCOLS.stat().st_mtime_ns
+    except OSError:
+        stamp = None
+    now = time.monotonic()
+    farm = ("toros", "tolpar")
+    live = [dict(api.LIVE), *(dict(api.TL.get(k) or {}) for k in farm)]
+    schedules = [api._t_games.get(k, ([], [])) for k in farm]
+    # Протокол может изменить период или броски при прежнем счёте.
+    state = [(tuple(row.get(k) for k in ("d", "o", "home", "on", "fin", "period", "intermission",
+                                        "us", "them", "x", "ts", "kickoff", "cancelled")),
+              bool(row.get("goals")), repr(row.get("per"))) for row in live]
+    if (_cache.get("season") is cal and _cache.get("stamp") == stamp and _cache.get("state") == state
+            and _cache.get("schedules") == schedules and _cache.get("feed") is feed and now < _cache["until"]):
+        return _cache
+    try:
+        games = json.loads(PROTOCOLS.read_text(encoding="utf-8")).get("g", {})
+    except (ValueError, OSError, AttributeError):
+        games = {}
+    clubs = [[live[0]]]
+    for (upcoming, completed), active in zip(schedules, live[1:]):
+        clubs.append([*upcoming, *(dict(row, fin=True) for row in completed), active])
+    days = build(cal, games, clubs, feed)
+    _cache.clear()
+    if not days:
+        return {"data": {"days": {}}}
+    _cache.update(season=cal, stamp=stamp, feed=feed, state=state, schedules=schedules, until=now+12, data={"days": days},
+                  counts={d: list(map(len, leagues)) for d, leagues in days.items()}, views=OrderedDict())
+    return _cache
+
+
 def public(api):
     with _lock:
-        cal = api.season()
-        feed = day_scores.board.rows
-        try:
-            stamp = PROTOCOLS.stat().st_mtime_ns
-        except OSError:
-            stamp = None
-        now = time.monotonic()
-        if (_cache.get("season") is cal and _cache.get("stamp") == stamp
-                and _cache.get("feed") is feed and now < _cache["until"]):
-            return _cache["data"]
-        try:
-            games = json.loads(PROTOCOLS.read_text(encoding="utf-8")).get("g", {})
-        except (ValueError, OSError, AttributeError):
-            games = {}
-        clubs = [[dict(api.LIVE)]]
-        for k in ("toros", "tolpar"):
-            upcoming, completed = api._t_games.get(k, ([], []))
-            clubs.append([*upcoming, *(dict(row, fin=True) for row in completed), dict(api.TL.get(k) or {})])
-        days = build(cal, games, clubs, feed)
-        _cache.update(season=cal, stamp=stamp, feed=feed, until=now+12, data={"days": days})
-        return _cache["data"]
+        return _snapshot(api)["data"]
+
+
+def encoded(api, day=None):
+    """Готовые байты и слабая метка для GET. Запись в сокет только после выхода из блокировки."""
+    with _lock:
+        snapshot = _snapshot(api)
+        data = snapshot["data"]
+        days = data["days"]
+        if not days:
+            return None
+        views = snapshot["views"]
+        if day in views:
+            views.move_to_end(day)
+            return views[day]
+        if day is not None:
+            data = {"days": {day: days.get(day, [[], [], []])}, "counts": snapshot["counts"]}
+        body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+        tag = 'W/"' + hashlib.sha256(body).hexdigest() + '"'
+        if len(views) >= MAX_VIEWS:
+            views.popitem(last=False)
+        views[day] = (body, tag)
+        return views[day]
