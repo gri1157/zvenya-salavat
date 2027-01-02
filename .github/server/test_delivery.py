@@ -42,6 +42,55 @@ class LineupSharing(unittest.TestCase):
 
 
 class Delivery(unittest.TestCase):
+    def test_live_can_pass_waiting_edit_without_losing_the_common_limit(self):
+        slots = api.SendSlots()
+        with patch.object(api, "time") as clock:
+            clock.monotonic.return_value = 1.0
+            slots.acquire()
+
+            def during_wait(delay):
+                # Правка ещё ждёт разрешённого времени, когда приходят голы.
+                self.assertAlmostEqual(delay, 0.04)
+                for i in range(1, 25):
+                    clock.monotonic.return_value = slots.next_at
+                    slots.acquire(True)
+                    self.assertAlmostEqual(slots.next_at, 1.0 + (i + 1) * 0.04)
+                # 25-й срочный запрос уже в очереди, но теперь ход правки.
+                slots.live.append(object())
+                clock.monotonic.return_value = slots.next_at
+
+            with patch.object(slots.ready, "wait", side_effect=during_wait) as wait:
+                slots.acquire(False)
+            wait.assert_called_once()
+            self.assertFalse(slots.other)
+            self.assertEqual(slots.streak, 0)
+            self.assertAlmostEqual(slots.next_at, 2.04)
+
+    def test_priority_for_live_events_only_and_no_replay(self):
+        db = {"subs": {"8": {"on": True, "m_toros": "all", "m_tolpar": "all"}},
+              "groups": {"-3": {"on": True}}}
+        calls = []
+
+        def send(req, timeout):
+            params = json.loads(b"".join(req.data))
+            self.assertNotIn("_urgent", params)
+            calls.append((params["chat_id"], slot.call_args.args[0]))
+            return reply({"ok": True, "result": {"message_id": len(calls)}})
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api, "DATA", tmp), \
+                patch.dict(api._cache, db, clear=True), patch.object(api, "send_slot") as slot, \
+                patch.object(api.time, "sleep"), patch.object(api.urllib.request, "urlopen", side_effect=send), \
+                patch.object(api, "botlog_add"), patch.object(api, "record_delivery"):
+            for team, kind in [("sal", "goal"), ("toros", "pen"), ("tolpar", "goal"),
+                               ("sal", "start"), ("sal", "period"), ("sal", "final"), ("sal", "recap")]:
+                calls.clear()
+                for _ in range(2):
+                    api.push("Тест", team=team, kind=kind, groups=team == "sal", delivery_key=team + kind)
+                urgent = kind != "recap"
+                self.assertEqual(calls, [(8, urgent)] + ([(-3, urgent)] if team == "sal" else []))
+            api.tg("editMessageText", chat_id=8, message_id=1, text="Правка")
+            self.assertEqual(calls[-1], (8, False))
+
     def send(self, *answers):
         with patch.object(api.urllib.request, "urlopen", side_effect=answers) as request, \
                 patch.object(api.time, "sleep") as sleep, patch.object(api, "send_slot"):

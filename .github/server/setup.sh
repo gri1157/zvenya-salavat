@@ -68,13 +68,13 @@ EnvironmentFile=/opt/zvenya/bot.env
 Environment=ZV_DATA=/opt/zvenya/data ZV_PAGE=/opt/zvenya/repo/index.html ZV_PORT=18787
 ExecStart=/usr/bin/python3 /opt/zvenya/repo/.github/server/api.py
 Restart=always
-RestartSec=3
+RestartSec=1
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/opt/zvenya/data
 PrivateTmp=true
-MemoryMax=200M
+MemoryMax=320M
 [Install]
 WantedBy=multi-user.target
 UNIT
@@ -88,7 +88,13 @@ cat > /etc/caddy/zvenya.caddy <<CADDY
 $HOST {
   encode gzip
   handle /api/* {
-    reverse_proxy 127.0.0.1:18787
+    reverse_proxy 127.0.0.1:18787 {
+      lb_try_duration 6s
+      lb_try_interval 100ms
+      lb_retry_match {
+        method GET HEAD
+      }
+    }
   }
   handle {
     root * /var/www/zvenya

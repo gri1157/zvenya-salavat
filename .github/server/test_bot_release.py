@@ -1,5 +1,7 @@
 """Автономная проверка выпуска. Только временные данные, подменённый Telegram и дочерние процессы."""
 import os
+import json
+from datetime import datetime, timedelta
 import subprocess
 import sys
 import tempfile
@@ -49,6 +51,113 @@ class Release(unittest.TestCase):
             self.w.poll(api, self.now + 5)
         self.exit.assert_called_once_with(0)
         self.tg.assert_not_called()
+
+    def test_pressure_history_hides_process_details_and_pids(self):
+        hist = api.runtime_history
+        proc = self.root / "proc"
+        (proc / "12345678").mkdir(parents=True)
+        (proc / "self").mkdir()
+        (proc / "self" / "status").write_text("VmRSS: 1200 kB")
+        (proc / "self" / "cgroup").write_text("0::/bot")
+        cg = self.root / "bot"
+        cg.mkdir()
+        (cg / "memory.max").write_text("335544320")
+        (cg / "memory.current").write_text("1234")
+        (cg / "memory.events").write_text("max 3\noom 0\noom_kill 0\n")
+        def snap(idle, work, start):
+            (proc / "stat").write_text("cpu 100 0 0 %d 0 0 0 0 500" % idle)
+            stat = "12345678 (secret ) input) S " + "0 " * 10 + ("%d " % work) + "0 " * 7 + str(start)
+            (proc / "12345678" / "stat").write_text(stat)
+            return hist.snapshot(proc)
+        a = snap(0, 0, 5)
+        b = snap(100, 40, 5)
+        out = hist.usage(a, b, 100)
+        self.assertEqual(out["top"], {"other": 40.0})
+        self.assertEqual(hist.usage(b, snap(200, 99, 6), 100)["top"], {})
+        self.assertNotIn("secret", json.dumps(out))
+        self.assertNotIn("12345678", json.dumps(out))
+        self.assertEqual(hist.memory(proc, self.root),
+                         dict(rss_kib=1200, max=335544320, current=1234, events_max=3, events_oom=0, events_oom_kill=0))
+
+    def test_runtime_history_rotation_and_size(self):
+        hist = api.runtime_history
+        directory = self.root / "runtime-history"
+        first = datetime(2027, 1, 1, tzinfo=api.UFA)
+        for i in range(15):
+            hist.record(directory, first + timedelta(days=i), {"cpu": i})
+        rows = sorted(directory.iterdir())
+        self.assertEqual(len(rows), 14)
+        self.assertEqual(rows[0].name, "2027-01-02.jsonl")
+        self.assertEqual(json.loads(rows[-1].read_text())["at"], "2027-01-15T00:00:00+05:00")
+        self.assertFalse(rows[-1].stat().st_mode & 0o077)
+        with rows[-1].open("ab") as out:
+            out.truncate(2 * 1024 * 1024)
+        hist.record(directory, first + timedelta(days=14), {"cpu": 1})
+        self.assertEqual(rows[-1].stat().st_size, 2 * 1024 * 1024)
+
+    def test_http_queue_and_permits_survive_errors(self):
+        self.assertEqual(api.ThreadingHTTPServer.request_queue_size, 128)
+        self.assertEqual(api.ThreadingHTTPServer.max_workers, 32)
+        with api.ThreadingHTTPServer(("127.0.0.1", 0), api.H) as server:
+            with patch.object(api.HTTPThreads, "process_request", side_effect=RuntimeError):
+                with self.assertRaises(RuntimeError):
+                    server.process_request(None, None)
+            for _ in range(server.max_workers):
+                self.assertTrue(server.slots.acquire(False))
+            self.assertFalse(server.slots.acquire(False))
+            with patch.object(api.HTTPThreads, "process_request_thread", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    server.process_request_thread(None, None)
+            self.assertTrue(server.slots.acquire(False))
+            self.assertFalse(server.slots.acquire(False))
+
+    def test_runtime_settings_without_bot_restart(self):
+        import importlib.util
+        script = HERE.parents[1] / ".claude/skills/zvenya-server/scripts/runtime_limits.py"
+        spec = importlib.util.spec_from_file_location("runtime_limits", script)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        m.BASE = self.root
+        m.MAIN, m.SITE, m.LIMIT = (self.root / n for n in ("Caddyfile", "site", "override"))
+        m.MAIN.write_text("import zvenya.caddy\n")
+        m.SITE.write_text(m.OLD)
+        group = self.root / m.UNIT
+        group.mkdir()
+        mem = group / "memory.max"
+        mem.write_text(str(200 * 1024 * 1024))
+        (group / "memory.current").write_text("50000000")
+        calls = []
+        def system(*args):
+            calls.append(args)
+            if args[:2] == ("systemctl", "show"):
+                return {"MainPID":"123", "ActiveState":"active", "ControlGroup":"/" + m.UNIT,
+                        "MemoryMax":mem.read_text()}[args[-2]]
+            if args == ("systemctl", "daemon-reload"):
+                mem.write_text(str((320 if m.LIMIT.exists() else 200) * 1024 * 1024))
+        m.command = system
+        m.migrate()
+        self.assertEqual(m.SITE.read_text(), m.NEW)
+        self.assertEqual(m.LIMIT.read_text(), m.OVERRIDE)
+        self.assertEqual(mem.read_text(), "335544320")
+        m.migrate()
+        self.assertEqual(calls.count(("systemctl", "reload", "caddy")), 1)
+        m.migrate(undo=True)
+        self.assertFalse(m.LIMIT.exists())
+        self.assertEqual(m.SITE.read_text(), m.OLD)
+        def invalid(*args):
+            if args[0] == "caddy":
+                raise OSError("неверная конфигурация")
+            return system(*args)
+        m.command = invalid
+        with self.assertRaises(OSError):
+            m.migrate()
+        self.assertEqual(m.SITE.read_text(), m.OLD)
+        self.assertFalse(m.LIMIT.exists())
+        self.assertFalse(any("restart" in args for args in calls))
+        install = (HERE / "setup.sh").read_text()
+        self.assertIn(m.NEW, install)
+        self.assertIn("MemoryMax=320M", install)
+        self.assertIn("RestartSec=1", install)
 
     def test_data_and_reverted_update(self):
         self.page.write_text('const APP_VERSION="1.0.1"; const UPDATED={"n":8};')

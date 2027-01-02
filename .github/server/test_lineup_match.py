@@ -2,6 +2,8 @@
 import copy
 import io
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from email import policy
 from email.parser import BytesParser
@@ -14,6 +16,7 @@ from unittest.mock import patch
 import lineup_match as lm
 import lineup_notice
 import lineup_card
+import farm_sostav
 
 with tempfile.TemporaryDirectory() as _tmp, patch.dict(os.environ, ZV_DATA=_tmp, BOT_TOKEN="test"):
     import api
@@ -84,6 +87,82 @@ class MatchLineup(unittest.TestCase):
 
     def current(self):
         return api.public_lineup(self.at)
+
+    def test_three_clubs_share_one_image_slot_even_after_error(self):
+        opened, release, overlap = threading.Event(), threading.Event(), threading.Event()
+        ready = threading.Barrier(3)
+
+        def decode(stream):
+            if stream.read() == b"toros":
+                opened.set()
+                self.assertTrue(release.wait(5))
+            elif not release.is_set():
+                overlap.set()
+            raise OSError("bad picture")
+
+        def other(fn, image):
+            ready.wait(5)
+            return fn(image)
+
+        with patch("PIL.Image.open", side_effect=decode) as image_open, ThreadPoolExecutor(3) as pool:
+            toros = pool.submit(farm_sostav.words, b"toros")
+            try:
+                self.assertTrue(opened.wait(5))
+                tolpar = pool.submit(other, farm_sostav.words, b"tolpar")
+                sal = pool.submit(other, lm.sostav.cells, b"sal")
+                ready.wait(5)
+                self.assertFalse(overlap.wait(0.1))
+            finally:
+                release.set()
+            for job in toros, tolpar, sal:
+                with self.assertRaisesRegex(OSError, "bad picture"):
+                    job.result(5)
+            self.assertEqual(image_open.call_count, 3)
+
+    def test_tesseract_one_thread_only_in_child(self):
+        from PIL import Image
+        image = Image.new("L", (10, 10))
+        with patch.dict(os.environ, OMP_THREAD_LIMIT="4", TESSDATA_PREFIX="fixture"), \
+                patch.object(api, "_ocr", {}), patch("subprocess.run") as run:
+            run.return_value.stdout, run.return_value.stderr = "rus", ""
+            lm.sostav._tess(image, "eng", 7)
+            farm_sostav._tess(image, 11, wl=True)
+            self.assertTrue(api.ocr_status()["ok"])
+            self.assertEqual(os.environ["OMP_THREAD_LIMIT"], "4")
+            self.assertEqual([c.kwargs["timeout"] for c in run.call_args_list], [30, 60, 10])
+            for c in run.call_args_list:
+                self.assertEqual(c.args[0][0], "tesseract")
+                self.assertEqual(c.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
+                self.assertEqual(c.kwargs["env"]["TESSDATA_PREFIX"], "fixture")
+
+    def test_interrupted_farm_job_is_rediscovered_but_completed_post_is_not(self):
+        pending = []
+        with patch.object(api, "_ftg", {}), patch.object(api, "ftg_run", side_effect=pending.append), \
+                patch.object(api, "page_cached", return_value=[post("Состав на матч")]), \
+                patch.object(api, "fetch_bytes", return_value=b"image"), patch.object(api, "farm_img_save"), \
+                patch.object(api, "moves_data", return_value={}), patch.object(api, "farm_names", return_value=[]), \
+                patch.object(farm_sostav, "read", return_value={"names": ["Игрок"]}) as read:
+            def tick():
+                self.at += 121
+                return api.farm_tg_lineup("toros", DAY, self.at)
+
+            def restart():
+                api._ftg.clear()
+                api._cache.pop("ftg", None)
+                pending.clear()
+
+            self.assertIsNone(tick())
+            self.assertIsNone(tick())
+            self.assertEqual(len(pending), 1)
+            restart()
+            self.assertIsNone(tick())
+            pending.pop()()
+            restart()
+            self.assertEqual(tick(), ["Игрок"])
+            self.assertEqual(api.ftg()["toros|" + DAY]["posts"], [123])
+            self.assertEqual(pending, [])
+            read.assert_called_once()
+            self.assertEqual(self.calls, [])
 
     def test_club_captain_missing_right_parenthesis(self):
         # Гостевая карточка клуба 23.12.2026, четвёртая пара. Варианты чтения одной ячейки.

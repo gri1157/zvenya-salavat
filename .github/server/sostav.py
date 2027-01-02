@@ -16,8 +16,20 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+from functools import wraps
 
 LAT = str.maketrans("ABCEHKMOPTXYabcehkmoptxy0346", "АВСЕНКМОРТХУавсенкмортху0ЗЧБ")
+_OCR = threading.Lock()
+
+
+def serial_ocr(fn):
+    """Один разбор для трёх клубов. Занимаем место до распаковки и увеличения картинки."""
+    @wraps(fn)
+    def run(*args, **kwargs):
+        with _OCR:
+            return fn(*args, **kwargs)
+    return run
 
 
 def norm(s):
@@ -65,11 +77,15 @@ def roster(page):
     return out
 
 
-def _tess(img, lang, psm, extra=()):
+def tesseract(args, timeout):
+    return subprocess.run(["tesseract", *args], capture_output=True, text=True, timeout=timeout,
+                          env=dict(os.environ, OMP_THREAD_LIMIT="1"))
+
+
+def _tess(img, lang, psm, extra=(), timeout=30):
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
         img.save(f.name)
-        r = subprocess.run(["tesseract", f.name, "-", "-l", lang, "--psm", str(psm), *extra],
-                           capture_output=True, text=True, timeout=30)
+        r = tesseract([f.name, "-", "-l", lang, "--psm", str(psm), *extra], timeout)
     return r.stdout.strip()
 
 
@@ -146,6 +162,7 @@ def _num(im, x0, x1, y_top, y_band):
     return out
 
 
+@serial_ocr
 def cells(img_bytes):
     """Места на картинке: [{"row": 0..3 или "G", "kind": "F"/"D"/"G", "text": [варианты фамилии], "num": [варианты номера]}].
 

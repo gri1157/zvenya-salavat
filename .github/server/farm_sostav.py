@@ -12,22 +12,17 @@ tesseract-ocr-rus) и Pillow: вся картинка целиком и кажд
 import difflib
 import io
 import re
-import subprocess
 import sys
-import tempfile
 
-from sostav import norm
+import sostav
 
 MIN_SEEN = 12
 WL = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ-"
 
 
 def _tess(img, psm, wl=False):
-    with tempfile.NamedTemporaryFile(suffix=".png") as f:
-        img.save(f.name)
-        cmd = ["tesseract", f.name, "-", "-l", "rus", "--psm", str(psm)] + (["-c", "tessedit_char_whitelist=" + WL] if wl else [])
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    return r.stdout
+    extra = ["-c", "tessedit_char_whitelist=" + WL] if wl else []
+    return sostav._tess(img, "rus", psm, extra, timeout=60)
 
 
 def _mask(im, test):
@@ -76,7 +71,7 @@ WORD = re.compile(r"[А-ЯЁA-Z][А-ЯЁA-Z\-]{2,}")
 
 
 def _key(s):
-    return norm(s).replace("Й", "И")
+    return sostav.norm(s).replace("Й", "И")
 
 
 def _keys(club, others):
@@ -106,6 +101,7 @@ def _hit(w, keys):
     return sc[0][1]
 
 
+@sostav.serial_ocr
 def words(img_bytes, keys=None):
     """Слова прописными, которые tesseract нашёл на картинке: вся картинка (серая и «только белые буквы») и каждая
     синяя плашка; плашку, где с первого раза не нашлась фамилия, читаем запасными способами (VARIANTS)."""
